@@ -15,6 +15,7 @@ import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/shell/nav_bar.dart';
 import 'package:ghost_messaging/ui/people/profile_bubble.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart';
+import 'package:ghost_messaging/ui/settings/settings_panes.dart';
 import 'package:ghost_messaging/ui/settings/settings_profile.dart';
 import 'package:ghost_messaging/ui/settings/settings_shortcuts.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
@@ -48,6 +49,166 @@ void main() {
     model.dispose();
     SettingsSources.remove(_tools);
     Voice.instance.session = null;
+  });
+
+  test('direct pages retain every matching destination, parent and search anchor on each device', () {
+    for (final where in [SettingsWhere.phone, SettingsWhere.computer]) {
+      final all = settingsSectionsOn(where);
+      expect(settingsSectionsOn(where, page: 'not-a-section'), isEmpty);
+      for (final id in {for (final section in all) section.id}) {
+        final page = settingsSectionsOn(where, page: id);
+        final parents = {for (final s in all) if (s.id == id && s.inside != null) s.inside!};
+        final expected = all.where((s) => s.id == id || parents.contains(s.id));
+        expect(page.map((s) => (s.id, s.inside, s.apart)), expected.map((s) => (s.id, s.inside, s.apart)), reason: id);
+        final direct = settingsNamed(page, id, model, filtered: true);
+        final full = settingsNamed(all, id, model, filtered: true);
+        expect(direct?.english, full?.english, reason: id);
+        if (direct != null && full != null) {
+          final opened = settingsOpenedAt(direct, model, null, sections: page);
+          final catalog = settingsOpenedAt(full, model, null, sections: all);
+          expect((opened.$1.id, opened.$2), (catalog.$1.id, catalog.$2), reason: id);
+        }
+      }
+    }
+  });
+
+  testWidgets('a settings change takes one fresh snapshot of compared sources', (tester) async {
+    var value = 'first';
+    final reads = <String>[];
+    final events = ValueNotifier(0);
+    List<SettingsSection> source() => const [];
+    SettingsSources.add(source, watch: [events], of: (_) {
+      reads.add(value);
+      return [value];
+    });
+    addTearDown(() {
+      SettingsSources.remove(source);
+      events.dispose();
+    });
+    model.start(readPhone: false);
+    await settle(tester);
+    reads.clear();
+    var updates = 0;
+    model.addListener(() => updates++);
+    value = 'second';
+    app.setFlag('settings_all_plugins', true);
+    expect(reads, ['second']);
+    expect(updates, 1);
+    events.value++;
+    await tester.pump();
+    expect(updates, 1, reason: 'the source still shows the same value');
+    value = 'third';
+    events.value++;
+    await tester.pump();
+    expect(updates, 2);
+    expect(reads.last, 'third');
+  });
+
+  testWidgets('reopening settings reads fresh phone values and tracks out-of-order replies', (tester) async {
+    for (final (visit, keyFirst) in [false, false, true].indexed) {
+      final number = Completer<String>();
+      final key = Completer<String>();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+        if (call.method == 'ownNumber') return number.future;
+        if (call.method == 'e2eMine') return key.future;
+        return null;
+      });
+      final page = SettingsModel(app)..start();
+      try {
+        await settle(tester);
+        expect(page.waiting('ownNumber'), isTrue);
+        expect(page.waiting('myKey'), isTrue);
+        final value = '+1555010011$visit';
+        if (keyFirst) {
+          key.complete('key-$visit');
+        } else {
+          number.complete(value);
+        }
+        await tester.pump();
+        expect(page.waiting('ownNumber'), keyFirst);
+        expect(page.waiting('myKey'), !keyFirst);
+        expect(page.ownNumber, keyFirst ? null : value);
+        expect(page.myKey, keyFirst ? 'key-$visit' : null);
+        if (keyFirst) {
+          number.complete(value);
+        } else {
+          key.complete('key-$visit');
+        }
+        await tester.pump();
+        expect((page.ownNumber, page.myKey), (value, 'key-$visit'));
+        expect(page.waiting('ownNumber'), isFalse);
+        expect(page.waiting('myKey'), isFalse);
+      } finally {
+        page.dispose();
+      }
+    }
+  });
+
+  testWidgets('phone replies that land together publish one snapshot while a slow permission stays pending', (tester) async {
+    final number = Completer<String>();
+    final key = Completer<String>();
+    final permission = Completer<Map<String, bool>>();
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method == 'ownNumber') return number.future;
+      if (call.method == 'e2eMine') return key.future;
+      if (call.method == 'status') return permission.future;
+      return null;
+    });
+    model.start();
+    await settle(tester);
+    expect(model.waiting('ownNumber'), isTrue);
+    expect(model.waiting('myKey'), isTrue);
+    final replies = <(String?, String?, bool)>[];
+    model.addListener(() => replies.add((model.ownNumber, model.myKey, model.waiting('status'))));
+    number.complete('+15550100111');
+    key.complete('new key');
+    await tester.pump();
+    expect(replies, [('+15550100111', 'new key', true)]);
+    permission.complete({'isDefault': false, 'contacts': false, 'notifications': true, 'phone': false});
+    await tester.pump();
+    expect(replies, [('+15550100111', 'new key', true), ('+15550100111', 'new key', false)]);
+    expect(model.status?.notifications, isTrue);
+  });
+
+  test('a renamed plugin moves alphabetically and a replacement with the same label takes its place', () {
+    SettingsSection tool(String label) => SettingsSection(
+      id: 'dial', label: label, icon: const SizedBox(), hue: 'blue', group: pluginPagesGroup, page: (_, _) => [Text(label)],
+    );
+    final other = _extra(1);
+    final old = tool('Zed');
+    expect(SettingsSources.around([old, other]), [other, old]);
+    final renamed = tool('Analog');
+    expect(SettingsSources.around([renamed, other]), [renamed, other]);
+    final updated = tool('Analog');
+    expect(SettingsSources.around([updated, other]).first, same(updated));
+  });
+
+  test('a reused destination id still opens its latest visible page after a source changes', () {
+    var visible = false;
+    SettingsSection part(String label, {bool Function(SettingsModel)? when, SettingsWhere where = SettingsWhere.everywhere}) =>
+        SettingsSection(id: 'tools', label: label, icon: const SizedBox(), hue: 'blue', group: 'app', page: (_, _) => [Text(label)], when: when, where: where);
+    final fallback = part('Default');
+    final first = [part('First', when: (_) => visible), fallback];
+    expect(settingsNamed(first, 'tools', model), same(fallback));
+    visible = true;
+    expect(settingsNamed(first, 'tools', model), same(first.first));
+    final replacement = part('Replacement');
+    expect(settingsNamed([replacement, fallback], 'tools', model), same(replacement));
+    final desktop = part('On a computer', where: SettingsWhere.computer);
+    expect(settingsNamed([desktop, fallback], 'tools', model), same(fallback));
+    expect(settingsNamed([_extra(1), replacement], 'tools', model), same(replacement));
+
+    SettingsSection folder(SettingsSection child) => settingsFolded(
+      id: 'group', label: 'Group', icon: const SizedBox(), hue: 'blue', group: 'app', parts: [child],
+    );
+    expect(folder(fallback).when, isNull);
+    visible = false;
+    final conditional = folder(first.first);
+    expect(settingsHere(conditional, model), isFalse);
+    visible = true;
+    expect(settingsHere(conditional, model), isTrue);
+    expect(settingsHere(folder(desktop), model), isFalse);
+    expect(folder(replacement).when, isNull);
   });
 
   testWidgets('a newer update event and paired-computer list survive slow initial settings reads', (tester) async {

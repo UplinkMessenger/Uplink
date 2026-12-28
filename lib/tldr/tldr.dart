@@ -386,7 +386,12 @@ class TldrDay extends ChangeNotifier {
   String? _desktopAnswer(TldrCard c) => SummarySync.instance.hasReceived && _worthSumming(c)
       ? SummarySync.instance.byKey(SummaryKind.tldr, _input(c)) : null;
 
-  String? summaryOf(TldrCard c) => Summaries.chosen(app) ? _desktopAnswer(c) ?? _summaries[_summaryKey(c)] : null;
+  String? summaryOf(TldrCard c) {
+    if (!Summaries.chosen(app)) return null;
+    // The first draw commonly has no local answers. Avoid hashing a
+    // transcript just to look in an empty map, but still try synced replies.
+    return _desktopAnswer(c) ?? (_summaries.isEmpty ? null : _summaries[_summaryKey(c)]);
+  }
 
   /// Up to three replies the device's model suggests for [c] where someone else wrote last; null where there are none
   /// (yet).
@@ -1474,6 +1479,9 @@ class TldrDay extends ChangeNotifier {
   static Iterable<({Message source, TldrLine line, List<core.RecapPhoneAsset> assets})> _phoneLines(
     Conversation c, List<Message> rows,
   ) sync* {
+    // An unread conversation can supply a snippet before its history arrives.
+    // There are no senders or media to resolve for that card yet.
+    if (rows.isEmpty) return;
     final lines = core.recapPhoneLines(
       people: [for (final p in c.people) p.address], heic: readsHeic(),
       rows: [

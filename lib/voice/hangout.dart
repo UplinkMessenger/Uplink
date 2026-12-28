@@ -523,6 +523,10 @@ class HangoutRoom extends ChangeNotifier {
   List<HangoutMessage> _messages = const [];
   final _here = <String, HangoutMessage>{};
 
+  /// The current visible message, including thread replies, or null if it
+  /// was deleted or never reached this room. This index backs [messages].
+  HangoutMessage? messageById(String? id) => _here[id];
+
   /// Whether the core has told what is kept of the space.
   bool get isRead => _stranger != null;
 
@@ -733,10 +737,17 @@ class HangoutRoom extends ChangeNotifier {
     return plan.checkKey ? _keys.isMissing : plan.loading;
   }
   bool get historyUnavailable => _history.unavailable;
-  core.SpaceHistoryPlan get _history => core.spaceHistory((
-    opened: opened, out: _state.out != null, outside: outOfBlend, dropped: _state.dropped,
-    receiving: _state.receiving, empty: messages.isEmpty, waiting: _state.waiting,
-  ));
+  // Header, chat and read tracking ask for the same plan. Key it by the
+  // complete set of flags (at most 128 combinations). The live key check
+  // above stays outside the cache as keys can arrive independently.
+  static final _historyPlans = <core.SpaceHistoryInput, core.SpaceHistoryPlan>{};
+  core.SpaceHistoryPlan get _history {
+    final input = (
+      opened: opened, out: _state.out != null, outside: outOfBlend, dropped: _state.dropped,
+      receiving: _state.receiving, empty: messages.isEmpty, waiting: _state.waiting,
+    );
+    return _historyPlans[input] ??= core.spaceHistory(input);
+  }
 
   /// Why someone with the right to put this device out of the space, where they did.
   String? get putOut => switch (_state.out) {
@@ -749,8 +760,15 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Whether this device may write here at all, and whether it may comment: write in a thread, under a post, as a feed's
   /// members do where only its leaders post. Files and stickers are part of writing.
-  bool get mayWrite => core.spaceWrites(granted: _state.writes, out: _state.out != null, outside: outOfBlend);
-  bool get mayComment => core.spaceWrites(granted: _state.comments, out: _state.out != null, outside: outOfBlend);
+  bool get mayWrite => _writes(_state.writes);
+  bool get mayComment => _writes(_state.comments);
+
+  // Multiple controls in every visible row share these three flags.
+  static final _writeRules = <(bool, bool, bool), bool>{};
+  bool _writes(bool granted) {
+    final out = _state.out != null, outside = outOfBlend;
+    return _writeRules[(granted, out, outside)] ??= core.spaceWrites(granted: granted, out: out, outside: outside);
+  }
 
   /// Whether this device may write in [thread], or in the chat itself where it is null.
   bool mayWriteIn(String? thread) => thread == null ? mayWrite : mayComment;
@@ -867,17 +885,23 @@ class HangoutRoom extends ChangeNotifier {
   TipTally tipsOn(HangoutMessage message, {TipBook? book}) => (book ?? TipBook.instance).tally(tipsSaidOn(message.id), author: message.from, hashOf: (_) => tipHashInSpace(channel.chatRoom, message.id), same: samePerson);
 
   /// Whether [message] may be tipped by this person: someone else's, here where they may react.
-  bool mayTip(HangoutMessage message) => _actions(message).tip;
-  bool canEdit(HangoutMessage message) => _actions(message).edit;
-  bool canDelete(HangoutMessage message) => _actions(message).delete;
+  bool mayTip(HangoutMessage message) => actionsFor(message).tip;
+  bool canEdit(HangoutMessage message) => actionsFor(message).edit;
+  bool canDelete(HangoutMessage message) => actionsFor(message).delete;
   bool _has(String id) => _here.containsKey(id);
 
-  core.SpaceActions _actions(HangoutMessage message) => core.spaceActions((
-    react: mayReact, own: samePerson(message.from, me), out: outOfBlend, here: _has(message.id),
-    editable: message.editable, writable: mayWriteIn(message.thread), local: message.from == me,
-    delegated: message.agent != null && samePerson(message.agent!.principalId, me),
-    manages: _person(message.from)?.deletable ?? false,
-  ));
+  // Boolean combinations only, never a message, author or room. Re-read
+  // every flag before reusing the core's answer, including at menu open.
+  static final _actionRules = <core.SpaceActionInput, core.SpaceActions>{};
+  core.SpaceActions actionsFor(HangoutMessage message) {
+    final flags = (
+      react: mayReact, own: samePerson(message.from, me), out: outOfBlend, here: _has(message.id),
+      editable: message.editable, writable: mayWriteIn(message.thread), local: message.from == me,
+      delegated: message.agent != null && samePerson(message.agent!.principalId, me),
+      manages: _person(message.from)?.deletable ?? false,
+    );
+    return _actionRules[flags] ??= core.spaceActions(flags);
+  }
 
   // --- what waits for a moderator ------------------------------------------------------------------------------------
 

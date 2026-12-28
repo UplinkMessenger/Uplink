@@ -181,7 +181,8 @@ abstract final class Embeds {
         site: data.site,
         title: data.title,
         author: data.author,
-        image: data.relative ? Uri.parse(url).resolve(data.image!).toString() : data.image,
+        // _find resolves candidates before the core selects the final image.
+        image: data.image,
         picture: data.picture,
       );
 

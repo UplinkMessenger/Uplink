@@ -12,6 +12,7 @@ import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
+import 'package:ghost_messaging/ui/chat/chat_rail.dart';
 import 'package:ghost_messaging/ui/spaces/space_thread.dart' show SpaceThreadView;
 import 'package:ghost_messaging/files/chat_uploads.dart' show ChatUploads, OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
@@ -23,6 +24,7 @@ import 'package:ghost_messaging/chat/stickers.dart' show stickerPacks;
 import 'package:ghost_messaging/ui/chat/message_hover_bar.dart';
 import '../../support/mcp_images.dart';
 import '../../support/list_harness.dart';
+import '../../support/solid_png.dart';
 import '../../support/space_store.dart';
 
 /// A space's chat with files, stickers and voice messages: the composer's buttons for someone who may write,
@@ -134,6 +136,24 @@ void main() {
     expect(room.messages.length, 2);
   });
 
+  testWidgets('the chat rail keeps the first thumbnail at its message index among text and files', (tester) async {
+    final sheet = await loadSheet(tester);
+    final first = solidPng(0x336699);
+    final room = _room([
+      HangoutMessage(id: 'f', from: 'maya', name: 'Maya', text: '', at: 1, files: [_file('agenda.pdf', 120000)]),
+      HangoutMessage(id: 'p', from: 'maya', name: 'Maya', text: 'Maps', at: 2, files: [
+        _file('notes.pdf', 1200),
+        _file('path.png', 9000000, thumb: first),
+        _file('bridge.png', 9000000, thumb: solidPng(0x774411)),
+      ]),
+      const HangoutMessage(id: 't', from: 'maya', name: 'Maya', text: 'Meet here', at: 3),
+    ]);
+    await pumpScreen(tester, sheet, HangoutChat(room: room, uploads: _Uploads()), AppState());
+    final photos = tester.widget<ChatRail>(find.byType(ChatRail)).photos!();
+    expect(photos.keys, [1]);
+    expect(await photos[1]!(), first);
+  });
+
   testWidgets('a picture pressed opens full screen over the chat; Escape or the cross takes it away', (tester) async {
     final sheet = await loadSheet(tester);
     final room = _room([
@@ -204,7 +224,7 @@ void main() {
   }
 }
 
-SpaceFile _file(String name, int size) => SpaceFile(id: NetCrypto.hex(NetCrypto.randomBytes(16)), name: name, size: size, mime: '', sha: '', key: NetCrypto.randomBytes(32), prefix: NetCrypto.randomBytes(8), by: 'maya', byName: 'Maya', at: 0);
+SpaceFile _file(String name, int size, {Uint8List? thumb}) => SpaceFile(id: NetCrypto.hex(NetCrypto.randomBytes(16)), name: name, size: size, mime: '', sha: '', key: NetCrypto.randomBytes(32), prefix: NetCrypto.randomBytes(8), by: 'maya', byName: 'Maya', at: 0, thumb: thumb);
 
 /// A space someone else owns, this device a member in it.
 HangoutRoom _room([List<HangoutMessage> messages = const [], Roster Function(Roster first)? changed]) {

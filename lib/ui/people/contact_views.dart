@@ -415,54 +415,62 @@ class _ContactTile extends StatelessWidget {
     final line = sub.isNotEmpty ? sub : services.join(' · ');
     final title = Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold'));
     final subtitle = Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')));
-    Widget avatar(bool active) => FaceToProfile(
-      address: address, name: name,
-      child: Avatar(people: [face], size: card ? 68 : grouped ? 36 : 44).onActivation(context, ControlEffect.contact, active),
-    );
+    // The loading list uses the same row and card geometry. Its stand-in
+    // numbers have no profiles, presence to observe or controls to focus.
+    final loading = Boned.within(context);
+    Widget avatar(bool active) {
+      final picture = Avatar(people: [face], size: card ? 68 : grouped ? 36 : 44, presence: !loading);
+      if (loading) return picture;
+      return FaceToProfile(address: address, name: name, child: picture.onActivation(context, ControlEffect.contact, active));
+    }
 
+    Widget contents(BuildContext context, PressState state) {
+      final lit = state.pressed || state.focused;
+      final radius = card ? 18.0 : 12.0;
+      final margin = card ? null : EdgeInsets.symmetric(horizontal: t.space(2));
+      final padding = EdgeInsets.symmetric(horizontal: t.space(2), vertical: card ? 10 : 11);
+      final decoration = BoxDecoration(
+        color: card || lit ? t.color(lit ? 'app-paper-3' : 'app-paper-2') : const Color(0x00000000),
+        borderRadius: BorderRadius.circular(radius),
+      );
+      final child = card
+          ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              avatar(lit),
+              const SizedBox(height: 12),
+              title,
+              const SizedBox(height: 3),
+              subtitle,
+              const SizedBox(height: 10),
+              _RouteButtons(person: person, ways: ways, card: true, onReach: onReach, more: onPress),
+            ])
+          : Row(spacing: t.space(3), children: [
+              avatar(lit),
+              Expanded(child: Column(
+                mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+                children: [title, if (line.isNotEmpty && !(grouped && sub.isEmpty)) ...[const SizedBox(height: 2), subtitle]],
+              )),
+              if (grouped)
+                AppIcon(Lucide.messageSquare, size: 17, wash: false, color: t.color(lit ? 'app-ink' : 'app-ink-3'))
+              else
+                _RouteButtons(person: person, ways: ways, card: false, onReach: onReach, more: onPress),
+            ]);
+      if (loading) return Container(margin: margin, padding: padding, decoration: decoration, child: child);
+      return GlacierFocusRing(
+        visible: state.focused,
+        radius: radius,
+        child: AnimatedContainer(
+          duration: UiMotion.of(context).time(120),
+          margin: margin, padding: padding, decoration: decoration, child: child,
+        ),
+      );
+    }
+
+    if (loading) return contents(context, const PressState(disabled: true));
     return GlacierPressable(
       onPressed: onPress,
       onLongPress: onMenu,
       semanticLabel: [name, ...services].join(', '),
-      builder: (context, state) {
-        final lit = state.pressed || state.focused;
-        final bg = t.color(lit ? 'app-paper-3' : 'app-paper-2');
-        final radius = card ? 18.0 : 12.0;
-        return GlacierFocusRing(
-          visible: state.focused,
-          radius: radius,
-          child: AnimatedContainer(
-            duration: UiMotion.of(context).time(120),
-            margin: card ? null : EdgeInsets.symmetric(horizontal: t.space(2)),
-            decoration: BoxDecoration(
-              color: card || lit ? bg : const Color(0x00000000),
-              borderRadius: BorderRadius.circular(radius),
-            ),
-            padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: card ? 10 : 11),
-            child: card
-                ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    avatar(lit),
-                    const SizedBox(height: 12),
-                    title,
-                    const SizedBox(height: 3),
-                    subtitle,
-                    const SizedBox(height: 10),
-                    _RouteButtons(person: person, ways: ways, card: true, onReach: onReach, more: onPress),
-                  ])
-                : Row(spacing: t.space(3), children: [
-                    avatar(lit),
-                    Expanded(child: Column(
-                      mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [title, if (line.isNotEmpty && !(grouped && sub.isEmpty)) ...[const SizedBox(height: 2), subtitle]],
-                    )),
-                    if (grouped)
-                      AppIcon(Lucide.messageSquare, size: 17, wash: false, color: t.color(lit ? 'app-ink' : 'app-ink-3'))
-                    else
-                      _RouteButtons(person: person, ways: ways, card: false, onReach: onReach, more: onPress),
-                  ]),
-          ),
-        );
-      },
+      builder: contents,
     );
   }
 }
@@ -483,11 +491,9 @@ class _RouteButtons extends StatelessWidget {
     final t = context.tokens;
     Widget mark(Reach r) => _sourceMark(t, r.contact?.network ?? (person.friend ? 'friends' : 'text'), 21);
     if (ways.length == 1) {
-      return HoverTip(
-        message: _routeName(person, ways.single),
-        end: !card,
-        child: SizedBox.square(dimension: 38, child: Center(child: mark(ways.single))),
-      );
+      final icon = SizedBox.square(dimension: 38, child: Center(child: mark(ways.single)));
+      if (Boned.within(context)) return icon;
+      return HoverTip(message: _routeName(person, ways.single), end: !card, child: icon);
     }
     Widget button(Reach? r, int extra) {
       final label = r == null ? 'Show all ways to message ${person.name}' : 'Message on ${_routeName(person, r)}';

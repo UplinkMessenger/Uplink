@@ -356,17 +356,15 @@ class CommandPaletteState extends State<CommandPalette> {
 
   /// Everyone and everywhere that answers what is typed: conversations, circles and their spaces, spaces of one's own,
   /// and friends and contacts not yet written to.
-  List<PaletteRow> _people(ConversationList? list, List<String> terms, {bool limit = true, int? after}) {
+  List<PaletteRow> _people(ConversationList? list, List<String> terms, {bool limit = true}) {
     final group = _peopleGroup;
     final out = <PaletteRow>[];
     // Who has a conversation already, by their number's digits or their username.
     final written = <String>[];
     if (list != null) {
-      final candidates = <Conversation>[];
-      for (final c in list.every) {
-        if (after != null && c.date.millisecondsSinceEpoch <= after) continue;
+      final candidates = list.every;
+      for (final c in candidates) {
         if (c.people.length == 1 && !c.group) written.add(c.people.first.address);
-        candidates.add(c);
       }
       final matching = terms.isEmpty ? candidates : select(candidates, Matching.words, _query, (c) {
         final hay = _hay[c] ??= '${c.title}\n${[for (final p in c.people) '${p.label} ${p.address}'].join(' ')}'.toLowerCase();

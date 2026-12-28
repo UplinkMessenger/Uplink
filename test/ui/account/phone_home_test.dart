@@ -2,6 +2,7 @@
 // its first setup. A slow answer about an earlier tap must not replace the newest one.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -9,11 +10,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/backgrounds.dart';
+import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/app/first_start.dart';
 import 'package:ghost_messaging/main.dart' show GhostMessagingApp;
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
+import 'package:ghost_messaging/standalone/overlay.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/ui/account/account_screens.dart';
 import 'package:ghost_messaging/ui/common/page.dart';
@@ -142,6 +146,29 @@ void main() {
   tearDown(() {
     Sms.noScreen = false;
     Sms.textsOff = false;
+  });
+
+  testWidgets('if chat storage cannot open, the phone warns and retries on resume', (tester) async {
+    final old = Sms.calls;
+    final previous = UsernameChats.app;
+    final root = Directory.systemTemp.createTempSync('uplink-chats-busy-');
+    final busy = File('${root.path}/busy')..writeAsStringSync('blocked');
+    final calls = OverlayCalls(old, File('${busy.path}/username_chats.json'));
+    Sms.calls = calls;
+    addTearDown(() async {
+      Sms.calls = old;
+      UsernameChats.app = previous;
+      await calls.chats.close();
+      await calls.chats.seat.end();
+      root.deleteSync(recursive: true);
+    });
+    await phone.mount(tester, state);
+    final reports = phone.calls.where((c) => c.method == 'friendChatsOpen').map((c) => c.arguments);
+    expect(reports, [{'open': false}]);
+    expect(find.textContaining("Couldn't open your chats with friends"), findsWidgets);
+    await _resume(tester);
+    expect(reports, [{'open': false}, {'open': false}]);
+    await _close(tester);
   });
 
   testWidgets('a home widget opens TL;DR on a cold start and clears on a privacy change', (tester) async {
@@ -383,7 +410,7 @@ void main() {
       await tester.pump(const Duration(seconds: 8));
       await settle(tester);
     }
-    for (final inbox in ['circle:gone', 'snooze:space:gone', 'space:gone', 'not-installed:id']) {
+    for (final inbox in ['circle:gone', 'snooze:space:gone', 'snooze:text:bad', 'space:gone', 'not-installed:id']) {
       await _open(tester, OpenRequest(inbox: inbox));
       expect(AppShellState.live!.thread, isNull);
       expect(AppShellState.live!.paneShowing, isNull);
@@ -468,14 +495,17 @@ void main() {
     await phone.mount(tester, state);
     await _open(tester, OpenRequest(inbox: 'circle:${group.seed}'));
     expect(AppShellState.live!.openCircleSeed, group.seed);
-    for (final key in ['space:${room.seed}', 'space:${room.room}', 'snooze:space:${room.room}']) {
+    final shows = Snoozed.instance.showRequests.value;
+    for (final key in ['space:${room.seed}', 'space:${room.room}', 'snooze:space:${room.room}', 'snooze:space:${room.room}#42']) {
       AppShellState.live!.goHome();
       Voice.instance.view(null);
       await settle(tester);
       await _open(tester, OpenRequest(inbox: key));
       expect(Voice.instance.viewing, room);
       expect(AppShellState.live!.paneShowing, 'voice');
+      expect(Snoozed.instance.showRequests.value, key.endsWith('#42') ? shows + 1 : shows);
     }
+    Snoozed.instance.takeShow('space:${room.room}');
     await _close(tester);
   });
 

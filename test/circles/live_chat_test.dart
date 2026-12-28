@@ -470,6 +470,16 @@ void main() {
       expect(find.text('#Gathering'), findsOneWidget);
     });
 
+    testWidgets('several posts by the same writer count once on the activity card', (tester) async {
+      final now = _now;
+      final room = (await tester.runAsync(() => _room(history: [_post('Maya', now - 2000), _post('Maya', now - 500)])))!;
+      await show(tester, content: LiveChatCard(chat: LiveChat.read(room, now: now)!));
+      expect(find.text('1 writer in the last 5 min'), findsOneWidget);
+      expect(find.textContaining('writers in the last'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(room.close);
+    });
+
     testWidgets('the invite sheet of a room does not say who wrote there, nor that it is connecting', (tester) async {
       final room = (await tester.runAsync(() => _room(history: [_post('Maya', _now - 1200)])))!;
       await show(tester, content: LiveChats(channel: room.channel));

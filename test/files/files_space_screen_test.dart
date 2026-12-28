@@ -170,6 +170,20 @@ void main() {
       dir.deleteSync(recursive: true);
     });
 
+    test('reopening a kept page reuses the projection only until the query or the log changes', () async {
+      final here = store.of(space);
+      page(String words) => here.page((
+        folder: null, kind: null, words: words, view: 'columns', sort: 'name',
+        calendar: const [], allowed: true, transfers: false,
+      ));
+      final first = await page('');
+      expect(first!.order, hasLength(2));
+      expect(await page(''), same(first));
+      expect((await page('notes'))!.order, [first.order.last]);
+      store.put(space, [file(8, 'New notes', 10, 10)]);
+      expect((await page('notes'))!.order, [store.of(space).files.keys.single]);
+    });
+
     List<String> rows() => [for (final e in find.byType(FileRow).evaluate()) (e.widget as FileRow).file.name];
 
     Future<void> choose(WidgetTester tester, String label) async {
@@ -1140,6 +1154,23 @@ void main() {
       await t.longPress(find.byKey(const ValueKey('folder-Work/Research')));
       await settle(t);
       expect(find.text('New folder in it'), findsOneWidget);
+    });
+
+    testWidgets('Dial-Up keeps folder navigation and opens the file inspector with its preview action', (t) async {
+      final sheet = await loadSheet(t);
+      final bevel = TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]);
+      final doc = file(8, 'report.pdf', 20, 3, folder: 'Work');
+      store.put(space, [doc], folders: {'Work', 'Work/Research'});
+      final app = AppState()..set('look', 'dialup')..set('files_view', 'activity');
+      await pumpScreen(t, bevel, FilesSpaceScreen(channel: space, store: store), app, size: const Size(1240, 810));
+      await t.tap(find.byKey(const ValueKey('folder-Work')));
+      await settle(t);
+      expect(find.byKey(const ValueKey('folder-tile-Work/Research')), findsOneWidget);
+      app.set('files_view', 'columns');
+      await settle(t);
+      expect(find.byKey(ValueKey('preview-${doc.id}')), findsOneWidget);
+      const dialog = FileDialog(title: 'Private folder name 57', action: SizedBox());
+      expect(dialog.usagePage, 'files', reason: 'a user-supplied title is never part of the page name');
     });
 
     for (final action in ['menu', 'open', 'share', 'location']) {

@@ -8,7 +8,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart';
-import 'package:ghost_messaging/ui/inbox/inbox_ui.dart' show networkPluginCard, workspacesSyncSection;
+import 'package:ghost_messaging/ui/inbox/inbox_ui.dart' show networkPluginCard, showInboxMessageMenu, workspacesSyncSection;
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show WorkspaceChatBar, slowmodeWords, workspaceCanWrite, workspaceChatActions;
 import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen, workspaceHue;
 
@@ -464,6 +464,21 @@ void main() {
 
       await h.shoot(tester, WorkspaceChatBar(network: n, chatId: 'guild:100:5', top: false), 'discord-read-only', dark: dark, dir: '../build/shots');
       expect(find.byKey(const ValueKey('workspace-read-only')), findsOneWidget);
+      showInboxMessageMenu(
+        tester.element(find.byType(WorkspaceChatBar)),
+        n,
+        'guild:100:5',
+        InboxMessage(id: '1', text: 'Next meeting', date: DateTime(2026), mine: false),
+        onThread: () => fail('a read-only channel cannot start a thread'),
+        onReply: () => fail('a read-only channel cannot reply'),
+        onDelete: (_) => fail('no deletion requested'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsOneWidget);
+      expect(find.text('Reply'), findsNothing);
+      expect(find.text('Reply in thread'), findsNothing);
+      Navigator.of(tester.element(find.text('Copy')), rootNavigator: true).pop();
+      await tester.pumpAndSettle();
       await h.shoot(tester, WorkspaceChatBar(network: n, chatId: 'guild:100:4', top: false), 'discord-slowmode', dark: dark, dir: '../build/shots');
       expect(find.text('Slowmode: one message every 10 seconds'), findsOneWidget);
       // A server's chat has its members and pins, as a Slack channel's.

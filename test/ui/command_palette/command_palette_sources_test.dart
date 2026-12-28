@@ -18,6 +18,7 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/file_card.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/telegram.dart' show Telegram;
 import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/net.dart' show Net;
@@ -36,11 +37,24 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
+import '../../inbox/inbox_telegram_test.dart' show FakeTd;
 import '../../support/circle_records.dart';
 import '../../support/kept_searches.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 import '../../support/space_store.dart';
+
+class _Unloaded extends FakeNetwork {
+  _Unloaded(List<InboxChat> chats) : super('telegram', 'Telegram', chats, {});
+  final loaded = <String>[];
+  @override
+  bool holds(String chatId) => false;
+  @override
+  Future<List<InboxMessage>> heldMessages(String chatId, {int? newest}) async {
+    loaded.add(chatId);
+    return [InboxMessage(id: 'cold', text: 'Hidden archive', date: chats.first.date, mine: false)];
+  }
+}
 
 class _ListTool extends GhostPlugin {
   @override
@@ -297,6 +311,68 @@ void main() {
     }
   }
 
+  testWidgets('search reads a cached conversation that has not been opened without marking it read', (t) async {
+    final sleeping = _Unloaded([network.chats.first]);
+    Inbox.instance = Inbox.of([sleeping]);
+    await open(t);
+    await tap(t, by('filter-messages'));
+    await type(t, 'Hidden archive');
+    expect(labels(), ['Hidden archive']);
+    expect(sleeping.loaded, contains('c1'));
+    expect(sleeping.read, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('the palette finds the linked account’s own latest message without opening the chat', (t) async {
+    final td = FakeTd();
+    td.answer = (r) => switch (r['@type']) {
+      'getMe' => {'@type': 'user', 'id': 1, 'first_name': 'Matt'},
+      'loadChats' => {'@type': 'error', 'code': 404, 'message': 'Not Found'},
+      _ => {'@type': 'ok'},
+    };
+    final tg = Telegram(apiId: 1, apiHash: 'test', folder: data.path, link: () async => td.lines)..listStore = app;
+    addTearDown(tg.dispose);
+    Inbox.instance = Inbox.of([tg]);
+    await tg.start(app);
+    await tg.begin();
+    td.auth('authorizationStateReady');
+    td.say({
+      '@type': 'updateNewChat',
+      'chat': {
+        'id': 42, 'title': 'Jo', 'type': {'@type': 'chatTypePrivate', 'user_id': 42},
+        'positions': [{'list': {'@type': 'chatListMain'}, 'order': '42'}],
+        'last_message': {
+          'id': 77, 'chat_id': 42, 'is_outgoing': false, 'date': 1763200000,
+          'content': {'@type': 'messageText', 'text': {'text': 'Seaside plans'}},
+        },
+      },
+    });
+    await settle(t);
+    expect(tg.chats.single.snippet, 'Seaside plans');
+    await open(t);
+    await tap(t, by('filter-messages'));
+    await type(t, 'Seaside plans');
+    expect(labels(), ['Seaside plans']);
+    expect(td.types, isNot(contains('viewMessages')));
+    await close(t);
+  });
+
+  testWidgets('Forward is offered after returning from a conversation', (t) async {
+    await open(t, search: false);
+    shell.openThread(1, const []);
+    await settle(t);
+    shell.contacts();
+    await settle(t);
+    expect(shell.back(), isTrue);
+    await settle(t);
+    expect(shell.history.canForward, isTrue);
+    shell.quickSwitch();
+    await settle(t);
+    await type(t, 'Forward');
+    expect(rows().map((row) => row.command.id), contains('key:forward'));
+    await close(t);
+  });
+
   testWidgets('Message search uses inbox history, empty-history snippets and drafts without marking chats read', (
     t,
   ) async {
@@ -449,7 +525,9 @@ void main() {
   testWidgets('Saved search validation rejects empty, oversized and duplicate names and supports deletion', (t) async {
     await open(t);
     await type(t, 'Afternoon');
+    await tap(t, by('coverage'));
     await tap(t, by('save'));
+    expect(find.textContaining('Older cached messages'), findsWidgets);
     await hit(t, 'save-only');
     expect(find.text('Enter a name'), findsOneWidget);
     await type(t, 'a' * 81);

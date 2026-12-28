@@ -157,6 +157,24 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('losing speaking permission leaves volume but hides transport controls', (t) async {
+    final host = await client(t);
+    final grant = host.grant(host.songs)!;
+    expect(await grant.start(), isNull);
+    host.device.mayNot.add('maya');
+    await openTool(t, host.songs, grant: grant);
+    expect(grant.live, isTrue);
+    expect(find.text('Only people with permission to speak can choose music.'), findsOneWidget);
+    expect(find.text('Skip'), findsNothing);
+    expect(find.text('Pause'), findsNothing);
+    expect(find.text('Play'), findsNothing);
+    final volume = grant.volume;
+    await tap(t, find.text('−'));
+    expect(grant.volume, volume - 10);
+    await t.pumpWidget(const SizedBox());
+    await grant.stop();
+  });
+
   testWidgets('A live sound pad respects local volume, mute and the call capability', (t) async {
     final host = await client(t);
     final grant = host.grant(host.board)!;

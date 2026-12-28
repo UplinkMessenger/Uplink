@@ -1274,14 +1274,23 @@ class Voice extends ChangeNotifier {
   @visibleForTesting
   void clearRead() => _readAt.clear();
 
-  /// Opens [c]'s chat room while something shows it (its page, or the call): [release] when done.
-  Future<HangoutRoom?> hold(VoiceChannel c) async {
+  /// Acquires a hold and starts opening [c]. The page can show the cached
+  /// room immediately, without resolving the channel and its blend twice.
+  /// Pair each non-null result with one [release].
+  ({HangoutRoom room, Future<void> opening})? beginHold(VoiceChannel c) {
     final room = hangoutFor(c);
     if (room == null) return null;
     _lease(c.seed, rust.SpaceLeaseEvent.hold);
     room.name = _myName;
-    await room.open();
-    return room;
+    return (room: room, opening: room.open());
+  }
+
+  /// Opens [c]'s chat room while something shows it (its page, or the call): [release] when done.
+  Future<HangoutRoom?> hold(VoiceChannel c) async {
+    final held = beginHold(c);
+    if (held == null) return null;
+    await held.opening;
+    return held.room;
   }
 
   /// Lets go of one [hold] on [c]'s chat room; the room closes with the last.

@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/cache.dart';
 import 'package:ghost_messaging/desktop/desk.dart';
@@ -60,6 +61,14 @@ class _Link extends PhoneLink {
   _Link(_Store store) : super(store: store, name: 'Office', app: '1.2.3');
   int searches = 0;
   bool failUnpair = false;
+  Completer<void>? showing;
+
+  @override
+  Future<PairingAttempt?> beginPairing({required String mode, required String relay}) async {
+    final attempt = await super.beginPairing(mode: mode, relay: relay);
+    if (showing case final wait?) await wait.future;
+    return attempt;
+  }
 
   @override
   Future<void> look() async => searches++;
@@ -201,6 +210,26 @@ void main() {
     await settle(tester);
   }
 
+  testWidgets('an ended standalone session prompts for restart instead of a new account', (tester) async {
+    final old = Account.instance.ended;
+    addTearDown(() => Account.instance.ended = old);
+    Account.instance.ended = true;
+    Sms.standalone = true;
+    await mount(tester, const DeskHome());
+    expect(find.byType(RestartScreen), findsOneWidget);
+    expect(find.byType(StandaloneWelcome), findsNothing);
+  });
+
+  testWidgets('a completed pairing is dismissed once the account offer is ready', (tester) async {
+    Sms.calls = calls;
+    await link.beginPairing(mode: 'local', relay: '');
+    link.pair();
+    link.changePhase('done');
+    await mount(tester, const DeskHome());
+    expect(link.attempt, isNull);
+    expect(find.byType(AccountOffer), findsOneWidget);
+  });
+
   testWidgets('a standalone welcome does not read the retired phone offer', (tester) async {
     Sms.standalone = true;
     await mount(tester, const DeskHome());
@@ -267,6 +296,18 @@ void main() {
     await tap(tester, 'Try again');
     expect(link.attempt, isNull);
     expect(find.text('Show the pairing code'), findsOneWidget);
+  });
+
+  testWidgets('an offer returned after leaving the wizard is cancelled', (tester) async {
+    link.showing = Completer<void>();
+    await mount(tester, const PairWizard());
+    await tap(tester, 'Show the pairing code');
+    expect(link.attempt, isNotNull);
+    await tester.pumpWidget(const SizedBox());
+    link.showing!.complete();
+    await settle(tester);
+    expect(link.attempt, isNull);
+    expect(link.phone, isNull);
   });
 
   testWidgets('leaving the wizard during a preference write cancels pairing', (tester) async {

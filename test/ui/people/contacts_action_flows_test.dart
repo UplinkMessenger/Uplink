@@ -9,7 +9,10 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/common/avatar.dart';
+import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/people/blocking.dart';
+import 'package:ghost_messaging/ui/people/profile_card.dart' show FaceToProfile;
 import 'package:ghost_messaging/ui/people/contacts.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 
@@ -77,6 +80,30 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 6));
   }
+
+  testWidgets('stand-in contacts do not look up profiles or subscribe to presence', (t) async {
+    Inbox.instance = Inbox.of([]);
+    Buddies.instance = ProfileFriends();
+    // Create the held reply on this widget test's clock.
+    phone = ListPhone([])
+      ..contacts.add({'address': number, 'name': 'Robin'})
+      ..held.add('searchContacts')
+      ..install();
+    await open(t);
+    final loading = find.byWidgetPredicate((w) => w is Boned && w.label == 'Reading your contacts…');
+    final faces = find.descendant(of: loading, matching: find.byType(Avatar));
+    expect(faces, findsWidgets);
+    expect(t.widgetList<Avatar>(faces).every((a) => !a.presence), isTrue);
+    expect(find.descendant(of: loading, matching: find.byType(FaceToProfile)), findsNothing);
+    final size = t.getSize(faces.first);
+    phone.release();
+    await settle(t);
+    expect(loading, findsNothing);
+    expect(find.text('Robin'), findsOneWidget);
+    final live = find.descendant(of: find.byType(FaceToProfile), matching: find.byType(Avatar));
+    expect(t.widget<Avatar>(live.first).presence, isTrue);
+    expect(t.getSize(live.first), size);
+  });
 
   testWidgets('Long press copies phone numbers and usernames without opening a conversation', (t) async {
     await open(t);

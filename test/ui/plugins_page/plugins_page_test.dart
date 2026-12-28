@@ -35,6 +35,14 @@ const _plugins = <GhostPlugin>[CodesPlugin(), SpamPlugin(), EmbedsPlugin(), Quie
 
 Finder _key(String key) => find.byKey(ValueKey(key));
 
+class _NewQuiet extends QuietPlugin {
+  const _NewQuiet(this.tagline);
+  @override
+  String get id => 'xquiet';
+  @override
+  final String tagline;
+}
+
 class _LinkedTelegram extends FakeNetwork {
   _LinkedTelegram(this.state) : super('telegram', 'Telegram', const [], const {});
   int signOuts = 0;
@@ -77,6 +85,29 @@ void main() {
     expect([for (final e in added.evaluate()) (e.widget as PluginCard).plugin.id], ['codes', 'spam']);
     final discover = find.descendant(of: _key('plugins-shelf-discover'), matching: find.byType(PluginCard));
     expect([for (final e in discover.evaluate()) (e.widget as PluginCard).plugin.id], ['embeds', 'quiet']);
+  });
+
+  testWidgets('a replacement with the same shelf inputs supplies the current card and switch', (tester) async {
+    const original = _NewQuiet('The original tagline');
+    registry = PluginRegistry([const CodesPlugin(), original]);
+    state.setFlag(PluginRegistry.switchKey(original), false);
+    await page(tester, size: const Size(412, 2400));
+    PluginCard card() => tester.widgetList<PluginCard>(find.byType(PluginCard)).singleWhere((c) => c.plugin.id == 'xquiet');
+    expect(card().plugin, same(original));
+    const replacement = _NewQuiet('A replacement with the same shelf and id');
+    expect(registry.replace(replacement), isNull);
+    await settle(tester);
+    expect(card().plugin, same(replacement));
+    expect(find.text(replacement.tagline), findsOneWidget);
+    expect(card().added, isFalse);
+    await tester.tap(_key('plugins-add-xquiet'));
+    await settle(tester);
+    expect(card().added, isTrue);
+    expect(card().plugin, same(replacement));
+    expect(find.descendant(of: _key('plugins-shelf-added'), matching: _key('plugins-card-xquiet')), findsOneWidget);
+    expect(registry.uninstall('xquiet'), isTrue);
+    await settle(tester);
+    expect(_key('plugins-card-xquiet'), findsNothing);
   });
 
   for (final status in [InboxState.ready, InboxState.signingIn]) {

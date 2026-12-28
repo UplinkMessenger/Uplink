@@ -42,7 +42,11 @@ class ChatList extends ChangeNotifier {
     _core.add(_part);
     _news = _core.chatList(_id).listen(_take);
     _counts = _core.badges(_id).listen((tabs) {
-      _badges = {for (final it in tabs) it.tab: it};
+      // Only unread counts are drawn from this watch. A first report of zero,
+      // or a change in chat totals alone, leaves the displayed badges intact.
+      final next = {for (final it in tabs) if (it.unread != 0) it.tab: it.unread};
+      if (mapEquals(next, _badges)) return;
+      _badges = next;
       notifyListeners();
     });
   }
@@ -51,10 +55,14 @@ class ChatList extends ChangeNotifier {
   final _id = ++_last;
   final bool archived;
   final core.Core _core;
-  late final core.CorePart _part = core.CorePart(begin: (_) => _send(_items.values.toList(), const [], all: true));
+  late final core.CorePart _part = core.CorePart(begin: (_) {
+    // show sends the first snapshot, including links. Replay it only when a
+    // running core is replaced, without first opening an empty Messages page.
+    if (_links != null) _send(_items.values.toList(), const [], all: true);
+  });
   late final StreamSubscription<core.ListNews> _news;
   late final StreamSubscription<List<core.ListBadge>> _counts;
-  Map<String, core.ListBadge> _badges = const {};
+  Map<String, int> _badges = const {};
   Map<String, core.ListItem> _items = const {};
   Map<String, Object> _objects = const {};
   final _people = <String, InboxChat>{};
@@ -70,8 +78,9 @@ class ChatList extends ChangeNotifier {
   int? _floor;
   bool _watching = true;
 
-  String _tab(String? section) => core.listChosen(archived, section);
-  int unread(String? section) => _badges[_tab(section)]?.unread ?? 0;
+  final _tabs = <String?, String>{};
+  String _tab(String? section) => _tabs[section] ??= core.listChosen(archived, section);
+  int unread(String? section) => _badges[_tab(section)] ?? 0;
   Object? _get(String key) => _objects[key] ?? _people[key];
   List<Object> get rows => [for (final key in _keys) ?_get(key)];
 
@@ -83,6 +92,12 @@ class ChatList extends ChangeNotifier {
   }
 
   void _take(core.ListNews news) {
+    // The first watch always sends a full window, even when both sides
+    // already show an empty list. A real transition to empty must redraw.
+    if (news.whole && _keys.isEmpty && news.put.isEmpty && news.gone.isEmpty &&
+        pinnedStart == news.pinnedStart && pinnedEnd == news.pinnedEnd) {
+      return;
+    }
     final remove = {...news.gone, for (final row in news.put) row.key};
     if (news.whole) {
       _people.clear();
@@ -133,7 +148,7 @@ class ChatList extends ChangeNotifier {
   set watching(bool on) {
     if (on == _watching) return;
     _watching = on;
-    _send(const [], const []);
+    if (_links != null) _send(const [], const []);
   }
 
   /// Reuse the core's labels and lists until the phone row or its local source changes.
@@ -225,8 +240,8 @@ class ChatList extends ChangeNotifier {
       ));
     }
     for (final network in networks) {
-      final localArchive = network.localList('archived');
-      final held = network.heldIds;
+      late final localArchive = network.localList('archived');
+      late final held = network.heldIds;
       void chat(InboxChat c, bool away) {
         final key = listKey(c);
         final source = network is LinkedAccount ? network.listSource(_core, c.id) : null;
@@ -302,7 +317,7 @@ class ChatList extends ChangeNotifier {
         if (!items.containsKey(key)) key,
     ];
     final beside = open == null ? null : 't:$open', date = floor?.millisecondsSinceEpoch;
-    final changedKinds = others != _others || !listEquals(kinds, _kinds);
+    final changedKinds = _links == null || others != _others || !listEquals(kinds, _kinds);
     final changedLinks = links != _links;
     _items = items;
     _objects = objects;

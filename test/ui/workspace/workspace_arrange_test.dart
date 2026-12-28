@@ -485,6 +485,38 @@ void main() {
     n.dispose();
   });
 
+  testWidgets('Move to creates an ungrouped section when every Discord channel has a category', (tester) async {
+    final (n, helper) = await started(tester, (r) => switch (r['op']) {
+      'channels' => [
+        {'id': 'guild:100:4', 'name': 'sci-fi', 'member': true, 'category': 'Clubs', 'category_id': '50', 'position': 0},
+        {'id': 'guild:100:6', 'name': 'chess', 'member': true, 'category': 'Games', 'category_id': '60', 'position': 1},
+      ],
+      'voice_channels' => [],
+      _ => discord(r),
+    }, 'discord');
+    addTearDown(n.dispose);
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), WorkspaceScreen(network: n, workspace: '100'), AppState());
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    expect(find.text('CHANNELS'), findsNothing);
+    await tester.longPress(find.text('chess'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move to…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('No category'));
+    await tester.pumpAndSettle();
+    expect(top(tester, 'CLUBS'), lessThan(top(tester, 'sci-fi')));
+    expect(top(tester, 'sci-fi'), lessThan(top(tester, 'CHANNELS')));
+    expect(top(tester, 'CHANNELS'), lessThan(top(tester, 'chess')));
+    final app = AppState.of(tester.element(find.byType(WorkspaceScreen)));
+    expect(app.choice(WorkspaceLayouts.pref('discord:100'), ''), contains('"guild:100:6":""'));
+    await tester.tap(find.text('CHANNELS'));
+    await tester.pumpAndSettle();
+    expect(find.text('chess'), findsNothing);
+    expect(find.text('sci-fi'), findsOneWidget);
+    expect(helper.ops.where((op) => op.contains('move')), isEmpty);
+  });
+
   testWidgets('dragging sidebar channels and categories updates the local order only', (tester) async {
     final h = await SpaceHarness.load(tester);
     final (n, helper) = await started(tester, discord, 'discord');

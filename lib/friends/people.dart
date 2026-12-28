@@ -31,6 +31,7 @@ import '../chat/scheduled.dart';
 import '../inbox/code_on_computer.dart';
 import '../inbox/telegram_approval.dart';
 import '../voice/channels.dart';
+import '../work/work_sync.dart';
 
 /// The app's own network, started where it runs here rather than on a paired phone: on the Android phone, on an
 /// iPhone of its own, and on a computer with no phone linked.
@@ -45,13 +46,21 @@ Future<void> startOwnFriends(AppState app) => _people(app, adopted: true);
 
 /// What the account's devices keep the same (lib/account/shared_choices.dart): how the app is arranged, and who and what
 /// this person is with, each in a record of its own.
-void _shareChoices(AppState app) {
+void _shareChoices(AppState app, Future<void> rooms) {
   unawaited(UsernameChats.app?.findMarks());
+  final work = WorkSync.startApp(app);
+  // The account key may not have been loaded when the choices started.
+  // Retry as soon as routes are up, even if no other device is online.
+  if (work != null) {
+    rooms.then((_) async {
+      if (!work.ready) await work.refresh();
+    }).ignore();
+  }
   SharedChoices.startApp(
     app,
-    {PortableTopic.preferences: sharedParts(app), PortableTopic.connections: sharedPeople(), PortableTopic.packs: sharedLook(app)},
+    {PortableTopic.preferences: sharedParts(app), PortableTopic.connections: [...sharedPeople(), ?work], PortableTopic.packs: sharedLook(app)},
     // Not Voice's every word: a space says something of itself many times a second.
-    told: [Voice.instance.shape],
+    told: [Voice.instance.shape, ?work?.changed],
   );
 }
 
@@ -154,7 +163,7 @@ Future<void> _people(AppState app, {required bool adopted}) {
   // The accounts linked and the handles watched for (Settings › Me): spoken of to the relay server only once one has
   // been.
   Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes), core: AppCore.of(app));
-  _shareChoices(app);
+  _shareChoices(app, rooms);
   // An Uplink account (lib/account): where this
   // device is signed in to one, the relay is asked whether it still is.
   Account.instance.start(AppMeStore(app));

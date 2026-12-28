@@ -35,6 +35,18 @@ void main() {
   final second = card(2, [event('Another cabin #trip', 95), event('What about the cabin?', 20, who: 'Jo')], group: true);
   final all = DashboardFilter(const TldrOptions(), now).timeline([first, second]);
 
+  test('plain panels reuse the reading while time, source and network filters still apply', () {
+    final day = [second, first];
+    expect(DashboardFilter(const TldrOptions(), now).cards(day), same(day));
+    expect(DashboardFilter(const TldrOptions(title: 'Today', tone: WidgetTone.amber), now).cards(day), same(day));
+    expect(DashboardFilter(const TldrOptions(sources: {'text:2'}), now).cards(day), [second]);
+    expect(DashboardFilter(const TldrOptions(networks: {'telegram'}), now).cards(day), isEmpty);
+    const recent = TldrOptions(hours: 1);
+    expect(DashboardFilter(recent, now).cards(day), [second, first]);
+    expect(DashboardFilter(recent, now.add(const Duration(minutes: 41))).cards(day), [first]);
+    expect(day, [second, first]);
+  });
+
   test('Daily brief stays unchanged and legacy layouts still encode exactly', () {
     expect(TldrLayout.daily.encode(), '[["brief",0,0,7,6],["mentions",7,0,5,6],["unread",0,6,4,5],["dms",4,6,4,5],["upcoming",8,6,4,5]]');
     expect(TldrLayout.decode('').slots, TldrLayout.daily.slots);

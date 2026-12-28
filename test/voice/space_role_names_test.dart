@@ -59,6 +59,41 @@ void main() {
     await Circles.instance.clear();
   });
 
+  testWidgets('space names follow role colours and reassignment without sharing mutable permissions', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final owner = NetKeys.generate();
+    final channel = VoiceChannel.make('General', owner: NetCrypto.hex(owner.public));
+    final store = MemoryHangoutStore()
+      ..keepMessages(channel.chatRoom, [
+        const HangoutMessage(id: '1', from: _maya, name: 'Maya Chen', text: 'Welcome all', at: 1),
+        const HangoutMessage(id: '2', from: _theo, name: 'Theo Park', text: 'Thanks!', at: 2),
+      ]);
+    final room = HangoutRoom(channel: channel, route: _Route(owner.id), name: 'Me', signer: KeysSigner(owner), store: store);
+    addTearDown(room.close);
+    await room.open();
+    await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'space-role-colour');
+    final t = tester.element(find.byType(HangoutChat)).tokens;
+    final before = room.roster;
+    expect(before.nameColorOf(_maya), isNull);
+    expect(before.nameColorOf(_theo), isNull);
+    before.roleOf(_maya).perms.clear();
+    expect(before.roleOf(_maya).perms, contains(Perm.chat));
+    expect(before.can(_maya, Perm.chat), isTrue);
+
+    final member = before.roleById(Role.member)!;
+    expect(await room.saveRole(member.copyWith(color: '#1abc9c')), isTrue);
+    await tester.pump();
+    expect(_inkOf(tester, 'Maya Chen'), t.colorOf('#1abc9c'));
+    expect(_inkOf(tester, 'Theo Park'), t.colorOf('#1abc9c'));
+    expect(before.nameColorOf(_maya), isNull);
+
+    expect(await room.setRole(_maya, Role.moderator), isTrue);
+    await tester.pump();
+    expect(_inkOf(tester, 'Maya Chen'), t.colorOf('#3498db'));
+    expect(_inkOf(tester, 'Theo Park'), t.colorOf('#1abc9c'));
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('a name in a circle\'s chat is its highest coloured circle role\'s, and changes when a role is given', (tester) async {
     final h = await SpaceHarness.load(tester);
     final me = NetKeys.generate(), owner = NetKeys.generate();

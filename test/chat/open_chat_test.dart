@@ -33,6 +33,20 @@ void main() {
   List<String> words(ChatPhone phone) => [for (final row in phone.chat.rows) row.message.body];
   List<String> keys(ChatPhone phone) => [for (final row in phone.chat.rows) row.key];
 
+  test('an early phone thread keeps its rows and read marks when the rest of the app starts', () async {
+    final phone = ChatPhone([_m(1, 'Before')]);
+    final device = AppCore.beforeStart(phone.app);
+    await phone.open();
+    expect(words(phone), ['Before']);
+    expect(AppCore.of(phone.app), same(device));
+    final row = phone.chat.rows.single;
+    phone.messages.insert(0, _m(2, 'After', read: false));
+    await phone.chat.look(read: true);
+    expect(words(phone), ['After', 'Before']);
+    expect(phone.chat.rows.last.message, same(row.message));
+    expect(phone.marked, 1);
+  });
+
   test('askings that overlap are one more look, and what came is marked read by it', () async {
     final gate = Completer<void>();
     final phone = ChatPhone([_m(1, 'Hi')])..answers = () => gate.future;

@@ -395,6 +395,18 @@ void main() {
     expect(shell.openCircleSeed, isNull);
   });
 
+  testWidgets('a held invite word offers the resolved circle for approval without auto-joining', (tester) async {
+    final words = InviteWords(ask: (what) async {
+      expect(what['dir'], 'word');
+      return {'b': await sealInviteWord('film-club', _team.link)};
+    });
+    final shell = await invite(tester, inviteWordLink('film-club'), held: true, words: words);
+    expect(shell.openCircleSeed, isNull);
+    expect(Circles.instance.bySeed(_team.seed), isNull);
+    final offer = Circles.instance.invites.single;
+    expect((offer.seed, offer.circle.name, offer.link), (_team.seed, 'Team', true));
+  });
+
   for (final answer in ['absent', 'offline', 'found']) {
     testWidgets('joining a circle by its invite word handles the $answer result without changing other memberships', (tester) async {
       final requests = <Map>[];

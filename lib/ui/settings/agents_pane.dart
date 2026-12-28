@@ -130,6 +130,16 @@ String agentMcpConfigJson(LocalAgentRecord rec, AppState app) {
   return core.apiAgentConfig(name: rec.name, token: rec.token, port: ApiServer.port(app));
 }
 
+/// A delegation’s lifetime, translated on each draw. A custom duration need
+/// not match any of the presets offered when creating an agent.
+String agentExpiryWords(Duration? duration) => switch (duration?.inHours) {
+  null => 'Never (until revoked)'.t,
+  24 => '24 hours'.t,
+  168 => '7 days'.t,
+  720 => '30 days'.t,
+  final hours => '${hours ~/ 24} days',
+};
+
 /// Screen to create a new delegated agent.
 class NewAgentScreen extends StatefulWidget {
   const NewAgentScreen({super.key, required this.app});
@@ -143,15 +153,6 @@ class _NewAgentScreenState extends State<NewAgentScreen> {
   static final _expirations = [
     for (final hours in core.apiAgentHours()) hours == null ? null : Duration(hours: hours),
   ];
-
-  // Translate on each draw, including when the app language has just changed.
-  static String _expiry(Duration? duration) => switch (duration?.inHours) {
-    null => 'Never (until revoked)'.t,
-    24 => '24 hours'.t,
-    168 => '7 days'.t,
-    720 => '30 days'.t,
-    final hours => '${hours ~/ 24} days',
-  };
 
   final _name = TextEditingController();
   String _kind = 'claude';
@@ -271,10 +272,10 @@ class _NewAgentScreenState extends State<NewAgentScreen> {
                   key: const ValueKey('new-agent-ttl'),
                   icon: _icon(Lucide.clock),
                   label: 'Expiration',
-                  value: Text(_expiry(_expiration)),
+                  value: Text(agentExpiryWords(_expiration)),
                   onPress: () => showChoices(context, title: 'Delegation expiration', choices: [
                     for (final option in _expirations)
-                      Choice(_expiry(option), _expiration == option ? Lucide.check : Lucide.clock, () => setState(() => _expiration = option)),
+                      Choice(agentExpiryWords(option), _expiration == option ? Lucide.check : Lucide.clock, () => setState(() => _expiration = option)),
                   ]),
                 ),
               ],

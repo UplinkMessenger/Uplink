@@ -72,6 +72,17 @@ void main() {
     expect(totalsWords(const {}), 'Nothing yet');
   });
 
+  for (final state in [PaymentState.failed, PaymentState.missing, PaymentState.unmatched]) {
+    test('a $state payment neither counts toward the totals nor stays pending', () {
+      final a = paymentCard(value: parseCoins('1')!, tx: txHash(9));
+      final b = paymentCard(value: parseCoins('2')!, tx: txHash(8));
+      final totals = chatTotals([(card: a, mine: true), (card: b, mine: false)], (_) => state);
+      expect(totals.sent, isEmpty);
+      expect(totals.received, isEmpty);
+      expect(totals.waiting, 0);
+    });
+  }
+
   group('drawn', () {
     late FakeWcRelay relay;
     late FakeWallet theirs;

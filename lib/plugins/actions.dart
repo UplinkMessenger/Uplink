@@ -151,6 +151,7 @@ class ActionsPlugin extends UplinkPlugin {
   List<SlotFill> get slots => [
         Slots.underMessage.fill((context, place, prefs) {
           final found = _actionsAt(place.facts.text, (now ?? DateTime.now)());
+          if (found.isEmpty) return const [];
           // A computer has no calendar or map of the phone's: what it can do is copy and open links.
           final indices = core.hostActionRows([for (final a in found) a.kind], Sms.remote);
           final here = [for (final i in indices) found[i]];

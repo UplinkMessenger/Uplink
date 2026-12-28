@@ -1,5 +1,5 @@
 /// Settings › Work apps: which of the two looks links are drawn in, the accounts they are opened with, as many of an app
-/// as the person has, and what may be done from a chat. The accounts are kept by lib/work/work.dart, on this device alone.
+/// as the person has, and what may be done from a chat. The accounts are kept by lib/work/work.dart, in each device's vault.
 library;
 
 import 'package:flutter/services.dart' show TextCapitalization;
@@ -56,7 +56,11 @@ String workAppsSummary(AppState app) {
 }
 
 /// What Settings shows under "Work apps", in its pane or on a page of its own.
-List<Widget> workAppsPane(BuildContext context) => const [_Looks(), _Accounts(), _Doing()];
+List<Widget> workAppsPane(BuildContext context, {bool browser = PlatformInfo.isWeb}) => [
+      const _Looks(),
+      _Accounts(browser: browser),
+      _Doing(browser: browser),
+    ];
 
 class WorkAppsPage extends StatelessWidget {
   const WorkAppsPage({super.key});
@@ -164,13 +168,14 @@ class _Looks extends StatelessWidget {
 }
 
 class _Accounts extends StatelessWidget {
-  const _Accounts();
+  const _Accounts({required this.browser});
+  final bool browser;
 
   @override
   Widget build(BuildContext context) {
     final app = AppState.of(context);
     // None of the apps answers a browser (lib/work/work_net.dart).
-    if (PlatformInfo.isWeb) {
+    if (browser) {
       return PaneSection(title: 'Accounts'.t, children: [SettingRow(label: 'Connect them in the app', hint: Tr('Notion, Sentry and the others don’t answer a browser. In Uplink on a phone or a computer they do.'))]);
     }
     final work = WorkHere.of(app), gitHub = GitHub.forUser(app.choice('acct_address', ''));
@@ -215,7 +220,8 @@ class _Accounts extends StatelessWidget {
 }
 
 class _Doing extends StatelessWidget {
-  const _Doing();
+  const _Doing({required this.browser});
+  final bool browser;
 
   @override
   Widget build(BuildContext context) {
@@ -228,7 +234,7 @@ class _Doing extends StatelessWidget {
         );
     return PaneSection(title: 'In chats'.t, children: [
       one(WorkPrefs.posts, 'Redraw bots’ posts'.t, 'What Notion, Sentry and the others post in Slack is drawn as the page, issue or build it is about.'.t),
-      if (!PlatformInfo.isWeb) one(WorkPrefs.edits, 'Change things from a chat'.t, 'Statuses, people and comments. When off, links only show.'.t),
+      if (!browser) one(WorkPrefs.edits, 'Change things from a chat'.t, 'Statuses, people and comments. When off, links only show.'.t),
     ]);
   }
 }
@@ -292,7 +298,7 @@ class _WorkAccountsPageState extends State<WorkAccountsPage> {
 
   void _signOut(Work work, WorkAccount a) => showChoices(
         context,
-        title: 'Links into {account} won’t open here until you sign in again.'.tf({'account': a.name}),
+        title: 'Remove {account} from this device and your other synced devices?'.tf({'account': a.name}),
         choices: [Choice('Sign out of {account}'.tf({'account': a.name}), Lucide.x, () => _run(() => work.disconnect(a)), danger: true)],
       );
 
@@ -332,7 +338,7 @@ class _WorkAccountsPageState extends State<WorkAccountsPage> {
           PaneSection(
             title: _renewing != null ? 'Sign in to {account} again'.tf({'account': _renewing!.name}) : accounts.isEmpty ? 'Connect {app}'.tf(name) : 'Add another account'.t,
             description: Text(reader.tokenHelp),
-            footer: Text('The token stays in this device’s vault and goes to {app} alone. Your other devices ask for one of their own.'.tf(name)),
+            footer: Text('Your token stays in the device vault and is used only with {app}. When you sign in to Uplink, your devices sync it with end-to-end encryption.'.tf(name)),
             children: [
               SettingRow(
                 icon: AppIcon(Lucide.externalLink, size: 18),

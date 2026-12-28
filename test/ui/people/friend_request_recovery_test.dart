@@ -33,7 +33,7 @@ class _Lookup extends ProfileFriends {
   @override
   Future<BuddyLookup> lookup(String username) async {
     looked.add(username);
-    if (username.contains('@')) return BuddyLookup.elsewhere;
+    if (username.contains('@') && !username.endsWith('@local.test')) return BuddyLookup.elsewhere;
     if (username == 'missing') return BuddyLookup.nobody;
     if (username == 'failure') throw StateError('directory unavailable');
     if (pendingLookup != null) return pendingLookup!.future;
@@ -179,6 +179,15 @@ void main() {
     pendingClaim!.complete({'ok': true});
     await settle(t);
     expect(me.username, 'alex');
+    await close(t);
+  });
+
+  testWidgets('a locally resolved qualified name identifies the relay before requesting', (t) async {
+    await open(t);
+    await enter(t, 'robin@local.test');
+    expect(find.text('On local.test'), findsOneWidget);
+    expect(key('add-found'), findsOneWidget);
+    expect(friends.calls, isEmpty);
     await close(t);
   });
 

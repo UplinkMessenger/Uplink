@@ -108,6 +108,18 @@ void main() {
     expect(drumPad, findsNothing);
   });
 
+  testWidgets('a blank name submitted from the keyboard keeps the current pad and the editor open', (t) async {
+    await prepare(t);
+    await choose(t, 'Name it again');
+    await t.enterText(find.byType(EditableText), '   ');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await settle(t);
+    expect(find.text('Give it a name.'), findsOneWidget);
+    expect(find.byType(SoundNameScreen), findsOneWidget);
+    expect(sounds(), ['Drum', 'Bell']);
+    await t.pump(const Duration(seconds: 7));
+  });
+
   testWidgets('a deleted sound cannot be restored through a stale name screen', (t) async {
     await prepare(t);
     await choose(t, 'Name it again');

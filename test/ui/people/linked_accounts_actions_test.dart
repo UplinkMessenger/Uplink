@@ -12,6 +12,7 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/handover.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/people/me.dart';
 import 'package:ghost_messaging/ui/people/profile.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart';
@@ -360,8 +361,20 @@ void main() {
     expect(find.text('@cat'), findsNothing);
   });
 
+  testWidgets('Settings falls back to the username when the store build has no supported links', (tester) async {
+    final store = await openProfile();
+    store.set('me_username', 'matt');
+    StoreBuild.testAs(true);
+    addTearDown(() => StoreBuild.testAs(null));
+    expect(meSummary(model), 'Link your accounts');
+    me.ways = {};
+    expect(meSummary(model), '@matt');
+  });
+
   testWidgets('a long watch list says how many were left off the page', (tester) async {
     await openProfile(watch: List.generate(407, (i) => 'telegram:handle$i'));
+    expect(meSummary(model), 'Link your accounts');
+    expect(friendsSummary(model), 'Watching for 407');
     await drawSettings(tester, WatchListScreen(network: networkOf('telegram')));
     await tester.fling(find.byType(ListView).first, const Offset(0, -50000), 10000);
     await settle(tester);

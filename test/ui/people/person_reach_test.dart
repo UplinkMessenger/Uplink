@@ -61,6 +61,20 @@ void main() {
     expect(r.firstWhere((x) => x.kind == 'phone').address, '+1 555 000 1234');
   });
 
+  test('a Signal contact without a number can use the single matching phone contact', () async {
+    Inbox.instance = Inbox.of([signal]);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method != 'searchContacts') return null;
+      return [
+        {'name': 'Kevin Moss', 'address': '+15550001234'},
+        {'name': 'Kevin Mossman', 'address': '+15550004321'},
+      ];
+    });
+    final r = await otherReaches(BlockTarget.network(signal, 'aci-k', 'Kevin Moss'));
+    expect(r.single.kind, 'phone');
+    expect(r.single.address, '+15550001234');
+  });
+
   test('someone reachable no other way: nothing but Block', () async {
     expect(await otherReaches(const BlockTarget.number('5559998888', 'Nobody')), isEmpty);
   });

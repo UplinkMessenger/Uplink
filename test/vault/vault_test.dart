@@ -85,8 +85,10 @@ class _Messages extends Fake implements Friends {
   final deliveries = <(String, String)>[];
   @override
   bool online = true;
+  VoidCallback? onSend;
   @override
   Future<bool> sendText(String address, String words) async {
+    onSend?.call();
     if (online) deliveries.add((address, words));
     return online;
   }
@@ -1092,6 +1094,82 @@ void main() {
       inbound: inbound,
     );
   }
+
+  testWidgets('an incoming card from a no longer verified contact relocks without reading it', (t) async {
+    final (:app, :friend, :viewer, inbound: _) = await connect(t);
+    try {
+      SafetyNumber.setVerified(app, id: friend.id, key: friend.key, on: false);
+      final card = VaultCard('ab' * 16, false, nowMs() + 600000);
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        VaultScreen(grant: () => true, friend: friend, card: card),
+        app,
+        size: const Size(390, 980),
+      );
+      await tapEntry(t, 'Unlock Vault');
+      await waitForEntry(t, 'Unavailable. Both friends must verify safety numbers and keep Vault open. The share may have expired or been used.');
+      expect(find.text('Vault locked'), findsOneWidget);
+      expect(find.text('Reveal secret'), findsNothing);
+    } finally {
+      await closeScreen(t, viewer.id);
+      await waitForCleanup(t, Net.instance.shutdown());
+    }
+  });
+
+  testWidgets('a former recipient cannot be sent a card and losing permission during a failed send relocks Vault', (t) async {
+    final (:app, :friend, :viewer, inbound: _) = await connect(t);
+    try {
+      final old = Friends.instance;
+      final messages = _Messages();
+      Friends.instance = messages;
+      addTearDown(() => Friends.instance = old);
+      await t.runAsync(() async {
+        final vault = await Vault.unlock(viewer.id, DeviceStore());
+        await vault.save(Secret('Router', SecretKind.wifi, 'Home', password));
+        await vault.close();
+      });
+      var granted = true;
+      await pumpScreen(t, await loadSheet(t), VaultScreen(grant: () => granted), app, size: const Size(390, 1050));
+      await tapEntry(t, 'Unlock Vault');
+      await tapEntry(t, 'Router');
+      await tapEntry(t, 'Share secret');
+      await tapEntry(t, '@maya');
+      final send = find.text('Share with @maya');
+      await t.ensureVisible(send);
+      await t.pump();
+      Buddies.instance.all = [];
+      await t.tap(send);
+      await waitForEntry(t, 'Could not complete that action. Check the details and connection.');
+      expect(messages.deliveries, isEmpty);
+      Buddies.instance.all = [friend];
+      messages
+        ..online = false
+        ..onSend = () => granted = false;
+      await back(t);
+      await tapEntry(t, 'Router');
+      await tapEntry(t, 'Share secret');
+      await tapEntry(t, '@maya');
+      await t.ensureVisible(send);
+      await t.pump();
+      await t.tap(send);
+      // Let the failed send and its revocation finish before the independent
+      // periodic permission check can lock the screen.
+      final warning = find.text('Secure storage unavailable. No secret was released.');
+      for (var i = 0; i < 160 && warning.evaluate().isEmpty; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await t.pump();
+      }
+      expect(granted, isFalse);
+      expect(warning, findsOneWidget);
+      expect(find.text('Vault locked'), findsOneWidget);
+      expect(find.text('Router'), findsNothing);
+      expect(messages.deliveries, isEmpty);
+    } finally {
+      await closeScreen(t, viewer.id);
+      await waitForCleanup(t, Net.instance.shutdown());
+    }
+  });
 
   testWidgets('a failed device write closes the editor and releases the store for a later unlock', (t) async {
     final f = await installVault();

@@ -31,8 +31,10 @@ team first, then with the others. The account that opened it is named on the car
 | Figma | A token that can read files | See the frame |
 | GitHub | Signed in under its [own plugin](github-previews.md) | See it |
 
-- A token is in the device's vault, under the current Uplink account. It goes to its app and nowhere else, and is not
-  copied to the person's other devices. Signing out of Uplink empties it.
+- Uplink keeps pasted tokens in the device vault. When signed in, it automatically syncs them to the account's other
+  devices with end-to-end encryption. The relay receives encrypted copies. Links in chat never include a token.
+- Disconnecting a Work account removes it from the other devices when they sync. To invalidate the token immediately,
+  revoke it at the service. Signing out of Uplink clears this device's copy. GitHub uses its own sign-in.
 - The device asks each app itself. What it was told is kept in memory for three minutes and never written to disk.
 - Others in the chat see what their own accounts can open. Only the link is in the message.
 - A circle's own Notion token ([plugin](../../lib/plugins/notion.dart)) opens its pages for everyone in the circle, in

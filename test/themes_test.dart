@@ -7,6 +7,7 @@ import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/desktop/ui/qr.dart' show QrView;
 import 'package:ghost_messaging/appearance/custom_theme.dart';
 import 'package:ghost_messaging/ui/chat/composer_box.dart';
 import 'package:ghost_messaging/appearance/accent.dart';
@@ -60,6 +61,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import 'support/benchmark_channels.dart';
 import 'support/circle_records.dart';
 import 'ui/account/account_shots.dart';
 import 'support/circle_sample.dart';
@@ -370,6 +372,11 @@ void main() {
             final only = Platform.environment['THEME_SCREENS']?.split(',');
             if (only != null && !only.contains(screen.name)) continue;
             await shootLook(tester, sheet, look, b, screen, write: shots);
+            // The fake phone's alarm must stop before Flutter checks the timers at the end of the test.
+            if (_contactsPhone != null) {
+              await tester.pumpWidget(const SizedBox());
+              await _noFriends();
+            }
           }
         }
       });
@@ -535,8 +542,8 @@ final themeScreens = <ThemeScreen>[
   // A circle offered and not yet joined: its
   // banner over the conversations as it comes, and in the Circles tab a card for a new one and a row under Invites for
   // one put off with Not now.
-  ThemeScreen('circle-invite-banner', () => const AppShell(), before: _inviteToCircles, after: _leaveCircle),
-  ThemeScreen('circle-invites-tab', () => const AppShell(), before: _inviteToCircles, after: _leaveCircle, choices: (_) => _tapCirclesTabSoon()),
+  ThemeScreen('circle-invite-banner', () => const AppShell(), before: _inviteToCircles, after: _leaveOwnCircle),
+  ThemeScreen('circle-invites-tab', () => const AppShell(), before: _inviteToCircles, after: _leaveOwnCircle, choices: (_) => _tapCirclesTabSoon()),
   // Contacts with two friends on Uplink: All with the friends first under their heading and the Friends chip among
   // the filters, then that chip on.
   ThemeScreen('contacts', () => const ContactsScreen(), before: _twoFriends, after: _noFriends),
@@ -546,15 +553,33 @@ final themeScreens = <ThemeScreen>[
   ...accountThemeScreens,
 ];
 
+({Friends friends, FakePort port})? _contactsPhone;
+
 /// Theo and Sam, friends on Uplink; the phone's contacts name them ('searchContacts' in [_answerChannel]).
-void _twoFriends() {
-  Friends.instance = Friends(FakePort('+15551239999')
+Future<void> _twoFriends() async {
+  final port = FakePort('+15551239999')
     ..stand('+15551230002', friend: 'yes')
-    ..stand('+15551230003', friend: 'yes'));
-  unawaited(Friends.instance.start());
+    ..stand('+15551230003', friend: 'yes');
+  final friends = Friends(port);
+  _contactsPhone = (friends: friends, port: port);
+  Friends.instance = friends;
+  await friends.start();
 }
 
-void _noFriends() => Friends.instance = null;
+// Each visit uses the same identity. Leave the relay before the next visit, or the two simulated phones
+// keep disconnecting each other and retrying in the background for the rest of the run.
+Future<void> _noFriends() async {
+  final phone = _contactsPhone;
+  if (phone == null) return;
+  _contactsPhone = null;
+  final (:friends, :port) = phone;
+  if (identical(Friends.ifStarted, friends)) Friends.instance = null;
+  await friends.shutdown();
+  // Switchboard disposal waits for stream cancellations on the real event loop.
+  await TestWidgetsFlutterBinding.instance.runAsync(port.net.leave);
+  await port.chats.close();
+  await port.chats.seat.end();
+}
 
 /// The Friends chip pressed once Contacts is up, as a finger would.
 void _tapFriendsChipSoon() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -930,6 +955,7 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
         final block = round;
         testWidgets('${screen.name} block ${block + 1}', (tester) async {
           _answerChannel();
+          answerBenchmarkChannels();
           addTearDown(tester.view.reset);
           Inbox.instance = Inbox.of([_telegram()]);
           Voice.instance.own = [_space().channel];
@@ -957,6 +983,13 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
               expect(find.byKey(ValueKey('ghost-light-${screen.name}'), skipOffstage: false), findsOneWidget);
               // Confirm the expensive controls were present, not just the page key.
               switch (screen.name) {
+                case 'circle-invite':
+                  // An older fixture mounted a different sheet from the one
+                  // opened by the app. Keep the search field and code in view.
+                  expect(find.byType(InvitePeopleSheet), findsOneWidget);
+                  expect(find.byKey(const ValueKey('invite-search')), findsOneWidget);
+                  expect(find.byType(EditableText), findsOneWidget);
+                  expect(find.byType(QrView), findsOneWidget);
                 case 'account-signin-code':
                   expect(find.byKey(const ValueKey('sign-in-number')), findsOneWidget);
                 case 'account-confirm-typed':

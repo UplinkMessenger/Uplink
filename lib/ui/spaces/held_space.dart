@@ -18,11 +18,12 @@ mixin HoldsSpace<T extends StatefulWidget> on State<T> {
     final channel = spaceToHold;
     if (channel == null || !channel.hangout) return;
     final voice = Voice.instance;
-    _held = voice.hangoutFor(channel);
-    if (_held == null) {
+    final held = voice.beginHold(channel);
+    _held = held?.room;
+    if (held == null) {
       voice.shape.addListener(_routeChanged);
     } else {
-      unawaited(voice.hold(channel));
+      unawaited(held.opening);
     }
   }
 

@@ -182,6 +182,18 @@ void main() {
     }
   });
 
+  testWidgets('a failed connection check reports a network problem and offers reconnection', (t) async {
+    ListPhone([]).install();
+    final session = _Session()..asking = Completer();
+    addTearDown(session.close);
+    await pumpScreen(t, await loadSheet(t), McpImagePanel(session: session), AppState());
+    session.asking!.completeError(StateError('unreachable endpoint'));
+    await settle(t);
+    expect(find.text(McpImageProblem.network.message), findsOneWidget);
+    expect(find.byKey(const ValueKey('mcp-image-token')), findsOneWidget);
+    expect(find.textContaining('unreachable endpoint'), findsNothing);
+  });
+
   testWidgets('a narrow service panel has room for the credit note and a close control', (t) async {
     ListPhone([]).install();
     final session = _Session();

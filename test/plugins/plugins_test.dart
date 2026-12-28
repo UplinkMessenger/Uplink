@@ -139,6 +139,23 @@ void main() {
       expect(registry.incoming(facts, TagSet.none, store), isEmpty);
     });
 
+    test('message classification follows switches, replacements and removals without reopening the thread', () {
+      final first = _Says('one', 'first'), second = _Says('two', 'second');
+      final registry = PluginRegistry([first, second]);
+      final store = MemoryStore();
+      final message = _facts(1, 'anything');
+      String? classify() => registry.classify(message, store).detail('same');
+      expect(classify(), 'first');
+      registry.setOn(first, store, false);
+      expect(classify(), 'second');
+      expect(registry.replace(_Says('two', 'changed')), isNull);
+      expect(classify(), 'changed');
+      expect(registry.uninstall('two'), isTrue);
+      expect(classify(), isNull);
+      registry.setOn(first, store, true);
+      expect(classify(), 'first');
+    });
+
     test('where two classifiers give one tag the first is kept, and the first section that takes a conversation has it', () {
       final registry = PluginRegistry([_Says('one', 'first'), _Says('two', 'second')]);
       final store = MemoryStore();

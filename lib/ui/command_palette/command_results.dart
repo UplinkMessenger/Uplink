@@ -128,7 +128,6 @@ class _Hit {
   /// What the core has of it, where that found it: whether it can be kept, and how it was.
   final core.SearchHit? found;
   final String account;
-  bool get content => kind == _Kind.messages || file != null;
   bool get canKeep => found?.canKeep ?? false;
 
   final CirclePerson? member;

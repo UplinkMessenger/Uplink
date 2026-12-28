@@ -67,7 +67,7 @@ abstract final class ChatMapData {
   /// and for all its marks whenever a message comes.
   static SentWith said(Message m) => _said[m] ??= sentWith(m.body);
 
-  static bool isNotice(Message m) => core.chatMapNotice(m.notice);
+  static bool isNotice(Message m) => m.notice != null && core.chatMapNotice(m.notice);
 
   /// [blocked]: whether whoever sent it is blocked, where the caller has asked ([Buddies.isBlockedAddress]).
   static RailMark text(Message m, String sender, {bool? blocked}) {

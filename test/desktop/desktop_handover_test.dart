@@ -19,6 +19,11 @@ import 'package:ghost_messaging/friends/handover.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/net/switchboard.dart' show Received;
+import 'package:ghost_messaging/work/work.dart';
+import 'package:ghost_messaging/work/work_sync.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/sms.dart';
 
 class _Link extends PhoneLink {
@@ -213,6 +218,42 @@ void main() {
     expect(DeskHandover.state.value.phase, 'done');
   });
 
+  test('an adopted desktop opens Work with its phone key and clears the vault on phone sign-out', () async {
+    const owner = 'work-demo';
+    final net = Net.instance;
+    final previousId = net.id;
+    net.id = 'fixture-phone';
+    final own = DeskOwnCalls(phone, dir, keychain: false);
+    Sms.calls = own;
+    addTearDown(() async {
+      await Work.leave(owner);
+      net.forgetMine();
+      net.id = previousId;
+    });
+    own.takePhoneAccount({'a': owner});
+    final secret = 'ad' * 32;
+    await Sms.instance.secretKeep(Me.mineSecret, secret);
+    await net.rereadMine();
+    final peer = (await net.mine())!;
+    final desk = WorkSync.startApp(app)!;
+    await desk.refresh();
+    expect(WorkSync.address(app), owner);
+    expect(desk.ready, isTrue);
+    final copy = core.workShare(
+      owner: owner, mine: core.accountMineCopy(secret)!, previous: '', incoming: '',
+      kept: '[{"service":"sentry","id":"one","name":"Demo","token":"demo-only"}]',
+    )!;
+    await desk.received(Received(peer, Envelope(kind: WorkSync.kind, body: {'copy': copy.lines}), 'hub'));
+    expect(Work.forUser(owner).accounts.single.token, 'demo-only');
+    final slot = Work.vaultKey(owner);
+    expect(await Sms.instance.secretRead(slot), contains('demo-only'));
+    expect(phone.secrets, isEmpty);
+    await WorkSync.phoneChanged(app, same: true, cleared: true, keyed: false);
+    expect(WorkSync.address(app), isEmpty);
+    expect(desk.ready, isFalse);
+    expect(await Sms.instance.secretRead(slot) ?? '', isEmpty);
+  });
+
   test('a matching phone can add and revoke account copies without replacing edited profile fields', () async {
     final net = Net.instance;
     final previousId = net.id;
@@ -233,8 +274,12 @@ void main() {
       ..keep('me_display', 'Local display name')
       ..keep('me_from_phone', jsonEncode({'me_bio': 'Old bio'}));
     final accountCopy = 'ab' * 32;
+    final lists = '12' * 32;
+    final profile = MemoryMeStore();
+    await Me.instance.start(profile, ValueNotifier(0), () => null);
+    addTearDown(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
     phone.answer.addAll({
-      'account': {'a': 'local-fixture', 'm': accountCopy},
+      'account': {'a': 'local-fixture', 'm': accountCopy, 'l': lists},
       'me': {'id': id, 'u': 'reader', 'n': 'Old display name', 'b': 'Old bio'},
       'buddies': jsonEncode([const Buddy(id: 'one', key: 'fixture', username: 'alex').toJson()]),
     });
@@ -243,6 +288,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect((app.choice('me_username', ''), app.choice('me_display', ''), app.choice('me_bio', '')), ('reader', 'Local display name', ''));
     expect(phone.secrets[Me.mineSecret], accountCopy);
+    expect(profile.kept['kept_key'], lists);
     expect(net.byId(id), isNotNull);
     expect(events.events, ['account']);
     phone.answer['buddies'] = jsonEncode([const Buddy(id: 'two', key: 'fixture', username: 'blair').toJson()]);

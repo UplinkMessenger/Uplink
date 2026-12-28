@@ -164,7 +164,9 @@ class _EmojiSheetState extends State<EmojiSheet> {
 
     SliverGrid grid(int count, Widget Function(int) buildCell) => SliverGrid(
           gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: cell, mainAxisSpacing: 2, crossAxisSpacing: 2),
-          delegate: SliverChildBuilderDelegate((context, i) => buildCell(i), childCount: count),
+          // Cells hold only transient press state. Neither they nor their
+          // glyphs request keep-alive when scrolled away.
+          delegate: SliverChildBuilderDelegate((context, i) => buildCell(i), childCount: count, addAutomaticKeepAlives: false),
         );
 
     // Apply the tone as cells enter the viewport. The same group index
@@ -214,7 +216,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
     if (data == null) {
       slivers
         ..add(heading(-2, EmojiData.groups.first.$3))
-        ..add(grid(120, (_) => emojiCell('😀', '')));
+        ..add(grid(120, (_) => Center(child: Text('😀', style: face, textScaler: TextScaler.noScaling))));
     }
 
     // The tabs: recent (where there are any), then each group by its emoji.

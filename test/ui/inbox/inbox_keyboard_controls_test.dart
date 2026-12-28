@@ -175,7 +175,18 @@ void main() {
     await pumpScreen(t, await loadSheet(t), page, AppState(), size: const Size(730, 970));
     expect(network.requests, [('office', 'origin')]);
     expect(find.byType(SkeletonChat), waiting == null ? findsNothing : findsOneWidget);
-    if (waiting != null) expect(waiting, findsOneWidget);
+    if (waiting != null) {
+      expect(waiting, findsOneWidget);
+      final rows = find.descendant(of: find.byType(SkeletonChat), matching: find.byType(InboxLine));
+      expect(rows, findsWidgets);
+      for (final line in t.widgetList<InboxLine>(rows)) {
+        expect(line.inThread, isTrue);
+        expect(line.onMenu, isNull);
+        expect(line.onEditedTap, isNull);
+        expect(line.onReact, isNull);
+      }
+      expect(rows.hitTestable(), findsNothing);
+    }
     network.started.complete('');
     await settle(t);
     expect(find.byType(SkeletonChat), findsNothing);

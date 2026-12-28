@@ -12,10 +12,11 @@ import 'package:ghost_messaging/plugins/embeds.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/chat/chat_settings.dart';
+import 'package:ghost_messaging/ui/chat/conversations.dart' show ConversationRow;
 import 'package:ghost_messaging/ui/common/common.dart';
 import 'package:ghost_messaging/ui/inbox/discord_archive_view.dart';
 import 'package:ghost_messaging/ui/chat/skeleton.dart';
-import 'package:glacier/glacier.dart' show GlacierTheme, TokenSheet;
+import 'package:glacier/glacier.dart' show GlacierPressable, GlacierTheme, TokenSheet;
 
 import '../../support/list_harness.dart';
 
@@ -205,6 +206,23 @@ void main() {
     expect(presses, 2);
     semantics.dispose();
     loading.dispose();
+  });
+
+  testWidgets('loading conversations keep real row dimensions without installing controls', (tester) async {
+    ListPhone(const []).install();
+    var tapped = false;
+    await pumpScreen(tester, await loadSheet(tester), Column(children: [
+      const SkeletonCards(most: 1, shrink: true),
+      ConversationRow(conversation: SkeletonCards.standIn(0), onPress: () => tapped = true, onLongPress: null),
+    ]), AppState());
+    final loading = find.descendant(of: find.byType(SkeletonCards), matching: find.byType(ConversationRow));
+    final ready = find.byType(ConversationRow).last;
+    expect(tester.getSize(loading), tester.getSize(ready));
+    expect(find.descendant(of: loading, matching: find.byType(GlacierPressable)), findsNothing);
+    expect(find.descendant(of: ready, matching: find.byType(GlacierPressable)), findsOneWidget);
+    await tester.tap(ready);
+    await tester.pump();
+    expect(tapped, isTrue);
   });
 
   testWidgets('a non-scrolling skeleton list builds just the viewport and no rows on ticks', (tester) async {

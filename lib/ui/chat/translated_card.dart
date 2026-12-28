@@ -95,8 +95,12 @@ class _ShownWordsState extends State<ShownWords> {
     }
     final store = ShownStore.instance;
     final shown = store.of(facts, AppStore(AppState.of(context)));
-    final id = ShownStore.keyOf(facts);
-    _last = shown == null ? null : ShownView(id, shown, flipped: store.flipped(id));
+    if (shown == null) {
+      _last = null;
+    } else {
+      final id = ShownStore.keyOf(facts);
+      _last = ShownView(id, shown, flipped: store.flipped(id));
+    }
     return widget.builder(context, _last);
   }
 }

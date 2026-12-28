@@ -23,13 +23,23 @@ extension FeaturePlacement on GhostPlugin {
     _ => FeatureHome.optional,
   };
 
-  bool get circleOnly => core.registryCircle(scopes.contains(PluginScope.circle), scopes.contains(PluginScope.device));
+  // Pure registry decisions have four scope combinations and at most
+  // 24 placement combinations. Never retain a plugin or its connection.
+  static final _circles = <(bool, bool), bool>{};
+  static final _features = <(bool, bool, bool?, bool), core.RegistryFeature>{};
 
-  core.RegistryFeature _feature({bool requirement = false}) => core.registryFeature(
-    circle: scopes.contains(PluginScope.circle), device: scopes.contains(PluginScope.device),
-    connection: this is NetworkPlugin ? (this as NetworkPlugin).connection?.canConnect ?? false : null,
-    requirement: requirement,
-  );
+  bool get circleOnly {
+    final circle = scopes.contains(PluginScope.circle), device = scopes.contains(PluginScope.device);
+    return _circles[(circle, device)] ??= core.registryCircle(circle, device);
+  }
+
+  core.RegistryFeature _feature({bool requirement = false}) {
+    final circle = scopes.contains(PluginScope.circle), device = scopes.contains(PluginScope.device);
+    final connection = this is NetworkPlugin ? (this as NetworkPlugin).connection?.canConnect ?? false : null;
+    return _features[(circle, device, connection, requirement)] ??= core.registryFeature(
+      circle: circle, device: device, connection: connection, requirement: requirement,
+    );
+  }
 
   bool get availableHere => _feature().available;
   String get addLabel => switch (_feature().add) {

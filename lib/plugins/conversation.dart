@@ -16,6 +16,7 @@ import '../ai/local_ai.dart' show AiLine;
 import '../sms.dart';
 import '../ui/common/common.dart';
 import '../ui/chat/link_cards.dart';
+import 'actions.dart' show ActionsPlugin;
 import 'list.dart' show PluginEffects, SmsEffects;
 import 'plugin.dart';
 import 'registry.dart';
@@ -117,6 +118,9 @@ class ConversationPlugins {
   /// there is one: its words are what the conversation is known by.
   List<Widget> header(BuildContext context, {Message? newest}) {
     final store = AppStore(AppState.of(context));
+    // With no installed header actions there is no consumer for the newest
+    // message's tags, section or filing. A new installation resets the slots.
+    if (!registry.hasActions(Slots.conversationHeader)) return const [];
     final facts = _conversation(newest);
     final tags = _tagsOf(core.hostHeaderKey(newest?.key), facts, store);
     final place = ConversationPlace(facts, tags, section: registry.sectionOf(facts, tags, store)?.id);
@@ -131,6 +135,7 @@ class ConversationPlugins {
   List<Widget> composer(BuildContext context, {String text = ''}) {
     final t = context.tokens;
     final store = AppStore(AppState.of(context));
+    if (!registry.hasActions(Slots.composer)) return const [];
     final facts = _conversation(null);
     return [
       for (final b in registry.actions(Slots.composer, ComposerPlace(thread: thread, senders: facts.senders, text: text), store))
@@ -141,10 +146,16 @@ class ConversationPlugins {
   /// What the plugins put under [m]'s bubble: a link's card, things to do with what it says.
   List<Widget> under(BuildContext context, Message m) {
     final store = AppStore(AppState.of(context));
+    List<Widget> links() => linkCardsUnder(context, m.body, registry: registry, padded: false);
+    if (!registry.hasWidgets(Slots.underMessage)) return links();
     final facts = SmsFacts.message(m, thread: thread, people: people());
-    final tags = _tagsOf(m.key, facts, store);
+    // Quick Actions scans the words directly. Only the shipped instance has
+    // this fast path. Any other callback gets the normal, fully tagged place,
+    // including one installed while the conversation was open.
+    final tags = registry.hasWidgets(Slots.underMessage, except: const ActionsPlugin())
+        ? _tagsOf(m.key, facts, store) : TagSet.none;
     return [
-      ...linkCardsUnder(context, facts.text, registry: registry, padded: false),
+      ...links(),
       ...registry.widgets(Slots.underMessage, context, MessagePlace(facts, tags), store),
     ];
   }

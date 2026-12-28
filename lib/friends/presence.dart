@@ -64,6 +64,10 @@ class Presence {
     final own = asSeen(ghost);
     if (own != null && core.friendLivePresence(own)) return ghost;
     final other = Inbox.instance.presenceOfAddress(address);
+    // Faces in Home and the list often have no matching install. Only
+    // distinct answers need ranking. Always read the live networks above.
+    if (own == null) return other;
+    if (other == null) return ghost;
     return core.friendPresence(own: own, other: asSeen(other), apart: false) ? ghost : other;
   }
 }

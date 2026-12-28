@@ -185,6 +185,27 @@ void main() {
     expect(find.textContaining('Read it yet?'), findsOneWidget);
   });
 
+  floorTest('declining the payment for a floor message puts its words back in the box', (t) async {
+    final room = first.room;
+    room.facts = () => (
+      open: true, but: [], removed: [], admins: [], moderators: [], changedBy: '', automod: null,
+      paid: true, canPay: true, circles: [], host: '', tag: null, outOfBlend: false,
+    );
+    var declined = false;
+    room.stamp = (id) {
+      declined = true;
+      return null;
+    };
+    final field = find.byType(EditableText);
+    await t.enterText(field, 'Try this next');
+    await settle(t);
+    await t.testTextInput.receiveAction(TextInputAction.send);
+    await settle(t);
+    expect(declined, isTrue);
+    expect(room.messages, isEmpty);
+    expect(t.widget<EditableText>(field).controller.text, 'Try this next');
+  });
+
   floorTest('a full space keeps its groups and explains why another cannot be created', (t) async {
     for (int i = 0; i < OpenWorld.mostGroups; i++) {
       expect(first.floor.addGroup('Group $i'), isNotNull);

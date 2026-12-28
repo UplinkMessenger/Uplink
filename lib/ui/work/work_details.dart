@@ -106,10 +106,11 @@ class _WorkDetailsState extends State<WorkDetails> {
     String? wrong;
     try {
       await run(work);
-    } on WorkError catch (e) {
-      wrong = e.trouble == WorkTrouble.hidden || e.trouble == WorkTrouble.odd ? '{app} didn’t take the change.'.tf({'app': item.link.service.label}) : workTroubleWords(e.trouble, item.link.service);
-    } catch (_) {
-      wrong = '{app} didn’t take the change.'.tf({'app': item.link.service.label});
+    } catch (e) {
+      final service = item.link.service;
+      wrong = e is WorkError && e.trouble != WorkTrouble.hidden && e.trouble != WorkTrouble.odd
+          ? workTroubleWords(e.trouble, service)
+          : '{app} didn’t take the change.'.tf({'app': service.label});
     }
     if (!mounted) return;
     setState(() => _busy = null);

@@ -7,6 +7,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -89,6 +90,10 @@ String _onOff(bool on) => on ? 'On' : 'Off';
 /// (SettingsSources: a plugin's page, a computer's own), and those for another kind of device left out.
 List<SettingsSection> get settingsSections => settingsSectionsOn(Sms.remote ? SettingsWhere.computer : SettingsWhere.phone);
 
+/// A page entered directly only needs its own descriptors and any parent
+/// it opens in. The list and search still request the entire catalog.
+List<SettingsSection> settingsSectionsFor(String id) => settingsSectionsOn(Sms.remote ? SettingsWhere.computer : SettingsWhere.phone, page: id);
+
 String settingsGroupLabel(String group) => switch (group) {
       'me' => 'You',
       'preferences' => 'Preferences',
@@ -99,20 +104,35 @@ String settingsGroupLabel(String group) => switch (group) {
       _ => group,
     };
 
+({List<core.SettingsSectionInfo> inputs, SettingsWhere here, bool browser, List<core.SettingsPlace> places, Map<String, List<int>> links})? _lastCatalog;
+
 /// Collect the platform sources before grouping them. In particular, "phone"
 /// is a provider on desktop and a collection of Android controls on mobile.
-List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
-  final all = SettingsSources.around([...pluginsSettings(), ..._sectionsEach()], here: here);
+List<SettingsSection> settingsSectionsOn(SettingsWhere here, {String? page}) {
+  final all = SettingsSources.around([...pluginsSettings(), ..._builtIns], here: here);
   final each = {for (final s in all) s.id: s};
-  final places = core.settingsCatalogPages(
-    sections: [for (final s in all) settingsInfo(s)],
-    computer: here == SettingsWhere.computer,
-    browser: Sms.browser,
-  );
+  final inputs = [for (final s in all) settingsInfo(s)];
+  final browser = Sms.browser;
+  var plan = _lastCatalog;
+  if (plan == null || plan.here != here || plan.browser != browser || !listEquals(plan.inputs, inputs)) {
+    final pages = core.settingsCatalogPages(sections: inputs, computer: here == SettingsWhere.computer, browser: browser);
+    final links = {for (final folder in core.inspectionChildren(pages)) folder.id: folder.children};
+    plan = _lastCatalog = (inputs: inputs, here: here, browser: browser, places: pages, links: links);
+  }
+  final places = plan.places, linksByParent = plan.links;
+  // Keep every matching location in catalog order, including duplicate
+  // destinations. A parent still builds all its rows from the full plan.
+  final wanted = page == null ? null : {page, for (final p in places) if (p.id == page && p.inside.isNotEmpty) p.inside};
+  // A linked part appears both on its parent's page and in the catalog for
+  // search and deep links. Share the same descriptor for those two uses.
+  final parts = List<SettingsSection?>.filled(places.length, null);
+  SettingsSection part(int index) {
+    final place = places[index];
+    return parts[index] ??= each[place.id]!.within(place.inside, apart: place.apart);
+  }
 
-  final linksByParent = {for (final folder in core.inspectionChildren(places)) folder.id: folder.children};
   List<SettingsSection> children(String id) => [
-    for (final i in linksByParent[id] ?? const <int>[]) each[places[i].id]!.within(id, apart: places[i].apart),
+    for (final i in linksByParent[id] ?? const <int>[]) part(i),
   ];
 
   SettingsSection folder(String id, String label, LucideIcon icon, String group) =>
@@ -146,20 +166,31 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
     _ => each[id]!,
   };
   return [
-    for (final p in places)
+    for (final (i, p) in places.indexed.where((entry) => wanted == null || wanted.contains(entry.$2.id)))
       if (p.inside.isEmpty)
         listed(p.id)
       else if (p.id == 'privacy')
         SettingsSection(id: p.id, label: 'Privacy', icon: _icon(Lucide.shieldCheck), hue: 'graphite', group: 'system',
           listed: false, inside: p.inside, page: (_, _) => const [])
       else
-        each[p.id]!.within(p.inside, apart: p.apart),
+        part(i),
   ];
 }
 
-core.InspectionBuild get _platform => core.inspectionBuild(
-  browser: Sms.browser, web: PlatformInfo.isWeb, remote: Sms.remote, store: StoreBuild.on,
-);
+final _builds = <({bool browser, bool web, bool remote, bool store}), core.InspectionBuild>{};
+core.InspectionBuild get _platform {
+  final key = (browser: Sms.browser, web: PlatformInfo.isWeb, remote: Sms.remote, store: StoreBuild.on);
+  return _builds[key] ??= core.inspectionBuild(browser: key.browser, web: key.web, remote: key.remote, store: key.store);
+}
+
+// The app's own descriptors use only these two platform choices at creation.
+// Their labels are translated on read, and their when, summary and page
+// callbacks read current state. External sections are collected afresh.
+final _builtInPages = <(bool, bool), List<SettingsSection>>{};
+List<SettingsSection> get _builtIns {
+  final platform = _platform;
+  return _builtInPages.putIfAbsent((platform.rcs, platform.aboutEverywhere), _sectionsEach);
+}
 
 core.SettingsPhoneMenu get _phoneMenu => core.settingsPhoneMenu(
   remote: Sms.remote, store: StoreBuild.on, textsOff: Sms.textsOff, standalone: Sms.standalone,

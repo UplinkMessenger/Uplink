@@ -348,6 +348,14 @@ void main() {
       expect(faces(1), findsNothing);
       expect(faces(2), findsOneWidget);
       expect(tester.hasRunningAnimations, isFalse);
+      expect(find.text('Choose any'), findsNothing);
+
+      expect(await room.sendPoll('Days?', PollSpec.of(['Fri', 'Sat'], multi: true)!), isTrue);
+      final days = room.messages.last;
+      await pumpScreen(tester, sheet, Center(child: PollCard(room: room, message: days, maxWidth: 420)), AppState());
+      expect(find.text('Choose any'), findsOneWidget);
+      expect(find.text('Fri'), findsOneWidget);
+      expect(find.text('Sat'), findsOneWidget);
     });
   });
 }

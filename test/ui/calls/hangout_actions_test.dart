@@ -2,6 +2,7 @@
 // pasted pictures and translation. test/ui/shell/hangout_shell_actions_test.dart has the same page inside the desktop shell.
 
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -23,6 +24,7 @@ import 'package:ghost_messaging/ui/chat/emoji_picker.dart';
 import 'package:ghost_messaging/ui/chat/flat_line.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/chat/mention_field.dart';
+import 'package:ghost_messaging/ui/chat/message_hover_bar.dart';
 import 'package:ghost_messaging/ui/chat/message_line.dart';
 import 'package:ghost_messaging/ui/chat/paste_images.dart';
 import 'package:ghost_messaging/ui/people/profile_card.dart';
@@ -38,6 +40,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show TokenSheet;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_routes/carrier.dart' show CarrierError;
 
 import '../../plugins/translate_test.dart' show FakeHost;
@@ -50,6 +53,27 @@ import '../../support/space_store.dart';
 class _Computer implements SmsCalls {
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async => null;
+}
+
+class _CountingRoom extends HangoutRoom {
+  _CountingRoom({required super.channel, required super.route, required super.name, required super.store});
+
+  int queries = 0;
+  bool writable = true;
+
+  void allowPosts(bool allow) {
+    writable = allow;
+    notifyListeners();
+  }
+
+  @override
+  bool mayWriteIn(String? thread) => (thread != null || writable) && super.mayWriteIn(thread);
+
+  @override
+  core.SpaceActions actionsFor(HangoutMessage message) {
+    queries++;
+    return super.actionsFor(message);
+  }
 }
 
 class _DroppedRoute extends FakeRoute {
@@ -97,6 +121,22 @@ void main() {
     return circle;
   }
 
+  testWidgets('a space page and a call hold the same room and only the last release closes it', (t) async {
+    await prepare(t, kind: SpaceKind.text);
+    v.putHangout(room);
+    final page = v.beginHold(room.channel)!;
+    expect(page.room, same(room));
+    expect(room.opened, isTrue);
+    await page.opening;
+    expect(room.messages.last.text, 'Saving you a seat');
+    expect(await v.hold(room.channel), same(room));
+    await v.release(room.channel);
+    expect(room.opened, isTrue);
+    await v.release(room.channel);
+    expect(room.opened, isFalse);
+    expect(room.loadingHistory, isFalse);
+  });
+
   testWidgets('a disconnected empty space explains why it cannot load history', (t) async {
     h = await SpaceHarness.load(t);
     final room = HangoutRoom(
@@ -111,6 +151,98 @@ void main() {
     expect(room.historyUnavailable, isTrue);
     await show(t, HangoutChat(room: room));
     expect(find.text('Waiting for the relay server…'), findsOneWidget);
+  });
+
+  testWidgets('the composer refreshes posting and attachment access while the same room stays open', (t) async {
+    h = await SpaceHarness.load(t);
+    final room = _CountingRoom(
+      channel: VoiceChannel.make('Meetup', owner: NetCrypto.hex(owner.public)),
+      route: OfflineVoiceRoute(owner.id),
+      name: 'Me',
+      store: MemoryHangoutStore(),
+    );
+    addTearDown(room.close);
+    await room.open();
+    await show(t, HangoutChat(room: room));
+    final add = find.byKey(const ValueKey('composer-plus'));
+    expect(add, findsOneWidget);
+    room.allowPosts(false);
+    await t.pump();
+    expect(add, findsNothing);
+    expect(find.byKey(const ValueKey('space-comment-only')), findsOneWidget);
+    expect(spaceChatRules(room, thread: 'root').attach, isTrue);
+    room.allowPosts(true);
+    await t.pump();
+    expect(add, findsOneWidget);
+    expect(find.byKey(const ValueKey('space-comment-only')), findsNothing);
+  });
+
+  testWidgets('the menu asks once for current message actions even when the visible hover bar allowed edits', (t) async {
+    h = await SpaceHarness.load(t);
+    final room = _CountingRoom(
+      channel: VoiceChannel.make('Meetup', owner: NetCrypto.hex(owner.public)),
+      route: OfflineVoiceRoute(owner.id),
+      name: 'Me',
+      store: MemoryHangoutStore(),
+    );
+    addTearDown(room.close);
+    await room.open();
+    final message = HangoutMessage(id: 'note', from: room.me, name: 'Me', text: 'Field notes', at: 1, editable: true);
+    await show(t, Center(child: SpaceLine(room: room, message: message, onEdit: () {}, onDelete: () {})));
+    expect(find.byType(ShownWords), findsNothing, reason: 'a local message has no translation to wait for');
+    final hover = t.widget<MessageHoverBar>(find.byType(MessageHoverBar));
+    expect(hover.onEdit, isNotNull);
+    // Access changed after the last frame, before the menu was opened.
+    room.writable = false;
+    room.queries = 0;
+    hover.onMore();
+    expect(room.queries, 1);
+    await settle(t);
+    expect(find.text('Copy'), findsOneWidget);
+    expect(find.text('Delete for everyone'), findsOneWidget);
+    expect(find.text('Edit'), findsNothing);
+  });
+
+  testWidgets('Reply in thread on the hover bar opens the selected root and its replies', (t) async {
+    await prepare(t, threaded: true);
+    await pumpScreen(t, h.sheet, HangoutChat(room: room), AppState(), size: const Size(1100, 900), platform: 'desktop');
+    final root = find.textContaining('Starting the movie', findRichText: true).first;
+    final target = find.ancestor(of: root, matching: find.byType(MessageHoverBar)).first;
+    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: t.getCenter(target));
+    await t.pump();
+    await t.pump(MessageHoverBar.showAfter);
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('hover-thread')), kind: PointerDeviceKind.mouse);
+    await mouse.removePointer();
+    await settle(t);
+    final thread = t.widget<SpaceThreadView>(find.byType(SpaceThreadView));
+    expect(thread.root.id, '1');
+    expect(thread.write, isTrue);
+    expect(find.textContaining('Which movie?', findRichText: true), findsWidgets);
+  });
+
+  testWidgets('the sender sees a moderation notice for a held message, and the composer clears', (t) async {
+    h = await SpaceHarness.load(t);
+    final writer = NetKeys.generate();
+    room = HangoutRoom(
+      channel: VoiceChannel.make('Book club', owner: NetCrypto.hex(owner.public)),
+      route: OfflineVoiceRoute(writer.id), name: 'Riley', signer: KeysSigner(writer), store: MemoryHangoutStore(),
+    );
+    addTearDown(room.close);
+    await room.open();
+    await show(t, Center(child: SpaceComposer(room: room)));
+    const words = 'double your eth now';
+    final field = find.byType(EditableText);
+    await t.enterText(field, words);
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('composer-send')));
+    await settle(t);
+    expect(room.messages.last.text, words);
+    expect(room.heldOwn, contains(room.messages.last.id));
+    expect(t.widget<EditableText>(field).controller.text, isEmpty);
+    expect(find.text('Sent, and held for a moderator: others see it once they let it through.'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
   });
 
   testWidgets('a new request in the same room can reveal a thread after joining a circle', (t) async {

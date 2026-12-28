@@ -47,7 +47,8 @@ void alphaInviteForNewInstall(AppState app) {
 bool _decide(AppState app, bool newInstall) {
   final kept = app.choice(alphaInviteKey, '');
   final next = core.circleAlpha(kept: kept, store: StoreBuild.on, newInstall: newInstall, seen: app.choice(changelogSeenKey, '').isNotEmpty);
-  if (kept != next) app.set(alphaInviteKey, next);
+  // Only the banner reads this decision on mount. Persist it without rebuilding the shell and its lists.
+  if (kept != next) app.keep(alphaInviteKey, next);
   return !StoreBuild.on && next == alphaInviteDue;
 }
 
@@ -84,7 +85,7 @@ class _AlphaInviteBannerState extends State<AlphaInviteBanner> {
     if (_asked) return;
     _asked = true;
     final app = AppState.of(context);
-    // After this frame: deciding writes the install's answer down, which tells whoever listens to its choices.
+    // Look up the invite after the first frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && alphaInviteIsDue(app)) unawaited(_find());
     });
@@ -116,7 +117,7 @@ class _AlphaInviteBannerState extends State<AlphaInviteBanner> {
   }
 
   void _done() {
-    AppState.of(context).set(alphaInviteKey, alphaInviteDone);
+    AppState.of(context).keep(alphaInviteKey, alphaInviteDone);
     if (mounted) setState(() => _circle = null);
   }
 

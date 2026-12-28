@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'package:ghost_messaging/ui/common/boned.dart' show BonedList;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -361,7 +363,7 @@ void main() {
   group('the sheet', () {
     late Buddies buddies;
 
-    Future<void> open(WidgetTester tester, {List<Buddy> friends = _friends, List<Someone>? contacts, TextInvites? texts, bool canText = true, Set<String> inSpace = const {'riley-id'}, List<List<String>>? sent}) async {
+    Future<void> open(WidgetTester tester, {List<Buddy> friends = _friends, List<Someone>? contacts, Future<List<Someone>>? loading, TextInvites? texts, bool canText = true, Set<String> inSpace = const {'riley-id'}, List<List<String>>? sent}) async {
       tester.view.physicalSize = const Size(412, 892) * 2.0;
       tester.view.devicePixelRatio = 2.0;
       addTearDown(tester.view.reset);
@@ -381,7 +383,7 @@ void main() {
                 _channel,
                 buddies: buddies,
                 inSpace: inSpace,
-                contacts: () async => contacts ?? _contacts,
+                contacts: () => loading ?? Future.value(contacts ?? _contacts),
                 texts: texts,
                 canText: canText,
                 send: (c, fs) async {
@@ -395,6 +397,44 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
     }
+
+    testWidgets('friends are usable while contacts load and the temporary rows give way to contacts', (tester) async {
+      final loading = Completer<List<Someone>>();
+      await open(tester, loading: loading.future);
+      expect(find.text('Maya Chen'), findsOneWidget);
+      expect(find.byType(BonedList), findsOneWidget);
+      final search = tester.widget<GlacierSearchField>(find.byKey(const ValueKey('invite-search')));
+      await tester.tap(find.text('Maya Chen'));
+      await tester.pump();
+      expect(tester.widget(find.byKey(const ValueKey('invite-search'))), same(search));
+      loading.complete(_contacts);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(BonedList), findsNothing);
+      expect(find.text('Alex Rivera'), findsOneWidget);
+      expect(tester.widget(find.byKey(const ValueKey('invite-search'))), same(search));
+      await tester.enterText(find.byType(EditableText), 'alex');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Maya Chen'), findsNothing);
+      expect(find.text('Alex Rivera'), findsOneWidget);
+      expect(tester.widget(find.byKey(const ValueKey('invite-search'))), same(search));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('an empty phone book arriving after a wait removes the loading rows and preserves the pick', (tester) async {
+      final loading = Completer<List<Someone>>();
+      await open(tester, loading: loading.future);
+      expect(find.byType(BonedList), findsOneWidget);
+      await tester.tap(find.text('Maya Chen'));
+      await tester.pump();
+      loading.complete(const []);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(BonedList), findsNothing);
+      expect(find.text('Send invite'), findsOneWidget);
+      expect(find.text('Maya Chen'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
 
     testWidgets('friends on Uplink first, then the contacts; a search narrows both', (tester) async {
       await open(tester);
@@ -531,6 +571,28 @@ void main() {
       expect(sent, [
         ['maya'],
       ]);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a number newly matched to a friend is rechecked before a confirmed text goes out', (tester) async {
+      Buddy? matched;
+      final sent = <List<String>>[];
+      final texted = <String>[];
+      await bare(tester, buddyOf: (_) => matched, sent: sent, texts: TextInvites(sendText: (to, _) async {
+            texted.add(to.single);
+            return 1;
+          }, ask: _Relay().ask, ownNumber: () async => null));
+      await tester.tap(find.text('Theo Park'));
+      await tester.pump();
+      await tester.tap(find.text('Send invite'));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('invite-confirm')), findsOneWidget);
+      matched = _friends.first;
+      await tester.tap(find.byKey(const ValueKey('invite-confirm')));
+      await tester.pump();
+      expect(texted, isEmpty);
+      expect(sent, isEmpty, reason: 'the username was never selected');
+      expect(find.byType(InvitePeopleSheet), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
 

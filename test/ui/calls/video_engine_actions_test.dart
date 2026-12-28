@@ -17,6 +17,21 @@ const _movie = 'test/fixtures/media/true.mp4';
 
 class _Texture extends Fake implements mkv.VideoController {}
 
+class _WaitingForStream extends Fake implements HttpClient {
+  final firstBytes = Completer<HttpClientRequest>();
+  Uri? requested;
+
+  @override
+  set findProxy(String Function(Uri)? value) {}
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) {
+    requested = url;
+    return firstBytes.future;
+  }
+  @override
+  void close({bool force = false}) {}
+}
+
 /// Only the native decoder is replaced. The app checks the fixture and opens it
 /// through the same player and event subscriptions it uses on the desktop.
 class _Decoder extends mk.PlatformPlayer {
@@ -144,6 +159,25 @@ void main() {
       await loading;
       expect(engine.value.error, 'it did not start');
       expect(engine.value.ready, isFalse);
+    });
+
+    testWidgets('a streamed film waits beyond the local limit but stops after twenty seconds without data', (t) async {
+      final client = _WaitingForStream();
+      const url = 'https://fixture.invalid/film.mp4';
+      await HttpOverrides.runZoned(() async {
+        final loading = engine.open(url);
+        await t.pump();
+        expect(client.requested, Uri.parse(url));
+        await t.pump(const Duration(seconds: 19));
+        expect(engine.value.error, isNull);
+        await t.pump(const Duration(seconds: 1));
+        await loading;
+        expect(engine.value.error, 'it did not start');
+        expect(decoder.opening.isCompleted, isFalse);
+        client.firstBytes.completeError(const HttpException('Stream closed'));
+        await t.pump();
+        expect(engine.value.error, 'it did not start');
+      }, createHttpClient: (_) => client);
     });
 
     testWidgets('release during startup stops waiting for the first frame', (t) async {

@@ -90,6 +90,7 @@ import '../me/me.dart';
 import '../standalone/standalone.dart';
 import '../standalone/unreadable.dart';
 import '../friends/handover.dart' show DeskHandover;
+import '../work/work_sync.dart';
 import '../standalone/welcome.dart';
 import '../ui/account/account_screens.dart' show RestartScreen, SignInScreen;
 import '../ui/common/common.dart' show RightClick, push, toast, Choice, showChoices;
@@ -118,6 +119,10 @@ typedef DesktopLaunch = ({
   double inset,
 });
 
+/// The native window supplies its transparent margin and can reserve the full
+/// window behind the splash. Declining expansion uses the ordinary handoff.
+typedef DesktopSplashWindow = ({Future<double> Function() inset, Future<bool> Function() expand});
+
 /// Uplink on a computer (docs/app/desktop.md). The phone's screens,
 /// with the link to the phone where the phone has Android: paired by a QR code, sealed between the two, over the
 /// local network first and a relay when that fails.
@@ -137,11 +142,12 @@ Future<void> desktopMain({
   bool? bonjour,
   bool updates = true,
   Future<VoidCallback> Function(DesktopLaunch) startServices = startDesktopServices,
+  DesktopSplashWindow splashWindow = const (inset: DeskWindow.splashInset, expand: DeskWindow.expandSplash),
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
   PicturesAway.start();
   try {
-    await _startDesktop(peers: peers, folder: folder, bonjour: bonjour, updates: updates, startServices: startServices);
+    await _startDesktop(peers: peers, folder: folder, bonjour: bonjour, updates: updates, startServices: startServices, splashWindow: splashWindow);
   } on KeychainUnavailable {
     runApp(StoreUnreadableNotice(device: PlatformInfo.isMacOS ? 'Mac' : 'computer', keychain: true));
   } on DeskProfileUnavailable catch (error) {
@@ -162,6 +168,7 @@ Future<void> _startDesktop({
   bool? bonjour,
   required bool updates,
   required Future<VoidCallback> Function(DesktopLaunch) startServices,
+  required DesktopSplashWindow splashWindow,
 }) async {
   // A right click remembered, so the menu it asks for opens beside the pointer (GMFB-140).
   RightClick.watch();
@@ -292,7 +299,7 @@ Future<void> _startDesktop({
   // splash is done. Its record uses the same storage as the pairing's key.
   await lock;
   final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
-  final inset = await DeskWindow.splashInset();
+  final inset = await splashWindow.inset();
   final splashSheet = accents.of(state);
   Widget splash(Animation<double> signal) =>
       DesktopSplashApp(sheet: splashSheet, state: state, step: step, inset: inset, signal: signal);
@@ -319,7 +326,7 @@ Future<void> _startDesktop({
   // app is laid out behind it, then its logo sends the signal the app comes up on (LaunchHandoff).
   final reveal = core.deskReveal(alone: alone, username: state.choice('me_username', ''), inset: inset);
   DeskWindow.orbitWelcome.value = DeskWindow.supportsOrbit && reveal.welcome;
-  final expand = reveal.expand && await DeskWindow.expandSplash();
+  final expand = reveal.expand && await splashWindow.expand();
   if (!expand) await leaveSplashWindow(compact: reveal.welcome);
   usernamePromptLive = true;
   // Setting up a new computer signs in to the other apps as Connect does, each in the one sign-in window.
@@ -589,6 +596,7 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
           await Net.instance.rereadMine();
           keptKey = value;
         }
+        await WorkSync.phoneChanged(state, same: copy.same, cleared: !copy.address, keyed: copy.valid);
       }
       // And who this is, as the phone says it, where this computer has none: one lost here comes back, and a username
       // taken on the phone after the handover is this computer's too. One changed here is left as it is.

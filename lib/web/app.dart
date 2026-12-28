@@ -62,9 +62,14 @@ import '../ui/motion/motion.dart' show ThemeWash;
 /// take the other's place there for ever, and both would write the one store. A browser without the lock between tabs
 /// that makes sure of it is told so, and nothing is started ([Browser.unfit]).
 ///
+/// [openCore] loads the browser runtime before reserving the tab or opening the store.
 /// [startServices] lets an offline browser test exercise the real profile and
 /// first frame without starting network routes, file transfers or polling.
-Future<void> webMain({Browser? browser, void Function(AppState, Browser) startServices = startBrowserServices}) async {
+Future<void> webMain({
+  Browser? browser,
+  Future<void> Function() openCore = core.open,
+  void Function(AppState, Browser) startServices = startBrowserServices,
+}) async {
   Analytics.launchedAt = DateTime.now();
   WidgetsFlutterBinding.ensureInitialized();
   RightClick.watch();
@@ -74,7 +79,7 @@ Future<void> webMain({Browser? browser, void Function(AppState, Browser) startSe
   final unfit = b.unfit;
   if (unfit != null) return runApp(WebNotice(words: unfit));
   try {
-    await core.open();
+    await openCore();
   } catch (error) {
     debugPrint('Uplink\'s core did not open: $error (node native/core/web/build.mjs web builds it)');
     return runApp(WebNotice(words: 'Part of Uplink didn\'t load.', more: 'Check your connection, then try again.', action: 'Try again', onAction: () async => b.reload()));

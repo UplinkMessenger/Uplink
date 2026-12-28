@@ -273,7 +273,7 @@ class Friends extends ChangeNotifier {
 
   /// The install the record for [address] names, while encryption is on with it: who that address is to the routes
   /// (a number's key, or the install a username stands for). Null where there is no such record, or it names no key.
-  String? idOf(String address) => _by[digits(address)]?.id;
+  String? idOf(String address) => _by.isEmpty ? null : _by[digits(address)]?.id;
 
   /// The address of the record that names the install [id] ([idOf] the other way): a number, or `@username`. Null
   /// where no record encryption is on with names it: a member of a group, say, is nobody's by an address an admin wrote.

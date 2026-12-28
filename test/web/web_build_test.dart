@@ -17,8 +17,11 @@ void main() {
   test('the browser loads the core before starting the picture cache', () {
     // Flutter's test harness opens the core before each suite. The first visit has no such setup.
     final app = File('lib/web/app.dart').readAsStringSync();
-    final opened = app.indexOf('await core.open();');
-    expect(opened, isNonNegative);
+    // Check both the production default and the await, since offline tests can supply a different opener.
+    final opener = app.indexOf('Future<void> Function() openCore = core.open,');
+    expect(opener, isNonNegative);
+    final opened = app.indexOf('await openCore();');
+    expect(opened, greaterThan(opener));
     expect(app.indexOf('PicturesAway.start();'), greaterThan(opened));
   });
 

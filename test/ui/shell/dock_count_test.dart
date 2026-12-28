@@ -143,6 +143,17 @@ void _unreadMain() {
 
   AppShellState shell(WidgetTester tester) => tester.state<AppShellState>(find.byType(AppShell));
 
+  testWidgets('the dock publishes only the final unread count from a single list update', (tester) async {
+    await frame(tester, NavStyle.classic);
+    docked.clear();
+    final state = shell(tester);
+    state.archivedUnread.value = 1;
+    state.messagesUnread.value = 3;
+    expect(state.dockCount, 4);
+    await tester.idle();
+    if (Platform.isMacOS) expect(docked, [4]);
+  });
+
   testWidgets('beside the rail, archived conversations nobody has read are not on the dock', (tester) async {
     await frame(tester, NavStyle.rail);
     // They are still said where the archive is: the row at the foot of Messages, two archived and two of them unread.

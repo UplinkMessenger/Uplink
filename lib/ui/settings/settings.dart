@@ -158,6 +158,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         final sections = [for (final i in plan.rows) all[i]];
         final query = plan.query;
         final hits = query.isEmpty ? const <SettingsHit>[] : _find(query, model, all);
+        // Several hits often belong to one page. Resolve each route once
+        // for both its accent and its breadcrumb, against this catalog.
+        late final owners = <String, String?>{};
+        late final destinations = {for (final section in all.reversed) section.id: section};
+        String? owner(String id) => owners.putIfAbsent(id, () => settingsOwner(all, id));
         // A part open beside the list marks the section whose page it is on.
         final open = beside ? shell.settingsSection.value : null;
         final chosen = settingsOwner(all, open);
@@ -207,10 +212,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                             label: hits[i].setting ?? hits[i].section.label,
                             icon: hits[i].section.icon,
                             hue: hits[i].section.hue,
-                            accent: settingsAccent(t, settingsOwner(all, hits[i].section.id)),
+                            accent: settingsAccent(t, owner(hits[i].section.id)),
                             // Show the route back to the main list.
                             summary: <String>{
-                              if (hits[i].section.inside != null) all.firstWhere((s) => s.id == settingsOwner(all, hits[i].section.id), orElse: () => hits[i].section).label,
+                              if (hits[i].section.inside != null) (destinations[owner(hits[i].section.id)] ?? hits[i].section).label,
                               if (hits[i].setting != null) hits[i].section.label,
                             }.join(' › '),
                             index: i,
@@ -307,7 +312,7 @@ class _SettingsSectionScreenState extends State<SettingsSectionScreen> {
     return ListenableBuilder(
       listenable: model,
       builder: (context, _) {
-        final all = settingsSections;
+        final all = settingsSectionsFor(widget.id);
         final section = settingsNamed(all, widget.id, model, filtered: true);
         // A section that is not here (another kind of device's, a plugin's that was switched off): Settings itself.
         // In the frame that is the list this page was opened from, so the page only has to go.

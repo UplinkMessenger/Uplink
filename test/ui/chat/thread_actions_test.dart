@@ -57,6 +57,11 @@ import '../../support/chat_vault.dart';
 import 'package:ghost_messaging/ui/assistant/mcp_image_panel.dart';
 import '../../support/mcp_images.dart';
 import '../../support/list_harness.dart';
+import 'package:ghost_messaging/plugins/plugin.dart' show DeviceTranslation;
+import 'package:ghost_messaging/plugins/registry.dart' show PluginRegistry;
+import 'package:ghost_messaging/plugins/shown_store.dart' show ShownStore;
+import 'package:ghost_messaging/plugins/translate.dart' show TranslatePlugin;
+import '../../plugins/translate_test.dart' show FakeHost;
 
 const _maya = Person(address: _mayaAddress, name: 'Maya Chen');
 
@@ -437,6 +442,22 @@ void main() {
       await close(t);
     });
   }
+
+  testWidgets('an in-place group change keeps the draft when the previous destination accepts it', (t) async {
+    await open(t, person: groupWriter, draft: 'New meeting point');
+    final pending = phone.sending = Completer<void>();
+    await tap(t, _key('send'));
+    expect(phone.args('sendGmGroup').single['conv'], groupWriter.gmGroup);
+    const other = Person(address: _mayaAddress, name: 'Maya', gmGroup: 'gm:shortcut:other');
+    t.widget<ThreadScreen>(find.byType(ThreadScreen)).people[0] = other;
+    pending.complete();
+    await settle(t);
+    expect(words(t), 'New meeting point');
+    await tap(t, _key('send'));
+    expect(phone.args('sendGmGroup').map((args) => args['conv']), [groupWriter.gmGroup, other.gmGroup]);
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
 
   testWidgets('a Google group text retry removes the failed copy only after acceptance', (t) async {
     await open(t, person: groupWriter, lines: [_line('Keep this group', state: 'failed')]);
@@ -1032,6 +1053,21 @@ void main() {
     });
   }
 
+  testWidgets('a voice message identifies its sender by address when the thread has no contacts', (t) async {
+    phone = _Phone()
+      ..messages.add({
+        ..._line('', mine: false, kind: 'mms'),
+        'parts': [
+          {'id': 20, 'type': 'audio/aac', 'name': 'audio.aac'},
+        ],
+      })
+      ..install();
+    await pumpScreen(t, await loadSheet(t), const ThreadScreen(thread: 9, people: []), AppState());
+    final bubble = t.widget<VoiceBubble>(find.byType(VoiceBubble));
+    expect(bubble.speaker?.address, _mayaAddress);
+    await close(t);
+  });
+
   testWidgets('a transcript presents incoming and sent media in order, with the phone reaction attribution', (t) async {
     await open(
       t,
@@ -1166,6 +1202,37 @@ void main() {
       await close(t);
     });
   }
+
+  testWidgets('a transcript displays an incoming translation inline', (tester) async {
+    const original = 'Hola, ¿cómo estás? ¿Vienes a la fiesta esta noche?';
+    const translated = 'Hello, will you come to the party tonight?';
+    final host = PluginRegistry.textHost;
+    final registry = PluginRegistry.instance;
+    final shown = ShownStore.instance;
+    addTearDown(() {
+      PluginRegistry.textHost = host;
+      PluginRegistry.instance = registry;
+      ShownStore.instance.dispose();
+      ShownStore.instance = shown;
+    });
+    PluginRegistry.textHost = FakeHost({original: const DeviceTranslation('done', text: translated, from: 'es')});
+    PluginRegistry.instance = PluginRegistry([const TranslatePlugin()]);
+    ShownStore.instance = ShownStore();
+    await open(tester, app: AppState()..set('plugin_translate', 'on'), transcript: true, lines: [_line(original, mine: false)]);
+    await settle(tester);
+    expect(find.textContaining(translated, findRichText: true), findsWidgets);
+    expect(find.textContaining(original, findRichText: true), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a transcript shows the encrypted message notice in place of the unreadable body', (tester) async {
+    await open(tester, transcript: true, lines: [
+      {..._line('ghost:e1:abc', mine: false), 'encrypted': true, 'notice': 'undecryptable'},
+    ]);
+    expect(find.textContaining("can't be opened on this phone", findRichText: true), findsOneWidget);
+    expect(find.textContaining('ghost:e1:', findRichText: true), findsNothing);
+    await close(tester);
+  });
 
   testWidgets('a failed privacy menu action leaves protection on and refreshes the message warning', (t) async {
     await open(t, privacy: {'state': 'on', 'plain': 1});
@@ -1519,6 +1586,35 @@ void main() {
     await settle(t);
     expect(find.textContaining('here any more'), findsOneWidget);
     await close(t);
+  });
+
+  test('the conversation retains recent file cards, evicts the least recently read and refreshes edits', () {
+    final file = SpaceFile(
+      id: 'ab' * 16,
+      name: 'Grocery list.pdf',
+      size: 322,
+      mime: 'application/pdf',
+      sha: 'cd' * 32,
+      key: Uint8List(32),
+      prefix: Uint8List(8),
+      by: 'me',
+      byName: 'Demo',
+      at: 1795000000000,
+    );
+    final card = FileCard(seed: 'e1' * 32, files: [file]);
+    final cards = ThreadFileCards();
+    FileCard? read(int i) => cards.read('message-$i', card.words, 'me', i);
+    final first = read(0)!;
+    final second = read(1)!;
+    for (var i = 2; i < 100; i++) {
+      read(i);
+    }
+    expect(read(0), same(first));
+    read(100);
+    expect(read(1), isNot(same(second)));
+    expect(read(0), same(first));
+    expect(cards.read('message-0', 'replaced', 'me', 0), isNull);
+    expect(read(0), isNot(same(first)));
   });
 
   for (final transcript in [false, true]) {

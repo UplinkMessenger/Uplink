@@ -68,7 +68,14 @@ class InviteTarget {
     this.face,
     this.line,
     this.copied,
+    this.qrCache,
   });
+
+  // Reopening a sheet for the same circle or space can reuse its matrix.
+  // Never retain an invite in a global map of links. The cache dies with
+  // the owner and checks the whole link, including the current relay.
+  static final _codes = Expando<QrCache>();
+  final QrCache? qrCache;
 
   /// A space ([channel]): friends sent it by Voice.share, the link copied as the space's own is said.
   factory InviteTarget.space(VoiceChannel channel, {required Future<List<Buddy>> Function(VoiceChannel channel, List<Buddy> friends) send, Set<String> Function()? inside, required String words}) =>
@@ -77,6 +84,7 @@ class InviteTarget {
         channel: channel,
         name: channel.name,
         link: channel.link,
+        qrCache: _codes[channel] ??= QrCache(),
         words: words,
         sendToFriends: (friends) => send(channel, friends),
         inside: inside,
@@ -84,16 +92,20 @@ class InviteTarget {
       );
 
   /// A circle ([c]): friends sent its invite envelope (Circles.share), and its face at the top.
-  factory InviteTarget.circle(Circle c, {Future<List<Buddy>> Function(Circle circle, List<Buddy> friends)? send}) => InviteTarget(
-        kind: 'circle',
-        name: c.name,
-        link: c.link,
-        words: 'Join my circle ${c.name} on Uplink: ${c.link}',
-        sendToFriends: (friends) => (send ?? Circles.instance.share)(c, friends),
-        face: CircleFace.of(c, size: 40),
-        line: 'Whoever has the link is in the circle.',
-        copied: 'Invite link copied. Anyone with it can join ${c.name}.',
-      );
+  factory InviteTarget.circle(Circle c, {Future<List<Buddy>> Function(Circle circle, List<Buddy> friends)? send}) {
+    final link = c.link;
+    return InviteTarget(
+      kind: 'circle',
+      name: c.name,
+      link: link,
+      qrCache: _codes[c] ??= QrCache(),
+      words: 'Join my circle ${c.name} on Uplink: $link',
+      sendToFriends: (friends) => (send ?? Circles.instance.share)(c, friends),
+      face: CircleFace.of(c, size: 40),
+      line: 'Whoever has the link is in the circle.',
+      copied: 'Invite link copied. Anyone with it can join ${c.name}.',
+    );
+  }
 
   /// 'space' or 'circle': the word the sheet says.
   final String kind;
@@ -249,8 +261,9 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
 
   /// Set at once on Send, before anything is awaited or built again: two presses in one frame send once.
   bool _went = false;
-  List<Someone>? _contacts;
+  List<({core.InviteContact entry, String? photo})>? _contacts;
   bool _contactsFailed = false;
+  bool _showLoadingRows = false;
 
   /// The list's height before a search narrowed it, kept while there is one: a panel that shrank under the words being
   /// typed could change sides of its button.
@@ -265,13 +278,25 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
   void initState() {
     super.initState();
     unawaited(_load());
+    // Let an already completed contact read run before requesting another
+    // frame. A pending read still shows loading rows on the next frame.
+    scheduleMicrotask(() {
+      if (mounted && _contacts == null && !_showLoadingRows) setState(() => _showLoadingRows = true);
+    });
   }
 
   /// Reads the contacts that could be asked; until then, and where they can't be read, friends alone are offered.
   Future<void> _load() async {
     try {
       final found = await (widget.contacts ?? appInviteContacts)();
-      if (mounted) setState(() => _contacts = found);
+      if (!mounted) return;
+      // If results already fill the list and no placeholder needs removing,
+      // an empty phone book changes neither the rows nor the Send button.
+      if (found.isEmpty && !_showLoadingRows) {
+        _contacts = const [];
+        return;
+      }
+      setState(() => _contacts = [for (final person in found) (entry: _contact(person), photo: person.photo)]);
     } catch (_) {
       // No contacts to read (not allowed, or no phone to ask): friends and the link are still here.
       if (mounted) {
@@ -285,19 +310,7 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
 
   Set<String> get _inside => widget.target.inside?.call() ?? const {};
 
-  /// The friend by username a friend by [number] also is: the one whose id the encryption record for that number names
-  /// (Friends.idOf), never whoever the routes hold under the number (found in review, 2026-11-23).
-  Buddy? _buddyOf(String number) {
-    final pick = widget.buddyOf;
-    if (pick != null) return pick(number);
-    final id = Friends.instance.idOf(number);
-    if (id == null) return null;
-    final friends = _buddies.friends;
-    final i = core.screenPersonIndex([for (final f in friends) f.id], id);
-    return i == null ? null : friends[i];
-  }
-
-  /// The core searches both the phone entry and its network names, handles and numbers.
+  /// Prepare the phone and network names, handles and numbers once per contact load.
   core.InviteContact _contact(Someone person) {
     final i = core.screenCircleFirst([for (final r in person.reaches) r.address != null]);
     final number = person.reaches[i!].address!;
@@ -305,7 +318,7 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
       name: person.name,
       number: number,
       friend: person.friend,
-      id: person.friend ? _buddyOf(number)?.id : null,
+      id: null,
       contacts: [
         for (final r in person.reaches)
           if (r.contact case final c?) (name: c.name, number: c.number, handle: c.handle),
@@ -313,9 +326,19 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
     );
   }
 
+  /// Only the encryption record may identify a number's install, never a route.
+  /// Look it up afresh, including on Send. inviteCandidates already checks that
+  /// id against the set of listed friends, so no scan per number is needed here.
+  core.InviteContact _identified(core.InviteContact entry) {
+    if (!entry.friend) return entry;
+    final pick = widget.buddyOf;
+    final id = pick == null ? Friends.instance.idOf(entry.number) : pick(entry.number)?.id;
+    return (name: entry.name, number: entry.number, friend: true, id: id, contacts: entry.contacts);
+  }
+
   List<core.InviteCandidate> _offers(String search) => core.inviteCandidates(
     friends: [for (final f in _buddies.shownFriends) (id: f.id, name: f.shown, username: f.username, beyond: _buddies.beyond(f))],
-    phone: [for (final s in _contacts ?? const <Someone>[]) _contact(s)],
+    phone: _contacts?.map((s) => _identified(s.entry)).toList() ?? const [],
     typed: search,
   );
 
@@ -403,14 +426,62 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
     }
   }
 
+  // The header and search field stay put while the list loads, filters or
+  // changes selection. Rebuild them for new sheet inputs, theme or QR state.
+  List<Widget>? _controls;
+
+  @override
+  void didUpdateWidget(InvitePeopleSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _controls = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controls = null;
+  }
+
+  void _toggleQr() => setState(() {
+    _qr = !_qr;
+    _controls = null;
+  });
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final pad = MediaQuery.paddingOf(context);
     final target = widget.target;
     final menu = t.desktopMenus;
+    final controls = _controls ??= <Widget>[
+      _Top(target: target),
+      _Ways(target: target, qr: _qr, onQr: _toggleQr, share: widget.share, compose: widget.compose),
+      if (_qr)
+        Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(t._side, 0, t._side, t.space(2)),
+          child: Center(
+            child: Semantics(
+              label: 'The invite link to ${target.name}, as a QR code',
+              child: ExcludeSemantics(child: QrView(data: target.link, cache: target.qrCache, size: 168, radius: isBevelChrome(t) ? 0 : 14)),
+            ),
+          ),
+        ),
+      Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(t._side, t.space(1), t._side, t.space(1)),
+        child: GlacierSearchField(
+          key: const ValueKey('invite-search'),
+          placeholder: 'Search friends and contacts'.t,
+          size: menu ? GlacierFieldSize.sm : GlacierFieldSize.md,
+          autoFocus: menu,
+          onValueChange: (v) => setState(() {
+            if (_query.isEmpty) _listHeight = _list.currentContext?.size?.height ?? 0;
+            _query = v;
+          }),
+        ),
+      ),
+    ];
     final content = ListenableBuilder(
-      listenable: Listenable.merge([_buddies, Voice.instance]),
+      listenable: target.channel == null && target.inside == null ? _buddies : Listenable.merge([_buddies, Voice.instance]),
       builder: (context, _) {
         final offers = _offers(_query);
         final all = offers.map(_offer).toList();
@@ -465,7 +536,8 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
         if (rows.empty) {
           add((_) => _Empty(query: _query, noContacts: _contactsFailed));
         }
-        if (_contacts == null) {
+        if (_contacts == null && all.isEmpty) _showLoadingRows = true;
+        if (_contacts == null && _showLoadingRows) {
           if (others.isEmpty) add((_) => _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'));
           add((_) => BonedList(
                 label: 'Reading your contacts…',
@@ -473,32 +545,11 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
                 row: (context, i) => _PersonRow(candidate: InviteCandidate(key: 'bone-$i', name: boneWords(13, i), number: '+1 555 010 00${10 + i}'), chosen: false, onPress: () {}),
               ));
         }
+        // A handful of static rows move and repaint together. Keep separate
+        // layers and off-screen state for longer lists and live chat controls.
+        final isolateRows = rows.live || items.length >= 6;
         final top = <Widget>[
-          _Top(target: target),
-          _Ways(target: target, qr: _qr, onQr: () => setState(() => _qr = !_qr), share: widget.share, compose: widget.compose),
-          if (_qr)
-            Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(t._side, 0, t._side, t.space(2)),
-              child: Center(
-                child: Semantics(
-                  label: 'The invite link to ${target.name}, as a QR code',
-                  child: ExcludeSemantics(child: QrView(data: target.link, size: 168, radius: isBevelChrome(t) ? 0 : 14)),
-                ),
-              ),
-            ),
-          Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(t._side, t.space(1), t._side, t.space(1)),
-            child: GlacierSearchField(
-              key: const ValueKey('invite-search'),
-              placeholder: 'Search friends and contacts'.t,
-              size: menu ? GlacierFieldSize.sm : GlacierFieldSize.md,
-              autoFocus: menu,
-              onValueChange: (v) => setState(() {
-                if (_query.isEmpty) _listHeight = _list.currentContext?.size?.height ?? 0;
-                _query = v;
-              }),
-            ),
-          ),
+          ...controls,
           Flexible(
             child: ConstrainedBox(
               key: _list,
@@ -507,6 +558,8 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
                 child: ListView.builder(
                   key: const ValueKey('invite-list'),
                   shrinkWrap: items.length < 14,
+                  addAutomaticKeepAlives: isolateRows,
+                  addRepaintBoundaries: isolateRows,
                   padding: EdgeInsets.only(bottom: _FadedFoot.height(t)),
                   itemCount: items.length,
                   findChildIndexCallback: (key) => indexByKey[key],

@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/plugins/cleaner.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:uplink_core/uplink_core.dart' show Turns;
 
 import '../support/list_harness.dart';
 
@@ -85,5 +88,30 @@ void main() {
     expect(deleted, [6, 7, 8]);
     expect(find.text('Done'), findsNWidgets(2), reason: 'the title and its button');
     expect(find.text('3 conversations deleted.'), findsOneWidget);
+  });
+
+  testWidgets('a second Cleaner leaves every thread alone while a deletion is pending', (tester) async {
+    final app = AppState();
+    ListPhone(const []).install();
+    await tester.runAsync(() => Net.instance.start(app, carriers: const []));
+    final core = AppCore.of(app);
+    addTearDown(() async {
+      await Net.instance.shutdown();
+      await core.end();
+    });
+    final pending = (await core.running.cleanerStart([(thread: 7, group: 0)], true))!;
+    final deleted = <int>[];
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, CleanerSheet(groups: groups, delete: (id) async => deleted.add(id), reload: () async {}), app);
+    await tester.tap(find.text('Spam'));
+    await settle(tester);
+    await tester.tap(find.text('Delete 3 conversations'));
+    await settle(tester);
+    await tester.tap(find.text('Delete'));
+    await settle(tester);
+    expect(deleted, isEmpty);
+    expect(find.text('Stopped'), findsOneWidget);
+    expect(find.text('0 conversations deleted, 3 left as they were.'), findsOneWidget);
+    expect((await core.running.cleanerStop(pending.job))?.job, pending.job, reason: 'the first job was not replaced');
   });
 }

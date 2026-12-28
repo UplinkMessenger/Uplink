@@ -439,6 +439,34 @@ void main() {
     expect(find.text('Mark tickets as read'), findsOneWidget);
   });
 
+  test('list controls follow live filters and fresh counts, even between reads of the same rows', () {
+    final list = ListPlugins(changed: () {}, open: (_) {}, refresh: () async {}, registry: PluginRegistry([_FilterTickets()]));
+    addTearDown(list.dispose);
+    list.bind(AppState());
+    final all = [
+      Conversation.from({'id': 7, 'date': 9000000, 'people': [ListPhone.person('71001')], 'snippet': 'Your ticket 4411 is ready'}),
+      Conversation.from({'id': 8, 'date': 8000000, 'people': [ListPhone.person('71002')], 'snippet': 'Tomorrow'}),
+    ];
+    var tickets = true, others = true;
+    list.shown = (_) => tickets;
+    list.othersShown = () => others;
+    list.take(all);
+    list.sort(all);
+    expect(list.kinds.single.id, 'tickets');
+    expect(list.hiddenCount, 0);
+    tickets = false;
+    expect(list.hiddenCount, 1);
+    expect(list.hiddenCount, 1);
+    others = false;
+    expect(list.hiddenCount, 2);
+    list.sort([all.last]);
+    expect(list.hiddenCount, 1);
+    list.sort([all.first]);
+    expect(list.hiddenCount, 1);
+    tickets = true;
+    expect(list.hiddenCount, 0);
+  });
+
   test('restoring the same list after a gap restores its ticket section', () {
     final list = ListPlugins(changed: () {}, open: (_) {}, refresh: () async {}, registry: PluginRegistry([TicketsPlugin()]));
     addTearDown(list.dispose);
@@ -481,6 +509,13 @@ void main() {
     expect(list.pick(all, null, searching: false), hasLength(5000 - 556));
     expect(list.pick(all, 'tickets', searching: false), hasLength(556));
   });
+}
+
+class _FilterTickets extends TicketsPlugin {
+  @override
+  List<ListSection> get sections => [
+    for (final s in super.sections) ListSection(id: s.id, label: s.label, icon: s.icon, takes: s.takes, filter: true),
+  ];
 }
 
 /// The made-up plugin with a section of its own in Settings.

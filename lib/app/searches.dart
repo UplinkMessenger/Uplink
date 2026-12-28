@@ -19,7 +19,9 @@ import 'calendar.dart';
 class Searches extends ChangeNotifier {
   Searches._(this._app, this.seat);
   factory Searches.of(AppState app) {
-    final seat = AppCore.of(app);
+    // Watching a local search library should not bring up the account and
+    // relay services. They attach to this same device when the app starts.
+    final seat = AppCore.beforeStart(app);
     return _of[seat] ??= Searches._(app, seat);
   }
   static final _of = Expando<Searches>();

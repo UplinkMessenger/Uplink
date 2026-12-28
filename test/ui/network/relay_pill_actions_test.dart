@@ -149,6 +149,9 @@ void main() {
     await press(tester, keyed('privacy-mask-switch'));
     expect(net.masked, isTrue);
     expect(mask().checked, isTrue);
+    await press(tester, keyed('privacy-mask'));
+    expect(net.masked, isFalse);
+    expect(mask().checked, isFalse);
     expect(Net.instance.masked, original);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));

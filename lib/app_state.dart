@@ -14,14 +14,21 @@ import 'store_build.dart';
 class AppState extends ChangeNotifier implements VoiceChoices {
   Brightness _systemBrightness = Brightness.light;
 
-  core.SettingsDisplay get _display => core.settingsDisplay(
-    theme: theme,
-    dark: _systemBrightness == Brightness.dark,
-    chosen: choice(Look.pref, ''),
-    bubble: choice('bubble', ''),
-    scale: choice('text_scale', ''),
-    size: textSize,
-  );
+  // Every getter in one frame sees the same derived choices. Compare
+  // the inputs, including system brightness, so restores and previews
+  // that replace preferences without notifications also invalidate it.
+  Object? _displayInputs;
+  late core.SettingsDisplay _shown;
+  core.SettingsDisplay get _display {
+    final dark = _systemBrightness == Brightness.dark;
+    final chosen = choice(Look.pref, ''), color = choice('bubble', ''), scale = choice('text_scale', '');
+    final inputs = (theme, dark, chosen, color, scale, textSize);
+    if (_displayInputs != inputs) {
+      _shown = core.settingsDisplay(theme: theme, dark: dark, chosen: chosen, bubble: color, scale: scale, size: textSize);
+      _displayInputs = inputs;
+    }
+    return _shown;
+  }
 
   Look get defaultLook => Look.named(_display.defaultLook);
 
@@ -115,8 +122,21 @@ class AppState extends ChangeNotifier implements VoiceChoices {
 
   /// A switch: on unless it was switched off ([fallback] false: off unless switched on).
   @override
-  bool flag(String key, {bool fallback = true}) =>
-      core.settingsFlag(name: key, value: _prefs[key], fallback: fallback, computer: Sms.computer, store: StoreBuild.on);
+  bool flag(String key, {bool fallback = true}) => _flag(key, fallback);
+
+  // Row builders read the same switches hundreds of times. Compare the
+  // actual inputs, including silent restores. Bound dynamic plugin keys.
+  final _flags = <String, ({String? value, bool? fallback, bool computer, bool store, bool on})>{};
+
+  bool _flag(String key, bool? fallback) {
+    final value = _prefs[key], computer = Sms.computer, store = StoreBuild.on;
+    final last = _flags[key];
+    if (last != null && last.value == value && last.fallback == fallback && last.computer == computer && last.store == store) return last.on;
+    final on = core.settingsFlag(name: key, value: value, fallback: fallback, computer: computer, store: store);
+    if (_flags.length >= 128 && last == null) _flags.clear();
+    _flags[key] = (value: value, fallback: fallback, computer: computer, store: store, on: on);
+    return on;
+  }
 
   /// A choice changed: kept, and everything drawn from the choices drawn again. One set to what it already is changes
   /// nothing and draws nothing (docs/reports/performance-audit.md: every write used to rebuild the whole app).
@@ -242,7 +262,7 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   /// The keyboard's Enter sends, where it otherwise starts a new line.
   /// Settings › Messages › Enter sends: on a computer unless turned off, as every desktop messenger has it; on a phone
   /// off unless turned on.
-  bool get enterSends => core.settingsFlag(name: 'enter_sends', value: _prefs['enter_sends'], computer: Sms.computer, store: StoreBuild.on);
+  bool get enterSends => _flag('enter_sends', null);
 
   /// Picture and group messages ask the other phone to say when they are read.
   bool get readReports => flag('read_reports');

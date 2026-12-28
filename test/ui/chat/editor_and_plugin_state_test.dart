@@ -54,6 +54,17 @@ void main() {
     expect(choices, [(initial + 1, true)]);
   });
 
+  testWidgets('A spoiler remains readable on a tinted ground while composing', (tester) async {
+    final editor = MarkdownController(text: 'a ||secret||');
+    addTearDown(editor.dispose);
+    await tester.pumpWidget(const SizedBox());
+    const ink = Color(0xff152535);
+    final span = editor.buildTextSpan(context: tester.element(find.byType(SizedBox)), style: const TextStyle(color: ink), withComposing: false);
+    final hidden = span.children!.whereType<TextSpan>().singleWhere((s) => s.text == 'secret');
+    expect(hidden.style!.backgroundColor, ink.withValues(alpha: 0.18));
+    expect(span.toPlainText(), editor.text);
+  });
+
   testWidgets('A composing word in a struck phrase keeps its strikethrough and is underlined only during input', (
     t,
   ) async {

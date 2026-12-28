@@ -58,9 +58,10 @@ class _InProgress extends MacUpdates {
 }
 
 void main() {
-  for (final activity in [true, false]) {
+  for (final damaged in ['activity snapshot', 'conversation store', 'preferences folder']) {
+    final activity = damaged == 'activity snapshot';
     testWidgets(
-      'desktop preserves a damaged ${activity ? "activity snapshot" : "conversation store"} and explains the failed launch',
+      'desktop preserves a damaged $damaged and explains the failed launch',
       (tester) async {
         final dir = Directory.systemTemp.createTempSync('uplink-launch-');
         final appFolder = AppAccountProfiles.appFolder;
@@ -78,9 +79,13 @@ void main() {
           dir.deleteSync(recursive: true);
         });
 
-        // The conversations can't be opened in either, so neither could
-        // proceed to service startup, even if the activity file were ignored.
-        final existing = UnreadableStore(Directory('${dir.path}/standalone'));
+        final standalone = Directory('${dir.path}/standalone');
+        final preferences = Directory('${dir.path}/prefs.json');
+        final blocked = damaged == 'preferences folder';
+        if (blocked) preferences.createSync();
+        // A preference read failure must stop launch before it opens chats.
+        // Otherwise an unreadable conversation store prevents service startup.
+        final existing = blocked ? null : UnreadableStore(standalone);
         final snapshot = File('${dir.path}/prefs.activity.json');
         if (activity) {
           File('${dir.path}/prefs.json').writeAsStringSync('{"__uplink_activity_base_v1":"v1"}');
@@ -112,12 +117,23 @@ void main() {
             IOOverrides.global = files;
           }
         } else {
-          await tester.runAsync(() => desktopMain(folder: dir.path, peers: const [], bonjour: false, updates: false));
+          await tester.runAsync(() => desktopMain(
+            folder: dir.path,
+            peers: const [],
+            bonjour: false,
+            updates: false,
+            startServices: (_) async => fail('An unreadable profile must not start services'),
+          ));
         }
         await settle(tester);
         expect(find.byType(StoreUnreadableNotice), findsOneWidget);
         expect(find.textContaining('Nothing was changed'), findsOneWidget);
-        existing.expectUntouched();
+        if (blocked) {
+          expect(preferences.existsSync(), isTrue);
+          expect(standalone.existsSync(), isFalse);
+        } else {
+          existing!.expectUntouched();
+        }
         if (activity) {
           expect(snapshot.existsSync(), isFalse);
           final saved = dir.listSync().whereType<File>().singleWhere((f) => f.path.startsWith('${snapshot.path}.unreadable-'));

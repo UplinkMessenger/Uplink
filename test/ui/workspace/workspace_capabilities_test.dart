@@ -710,6 +710,29 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a full collection explains the limit and preserves every saved message until one is removed', (tester) async {
+    final plugin = await showCollections(tester, pending: true);
+    await edit(tester, 'New space', 'Desk');
+    final owner = WorkspaceCollection.key(plugin);
+    for (var i = 0; i < 50; i++) {
+      final message = InboxMessage(id: 'm$i', text: 'Earlier $i', date: DateTime(2026), mine: false);
+      final ref = WorkspaceRef.capture(n, 'T1-C', message: message)!;
+      expect(n.sources.save(owner, ref, 'Earlier $i'), WorkspaceResult.completed);
+    }
+    final before = n.sources.list(owner, n.id, 'aa', 'T1');
+    expect(before, hasLength(50));
+    await click(tester, 'Pin here');
+    expect(find.text('Remove a saved message first. You can keep up to 50.'), findsOneWidget);
+    expect(WorkspaceCollection.read(app, plugin).single.pins, isEmpty);
+    expect(n.sources.list(owner, n.id, 'aa', 'T1').map((s) => s.ref.handle), before.map((s) => s.ref.handle));
+    n.sources.remove(before.first);
+    await click(tester, 'Pin here');
+    expect(WorkspaceCollection.read(app, plugin).single.pins, hasLength(1));
+    expect(n.sources.list(owner, n.id, 'aa', 'T1'), hasLength(50));
+    expect(find.text('Pin here'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a space cannot pin a selection after leaving the original channel', (tester) async {
     final plugin = await showCollections(tester, pending: true);
     await edit(tester, 'New space', 'Project');

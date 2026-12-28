@@ -285,11 +285,11 @@ class SpaceCall {
       people: people,
       whispers: s.whispers,
       levels: callLevels(s),
-      // Who is in the spaces and what they say of themselves, and never a word written in them: a busy space had the
-      // call's page built again for every message. The call's own room by itself too, which Voice says nothing of while
-      // its history comes in. The ways through and the microphone too: what the call is waiting for follows them
+      // Session and route changes belong to Voice. Only this room supplies a
+      // roster or stage. History arriving in another room must not redraw
+      // this call. The ways through and the microphone change its status
       // ([wait]). And what no call says: its plugins, and the name of a friend who said none here (Voice.nameOf).
-      changes: Listenable.merge([v.people, s, ?room?.shape, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?media?.links, ?media?.micLive, CallRecorder.instance, SpotifyMusic.instance.shown, VideoShapes.changes, CallPin.who, CallPlugins.changes, Buddies.instance, FriendCalls.instance.rung]),
+      changes: Listenable.merge([v.shape, s, ?room?.shape, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?media?.links, ?media?.micLive, CallRecorder.instance, SpotifyMusic.instance.shown, VideoShapes.changes, CallPin.who, CallPlugins.changes, Buddies.instance, FriendCalls.instance.rung]),
       chatBelow: chatBelow,
       listening: stage?.listening,
       // Hands are raised to whoever can bring people up to speak.

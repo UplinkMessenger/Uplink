@@ -148,8 +148,20 @@ class Conversation {
       people.length == o.people.length &&
       people.indexed.every((p) => p.$2.same(o.people[p.$1]));
 
+  // A row asks for its title and group status more than once, including on
+  // hover. Share the core's answer while the people are the same. Some
+  // callers update their list in place, so keep a snapshot of its members.
+  static final _captions = Expando<({List<Person> people, core.SmsCaption value})>();
+  core.SmsCaption get _shown {
+    final had = _captions[this];
+    if (had != null && listEquals(had.people, people)) return had.value;
+    final value = _caption(people, name, groupId);
+    _captions[this] = (people: List.of(people, growable: false), value: value);
+    return value;
+  }
+
   /// What the conversation is called: its name where it was given one, else its people.
-  String get title => _caption(people, name, groupId).title;
+  String get title => _shown.title;
 
   static core.SmsCaption _caption(List<Person> people, String? title, String? group) => core.smsCaption(
     people: [for (final p in people) (address: p.address, name: p.name, business: p.business, group: p.gmGroup)],
@@ -160,7 +172,7 @@ class Conversation {
   /// A conversation by its people: the one person, or a group's first names.
   static String peopleTitle(List<Person> people) => _caption(people, null, null).people;
   /// More than one other person, or a group of friends (which may have no one else in it yet).
-  bool get group => _caption(people, name, groupId).group;
+  bool get group => _shown.group;
 
   factory Conversation.from(Map m) => _rows([m]).single;
   static List<Conversation> _rows(List? rows) => core.smsChatsReply(jsonEncode(rows))!.map(_fromReply).toList();

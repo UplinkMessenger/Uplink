@@ -176,6 +176,23 @@ void main() {
     expect(_key('market-updates-none'), findsOneWidget);
   });
 
+  testWidgets('a held Marketplace listing offers a report without installing or submitting it', (tester) async {
+    await ready();
+    await listed(tester, [billsPack()]);
+    await page(tester, marketPluginsScreen());
+    final card = _key('plugins-card-xbills');
+    await tester.ensureVisible(card);
+    await settle(tester);
+    await tester.longPress(card);
+    await settle(tester);
+    await tester.tap(find.text('Report').last);
+    await settle(tester);
+    expect(_key('market-report'), findsOneWidget);
+    expect(find.text('Report Bills'), findsOneWidget);
+    expect(installed.store, isEmpty);
+    expect(relay.asked.where((r) => r.url.path == '/market/report'), isEmpty);
+  });
+
   testWidgets('a checked listing\'s card: drawn from its package, Reviewed, its tags; an unchecked entry isn\'t shown', (tester) async {
     await ready();
     final forged = billsPack(id: 'receipts', name: 'Receipts');

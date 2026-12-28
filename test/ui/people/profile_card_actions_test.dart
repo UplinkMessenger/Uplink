@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/chat_links.dart';
+import 'package:ghost_messaging/inbox/merged_chats.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/ui/common/common.dart' show RightClick;
@@ -39,7 +41,9 @@ class _Network extends InboxNetwork {
   @override
   InboxState get state => InboxState.ready;
   @override
-  List<InboxChat> get chats => [];
+  final List<InboxChat> chats = [];
+  @override
+  InboxPresence? presenceOf(String id) => id == '101' ? const InboxPresence(network: 'telegram', busy: true) : null;
   @override
   List<InboxMessage> messagesOf(String chatId) => [];
   @override
@@ -112,6 +116,20 @@ void main() {
     );
     await selectText(tester, 'Open profile');
   }
+
+  testWidgets('a merged address opens the available profile and shows the network’s busy status', (tester) async {
+    ChatLinks.reset(AppState());
+    addTearDown(() => ChatLinks.reset());
+    network.chats.add(InboxChat(network: 'telegram', id: '101', title: 'Maya', date: DateTime.now()));
+    final linked = ChatLinks.instance.link('signal:missing', 'telegram:101');
+    final address = '${MergedChats.networkId}:$linked';
+    final who = subjectOfAddress(address);
+    expect(who?.network, same(network));
+    expect(who?.id, '101');
+    await show(tester, who!, graphite: true);
+    expect(find.textContaining('Busy'), findsOneWidget);
+    expect(subjectOfAddress('${MergedChats.networkId}:missing'), isNull);
+  });
 
   testWidgets('a non-Graphite profile uses the selected friend nameplate', (tester) async {
     await show(tester, _who, look: 'mist');

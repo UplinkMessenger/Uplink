@@ -12,6 +12,8 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/ui/calls/recording_float.dart';
 import 'package:ghost_messaging/ui/calls/recording_ui.dart' show RecordingBanner, RecordingStudio, RecordingsScreen, TranscriptScreen;
+import 'package:ghost_messaging/ui/calls/video_engine.dart';
+import 'package:ghost_messaging/ui/calls/video_screen.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart' show CallBanners;
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 import 'package:ghost_messaging/voice/channels.dart';
@@ -20,6 +22,7 @@ import 'package:ghost_messaging/voice/recording_playback.dart';
 import 'package:ghost_messaging/voice/scribe.dart' show SaidLine, Transcript;
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/fake_video.dart';
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
 import '../../support/spotify_stand_ins.dart' show FakeHub, FakeRoute, FakeMedia;
@@ -659,6 +662,27 @@ void main() {
       await tap(tester, 'Saved recordings');
       expect(tester.widget<RecordingsScreen>(find.byType(RecordingsScreen)).usagePage, 'recordings');
       expect(find.text('No recordings yet'), findsOneWidget);
+    });
+
+    testWidgets('a recording with a picture puts Play first and opens its video instead of the mixer', (tester) async {
+      final engine = FakeVideoEngine();
+      final previous = VideoEngine.make;
+      VideoEngine.make = () => engine;
+      addTearDown(() => VideoEngine.make = previous);
+      final clip = File('${clips.path}/demo.mp4')..writeAsBytesSync([1, 2, 3]);
+      recorder.keep(Recording(
+        id: 'demo', path: clip.path, space: 'Review', at: DateTime(2026, 10, 22), seconds: 80, people: const ['Maya'], video: true,
+      ));
+      ListPhone(const []).install();
+      await pumpScreen(tester, await loadSheet(tester), const RecordingsScreen(), AppState());
+      await tester.tap(find.byKey(const ValueKey('recording-demo')));
+      await settle(tester);
+      expect(tester.getTopLeft(find.text('Play')).dy, lessThan(tester.getTopLeft(find.text('Open in the mixer')).dy));
+      await tap(tester, 'Play');
+      expect(tester.widget<VideoScreen>(find.byType(VideoScreen)).title, 'Review');
+      expect(engine.opened, clip.path);
+      await tester.pumpWidget(const SizedBox());
+      await settle(tester);
     });
 
     testWidgets('a saved recording offers its transcript and deletes both files after confirmation', (tester) async {

@@ -13,6 +13,7 @@ import '../../plugins/github.dart';
 import '../../plugins/notion.dart';
 import '../../plugins/registry.dart';
 import '../../work/work.dart';
+import '../../work/work_sync.dart';
 import '../../work/work_from_notion.dart';
 import '../../work/work_github.dart';
 import '../../work/work_item.dart';
@@ -171,7 +172,7 @@ class _Never implements Listenable {
 }
 
 abstract final class WorkHere {
-  static Work of(AppState app) => Work.forUser(app.choice('acct_address', ''));
+  static Work of(AppState app) => Work.forUser(WorkSync.address(app));
 
   static bool gitHub(AppState app, {PluginRegistry? registry}) {
     final r = registry ?? PluginRegistry.instance, plugin = r.plugins.whereType<GitHubPlugin>().firstOrNull;

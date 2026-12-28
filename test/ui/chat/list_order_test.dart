@@ -5,6 +5,60 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:uplink_core/uplink_core.dart' show ListMotion;
 
 void main() {
+  test('a displayed conversation reflects edits to its existing people list', () {
+    final people = [const Person(address: '+12125551001', name: 'Maya')];
+    final row = Conversation(
+      id: 1, date: DateTime(2026), people: people, snippet: 'Hello',
+      unread: false, error: false, archived: false,
+    );
+    expect(row.title, 'Maya');
+    expect(row.group, isFalse);
+    people[0] = const Person(address: '+12125551001', name: 'Maya Chen');
+    expect(row.title, 'Maya Chen');
+    people.add(const Person(address: '+12125551002', name: 'Sam'));
+    expect(row.group, isTrue);
+    expect(row.title, contains('Sam'));
+    people.removeLast();
+    expect(row.group, isFalse);
+    expect(row.title, 'Maya Chen');
+  });
+
+  test('the initial empty list and unchanged badges do not redraw the screen', () async {
+    final app = AppCore();
+    final list = ChatList(app.running, archived: false);
+    addTearDown(() async {
+      list.dispose();
+      await app.end();
+    });
+    var changes = 0;
+    list.addListener(() => changes++);
+    Future<void> show(List<Conversation> rows) async {
+      list.show(
+        section: null, typed: '', open: null, floor: null, kinds: const [], others: true,
+        texts: rows, textTags: (_) => const [], chatTags: (_) => const [], networks: const [], spaces: const [],
+      );
+      await app.running.settled;
+    }
+
+    await show([]);
+    expect(changes, 0);
+    final row = Conversation(
+      id: 1, date: DateTime(2026), people: const [], snippet: 'Hello',
+      unread: false, error: false, archived: false,
+    );
+    await show([row]);
+    expect(list.rows, [row]);
+    expect(changes, 1, reason: 'the row is new, the unread count is unchanged');
+    await show([row.copyWith(unread: true)]);
+    expect(list.unread(null), 1);
+    await show([row]);
+    expect(list.unread(null), 0);
+    final beforeRemoval = changes;
+    await show([]);
+    expect(list.rows, isEmpty);
+    expect(changes, beforeRemoval + 1);
+  });
+
   test('the list shows each change and reopens from the same rows', () async {
     final app = AppCore();
     final list = ChatList(app.running, archived: false);

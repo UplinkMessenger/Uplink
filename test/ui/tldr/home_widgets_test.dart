@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/scheduled.dart';
+import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/sms.dart';
@@ -195,6 +196,9 @@ void main() {
       }
 
       final direct = make('text:8', 'Jo', thread);
+      final snoozed = Snoozed.instance..start(app);
+      addTearDown(snoozed.reset);
+      await snoozed.snoozeMessage('text:8', 'm1', now.add(const Duration(hours: 1)), words: 'Old preview');
       final day = _Day(app, [
         direct,
         make('space:${a.seed}', a.name, a, room: a),
@@ -224,6 +228,7 @@ void main() {
           'space',
           'map',
           'mentions',
+          'followups',
         }, actions: actions);
         List<Map> rows(String key) => (data[key] as List).cast<Map>();
         expect(jsonEncode(data), isNot(contains(a.seed)));
@@ -236,6 +241,13 @@ void main() {
         );
         expect(rows('lounge').single['count'], 1);
         expect(rows('mentions'), isNotEmpty);
+        expect(jsonEncode(rows('followups')), contains('Dinner tomorrow at 6 PM'));
+        expect(jsonEncode(data), isNot(contains('Old preview')));
+        app.setFlag('notif_preview', false);
+        final hidden = <String, ValueChanged<BuildContext>>{};
+        expect(await HomeWidgets.snapshot(day, {'followups'}, actions: hidden), isEmpty);
+        expect(hidden, isEmpty);
+        app.setFlag('notif_preview', true);
         expect(
           rows('space').map((r) => r['name']),
           containsAll(['Projects', 'Studio']),

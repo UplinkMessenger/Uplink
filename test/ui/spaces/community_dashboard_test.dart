@@ -567,6 +567,20 @@ void main() {
     await settle(tester);
     expect(find.byType(TldrDashboard), findsNothing);
     expect(_key('tldr-row-${scope.key}'), findsOneWidget);
+    await _press(tester, _key('tldr-row-${scope.key}'));
+    await _press(tester, _key('tldr-edit'));
+    await _press(tester, _key('tldr-remove-mentions'));
+    await _press(tester, _key('tldr-save'));
+    final preference = '${TldrLayout.preference}:${scope.key}';
+    final layout = app.choice(preference, '');
+    expect(layout, isNotEmpty);
+    await _press(tester, _key('tldr-more'));
+    await _press(tester, find.text('Remove TL;DR dashboard'));
+    expect(find.byType(TldrDashboard), findsNothing);
+    expect(scope.enabled(app), isFalse);
+    expect(app.choice(preference, ''), layout);
+    expect(Circles.instance.unread(current), 2);
+    expect(Circles.instance.unread(other), 2);
     await tester.pumpWidget(const SizedBox());
   });
 }

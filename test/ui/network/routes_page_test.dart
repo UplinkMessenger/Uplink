@@ -9,6 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
+import 'package:ghost_messaging/net/ledger.dart' show Ledger;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/ui/network/network.dart';
@@ -17,6 +18,7 @@ import 'package:ghost_messaging/ui/settings/settings_panes.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/direct_world.dart';
+import '../../support/fake_p2p.dart';
 import '../../support/settings_actions.dart';
 import '../../support/space_call_harness.dart';
 
@@ -65,6 +67,42 @@ void main() {
       return null;
     });
   }
+
+  testWidgets('Diagnostics summarizes the current relay comparison, ignoring other relay records', (tester) async {
+    mockNet();
+    final net = Net.instance;
+    final previous = Net.p2pNode;
+    final node = FakeP2pMesh().node();
+    Net.p2pNode = () => node;
+    try {
+      final app = AppState()..set(Net.directName, 'on');
+      await tester.runAsync(() async {
+        await net.start(app, carriers: [PlainCarrier('hub')]);
+        final ledger = net.ledger!;
+        await ledger.host.running.settled;
+        final now = DateTime.now().millisecondsSinceEpoch;
+        await ledger.store.write(Ledger.indexName, jsonEncode({'d': ledger.device}));
+        await ledger.store.write(Ledger.relayName, jsonEncode({
+          'r': {
+            net.hubUrl: {
+              'c': [[now, sam.id, 'phone'], [now, sam.id, 'laptop']],
+            },
+            'wss://before.invalid/hub': {
+              'c': [[now, sam.id, 'desktop']],
+            },
+          },
+        }));
+        await ledger.load();
+      });
+      expect(net.ledger!.relays[net.hubUrl]?.devices, 2);
+      await drawSettings(tester, const SettingsSectionScreen('network'), app: app);
+      expect(find.descendant(of: keyed('routes-check'), matching: find.textContaining('with 2 devices')), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => net.shutdown());
+      Net.p2pNode = previous;
+    }
+  });
 
   testWidgets('an idle route is off while Lately retains anonymous route history and event times', (tester) async {
     mockNet();

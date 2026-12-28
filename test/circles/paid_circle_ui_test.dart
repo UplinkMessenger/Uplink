@@ -17,7 +17,8 @@ import 'package:ghost_messaging/ui/circles/circle_screen.dart' show CircleScreen
 import 'package:ghost_messaging/ui/circles/circle_settings.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_screen.dart' show WalletScreen;
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
-import 'package:ghost_messaging/wallet/chains.dart' show WalletAsset;
+import 'package:ghost_messaging/wallet/chains.dart' show OwnChain, WalletAsset;
+import 'package:ghost_messaging/wallet/own_wallet.dart' show OwnWallet;
 import 'package:ghost_messaging/wallet/wallet.dart';
 
 import '../support/circle_widgets.dart';
@@ -27,10 +28,28 @@ import '../support/pass_chain.dart';
 import '../support/still_clock.dart';
 import '../support/wallet_harness.dart' show ownWallet;
 
+class _MissingAddress extends Fake implements OwnWallet {
+  @override
+  String get address => '';
+}
+
+class _IncompleteWallet extends Fake implements Wallet {
+  @override
+  final OwnWallet own = _MissingAddress();
+}
+
 class _RestrictedDevice extends CircleDevice {
   const _RestrictedDevice();
   @override
   bool get restrictPayments => true;
+}
+
+class _NoContract extends CircleDevice {
+  const _NoContract();
+  @override
+  bool get restrictPayments => false;
+  @override
+  bool get paidCircles => false;
 }
 
 void main() {
@@ -158,6 +177,18 @@ void main() {
     expect(chain.sent, isEmpty);
   });
 
+  testPaid('a network without a contract explains to owners and members why they cannot transact', (tester) async {
+    const device = _NoContract();
+    await show(tester, CirclePaidSection(circle: circle, device: device));
+    expect(find.text('Paid circles open once their contract is on ${OwnChain.chain.name}.'), findsOneWidget);
+    expect(key('circle-paid-save'), findsNothing);
+    asMember();
+    await show(tester, PaidCircleCard(circle: circle, reading: false, device: device));
+    expect(find.text("Paying isn't open on this network yet."), findsOneWidget);
+    expect(key('paid-buy-1'), findsNothing);
+    expect(chain.sent, isEmpty);
+  });
+
   testPaid('the owner sees separate blend access and no charge on ordinary spaces', (tester) async {
     circle = circle.copyWith(
       manifest: circle.manifest.next(
@@ -171,6 +202,30 @@ void main() {
     await pumpScreen(tester, await loadSheet(tester), MemberPassPage(seed: circle.seed), AppState(), size: const Size(540, 1800));
     expect(find.text('Separate blend access'), findsOneWidget);
     expect(find.text('No post charge'), findsOneWidget);
+    expect(chain.sent, isEmpty);
+  });
+
+  testPaid('a wallet without a receive address cannot produce terms to review', (tester) async {
+    await show(tester, CirclePaidSection(circle: circle));
+    await enter(tester, 'price', '3');
+    Wallet.instance = _IncompleteWallet();
+    await tap(tester, 'circle-paid-save');
+    expect(find.text('Check the price and duration.'), findsOneWidget);
+    expect(find.text('Save prices'), findsNothing);
+    expect(find.textContaining('New terms ·'), findsNothing);
+    expect(chain.sent, isEmpty);
+  });
+
+  testPaid('the owner sees an unverified terms warning instead of a price', (tester) async {
+    circle = circle.copyWith(
+      manifest: circle.manifest.next(extra: {
+        'pay': {...jsonDecode(terms.text) as Map, 'd': 2},
+      }),
+    );
+    circles.all = [circle];
+    await show(tester, CirclePaidSection(circle: circle));
+    expect(find.text('Access terms could not be verified.'), findsOneWidget);
+    expect(find.textContaining('Now: 2 Stardust'), findsNothing);
     expect(chain.sent, isEmpty);
   });
 

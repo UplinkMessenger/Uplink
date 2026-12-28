@@ -25,6 +25,11 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.17.1', '2026-12-28', [
+    'Work apps now sync API keys across Android and desktop devices signed in to the same Uplink account. Keys are end-to-end encrypted.',
+    'Add or change a key for Sentry, Expo, Vercel, Linear, Notion or Figma once. Disconnecting an account removes it from your other devices the next time they sync.',
+    'Circle invites and several Settings pages open faster.',
+  ]),
   ReleaseNotes('0.17.0', '2026-12-27', [
     'In the apps for computers and Android, links to Notion, Sentry, Vercel, Expo, Linear, Figma and GitHub now show the page, issue or build itself, and how it stands.',
     'Change a status or take an issue in Notion, Linear and Sentry without leaving the chat, and comment in Notion and Linear. Add your accounts under Settings › Work apps.',

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
@@ -6,6 +8,9 @@ import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/me/me.dart' show Me, MemoryMeStore;
 import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/standalone/welcome.dart';
+import 'package:ghost_messaging/ui/account/entry_flow.dart';
+import 'package:ghost_messaging/ui/inbox/signal_entry.dart' show EntryField;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/ui/orbit/orbit_scene.dart';
 import 'package:ghost_messaging/ui/account/secure_reminder.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart' show AppShell;
@@ -15,6 +20,21 @@ import 'package:ghost_relay/handles.dart';
 
 import 'account_flow_test.dart' show Device, FakeTexts, startProfileHub;
 import '../support/space_call_harness.dart';
+
+/// Hold the in-memory directory reply until another account page is active.
+class _WaitingDirectory extends Handles {
+  final release = Completer<void>();
+  bool asked = false;
+
+  @override
+  Future<void> said(String id, Map request, [void Function(Map<String, Object?>)? asking, String? key, String place = '']) async {
+    if (request['dir'] == 'claim' && request['name'] == 'maya') {
+      asked = true;
+      await release.future;
+    }
+    await super.said(id, request, asking, key, place);
+  }
+}
 
 /// An earlier relay advertises a verified number but no automatic delivery.
 class _ManualDevice extends Device {
@@ -418,6 +438,48 @@ void main() {
     await until(tester, () => section('Your recovery words'));
     expect(find.byType(EditableText), findsNothing, reason: 'there is no password to ask for');
     expect(find.text(draft.words.last), findsWidgets);
+    await relaySaves(tester);
+  });
+
+  testWidgets('a replacement sign-in during a username claim cancels creation and restores the welcome form', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final directory = _WaitingDirectory()..load();
+    addTearDown(() {
+      if (!directory.release.isCompleted) directory.release.complete();
+    });
+    final phone = Device(Accounts(handles: directory), directory, hasFriends: true);
+    Account.instance = phone.account;
+    await tester.runAsync(() => startProfileHub(phone));
+    addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+    await h.shoot(tester, StandaloneWelcome(onDone: () => fail('Replaced sign-up completed')), 'account-pages-sign-up-replaced', dir: '../build/test-shots');
+    final app = AppState.of(tester.element(find.byType(StandaloneWelcome)));
+    final next = EntryFlow(app);
+    addTearDown(next.close);
+    final username = find.byKey(const ValueKey('welcome-username'));
+    await tester.enterText(find.descendant(of: username, matching: find.byType(EditableText)), 'maya');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('welcome-continue')));
+    await tester.pump();
+    for (var i = 0; i < 200 && !directory.asked; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    try {
+      expect(directory.asked, isTrue);
+      expect(tester.widget<EntryField>(username).disabled, isTrue);
+      expect((await next.begin(core.EntryPage.create))?.page, core.EntryPage.create);
+    } finally {
+      directory.release.complete();
+    }
+    for (var i = 0; i < 200 && tester.widget<EntryField>(username).disabled; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(tester.widget<EntryField>(username).disabled, isFalse);
+    expect(directory.ownsName(phone.connection, 'maya'), isTrue);
+    expect(phone.account.signedIn, isFalse);
+    expect(app.choice(secureRemindAtKey, ''), isEmpty);
+    expect((await next.advance(core.EntryEvent.submit))?.page, core.EntryPage.writeWords);
     await relaySaves(tester);
   });
 

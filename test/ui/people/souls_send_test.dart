@@ -5,11 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/wallet/money_host.dart' show MoneyFault;
-import 'package:uplink_core/uplink_core.dart' show MoneyNo;
+import 'package:ghost_messaging/wallet/money_host.dart' show Approve, MoneyFault;
+import 'package:ghost_messaging/wallet/wallet.dart' show Wallet;
+import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
+import 'package:uplink_core/uplink_core.dart' show Core, MoneyNo;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
@@ -25,6 +28,7 @@ import '../../support/card_says.dart';
 import '../../support/list_harness.dart';
 import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/wallet_harness.dart' show FakeWcRelay, MemoryVault, testConfig;
 
 /// Souls sent to a friend from a chat (GMFB-39, "Payments between friends"):
 /// the card as words an older build can read, the sending against a stand-in relay (it goes, there aren't enough, the
@@ -95,6 +99,18 @@ class _ReceiptStore extends SoulsReceipts {
   _ReceiptStore() : super(app: AppState());
   @override
   void keep(SoulsReceipt r) => throw StateError('Local storage unavailable');
+}
+
+/// A signed gift can reach the chain before a final answer comes back.
+class _GiftHost extends AppCore {
+  String? pending;
+  int offers = 0;
+  @override
+  Future<T> money<T>(Future<void> Function(Core, int) ask, {Approve? approve}) async {
+    offers++;
+    if (pending case final receipt?) throw MoneyFault(MoneyNo.underway, receipt);
+    return super.money<T>(ask, approve: approve);
+  }
 }
 
 class _Chain extends Fake implements StardustV2 {
@@ -635,6 +651,51 @@ void main() {
       expect(written, hasLength(1));
       await t.pump(const Duration(seconds: 6));
     });
+
+    for (final pending in [false, true]) {
+      testWidgets('the wallet handles ${pending ? "a pending receipt" : "a signed-out sender"} without reporting a settled payment', (t) async {
+        final h = await SpaceHarness.load(t);
+        written = [];
+        Me.instance.seedSouls(50);
+        addTearDown(() => Me.instance.seedSouls(0));
+        final previous = StardustV2.instance;
+        final host = _GiftHost();
+        final wallet = Wallet(seat: host, vault: MemoryVault(), config: testConfig, dial: FakeWcRelay().dial, words: () async => null);
+        final relay = _Relay({me.id: 50});
+        final api = StardustBridgeApi(hubUrl: hub, signer: pending ? me : null, transport: relay.call);
+        final service = StardustV2.instance = StardustV2(wallet: wallet, api: api);
+        addTearDown(() async {
+          StardustV2.instance = previous;
+          service.dispose();
+          await wallet.shut();
+          await host.running.end();
+        });
+        if (pending) host.pending = const SoulsCard(souls: 20, id: id, note: 'Thanks').words;
+        await h.shoot(t, SendSoulsScreen(to: maya.id, name: 'Maya', write: (words) async {
+          written.add(words);
+          return true;
+        }), 'gift-wallet');
+        await t.enterText(find.byKey(const ValueKey('send-souls-amount')), '20');
+        await t.enterText(find.byKey(const ValueKey('send-souls-note')), 'Thanks');
+        await settle(t);
+        await ask(t);
+        expect(host.offers, 0);
+        await confirm(t);
+        expect(host.offers, 1);
+        expect(relay.asked, isEmpty);
+        if (pending) {
+          expect(written, [host.pending]);
+          expect(find.text('Signed and on its way to Maya.'), findsOneWidget);
+          expect(find.byType(SendSoulsScreen), findsNothing);
+        } else {
+          expect(written, isEmpty);
+          expect(find.textContaining('Review them and confirm again'), findsOneWidget);
+          expect(find.byType(SendSoulsScreen), findsOneWidget);
+        }
+        await t.pumpWidget(const SizedBox());
+        await t.pump(const Duration(seconds: 6));
+      });
+    }
 
     testWidgets('a pending result with a failed chat write never claims the funds arrived', (t) async {
       await open(t, writeFails: true);
