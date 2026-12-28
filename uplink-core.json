@@ -1,9 +1,9 @@
 {
   "repo": "uplink-core",
-  "run": "52162394736",
-  "sha": "b15ceeea34eb10b4cd39c0794b42977e00616a59",
-  "ended": "2026-12-27T20:51:10.000Z",
-  "conclusion": "cancelled",
+  "run": "52189885533",
+  "sha": "f9a43b5e18ed6a88f4a7a909e0648f1742c89457",
+  "ended": "2026-12-28T00:20:08.000Z",
+  "conclusion": "success",
   "rows": [
     {
       "label": "macos-26",
@@ -22,14 +22,14 @@
         },
         {
           "name": "From Dart, by the library Dart builds",
-          "state": "missing"
+          "state": "passed"
         },
         {
           "name": "For a browser",
           "state": "deferred"
         }
       ],
-      "state": "missing"
+      "state": "passed"
     },
     {
       "label": "README picture",
