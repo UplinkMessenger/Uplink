@@ -16,6 +16,9 @@ import 'package:ghost_messaging/net/p2p/node_factory.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/ui/network/network.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:ghost_messaging/net/p2p/p2p.dart' show P2p;
+
+import '../test/support/direct_cards.dart';
 
 /// Direct end to end, the phone's half (Matt's brief, 2026-11-23): this device is account B, on the Android emulator,
 /// with the real core (native/p2p through lib/net/p2p/node_ffi.dart and P2pCore.kt) under the app's own routes
@@ -152,13 +155,15 @@ void main() {
     // Switched on, as Settings › Routes' switch does it: the node is made (the library opened), not yet started.
     await Net.instance.setRoute('p2p', true);
     final p2p = Net.instance.p2p!;
-    _say('switched on: asked for a node $made times, the core loaded ${_coreLoaded()}, routes ${Net.instance.board!.carriers.map((r) => r.id).toList()}, the node ${p2p.nodeState.name}, link helpers ${p2p.helpers}');
+    _say('switched on: asked for a node $made times, the core loaded ${_coreLoaded()}, routes ${Net.instance.board!.carriers.map((r) => r.id).toList()}, the node ${p2p.node.state.value.name}, link helpers ${p2p.helpers}');
     expect([made, _coreLoaded()], [1, true]);
     await _until(() => p2p.loaded && p2p.card != null, 'this device\'s card made');
     // A's card comes through the relay, with where the Mac is (a computer's node is up whenever Direct is on).
     expect(await _until(() => p2p.devicesOf(a.id).isNotEmpty, 'the Mac\'s card', most: const Duration(minutes: 5)), isTrue);
     final theirs = p2p.devicesOf(a.id).single;
-    _say('the Mac\'s device: on our link helper ${theirs.where?.helper == p2p.helpers.firstOrNull}, ${theirs.where?.addresses.length ?? 0} addresses of its own');
+    final places = jsonDecode(secrets[P2p.whereName] ?? '{}') as Map;
+    final where = Whereabouts.fromJson((places[a.id] as Map?)?[theirs.nodeId]);
+    _say('the Mac\'s device: on our link helper ${where?.helper == p2p.helpers.firstOrNull}, ${where?.addresses.length ?? 0} addresses of its own');
 
     // Two texts through the relay, which the ledger lists.
     final peer = Net.instance.byId(a.id)!;
@@ -203,22 +208,22 @@ void main() {
       await Net.instance.setRoute('hub', true);
       await Net.instance.setHelpersOnly(false);
       await Net.instance.send(peer, Envelope(kind: 'text', body: {'t': 'going away'}));
-      _say('IDLE-ON begins (pid $pid): press Home now. The node ${p2p.nodeState.name}, ${_sockets()} sockets, links: ${links()}');
+      _say('IDLE-ON begins (pid $pid): press Home now. The node ${p2p.node.state.value.name}, ${_sockets()} sockets, links: ${links()}');
       await Future<void>.delayed(Duration(minutes: _idle, seconds: 30));
-      _say('IDLE-ON ends: the node ${p2p.nodeState.name}, ${_sockets()} sockets');
+      _say('IDLE-ON ends: the node ${p2p.node.state.value.name}, ${_sockets()} sockets');
     }
 
     // Switched off while the node is up: every link closed, the node stopped and its sockets let go, the route gone;
     // the core loaded still, and idle.
     await Net.instance.setRoute('hub', false);
     d = await Net.instance.send(peer, Envelope(kind: 'text', body: {'t': 'last one'}));
-    _say('"last one": by ${d.via}; the node ${p2p.nodeState.name}, links: ${links()}, ${_sockets()} sockets: SAMPLE-UP');
+    _say('"last one": by ${d.via}; the node ${p2p.node.state.value.name}, links: ${links()}, ${_sockets()} sockets: SAMPLE-UP');
     await Future<void>.delayed(const Duration(seconds: 15));
     final before = _sockets();
     await Net.instance.setRoute('p2p', false);
     await Net.instance.setRoute('hub', true);
-    _say('switched off: the direct network ${Net.instance.p2p}, routes ${Net.instance.board!.carriers.map((r) => r.id).toList()}, the node ${p2p.nodeState.name}; sockets $before before, ${_sockets()} after; the core loaded ${_coreLoaded()}: SAMPLE-OFF');
-    expect([Net.instance.p2p, Net.instance.board!.carrier('p2p'), p2p.nodeState], [null, null, P2pState.off]);
+    _say('switched off: the direct network ${Net.instance.p2p}, routes ${Net.instance.board!.carriers.map((r) => r.id).toList()}, the node ${p2p.node.state.value.name}; sockets $before before, ${_sockets()} after; the core loaded ${_coreLoaded()}: SAMPLE-OFF');
+    expect([Net.instance.p2p, Net.instance.board!.carrier('p2p'), p2p.node.state.value], [null, null, P2pState.off]);
     await Future<void>.delayed(const Duration(minutes: 1));
     _say('a minute on: ${_sockets()} sockets');
     if (_idle > 0) {

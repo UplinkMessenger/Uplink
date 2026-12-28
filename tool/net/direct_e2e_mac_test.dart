@@ -18,6 +18,8 @@ import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/network/network.dart';
 
+import '../../test/support/direct_cards.dart';
+
 /// Direct end to end, the computer's half (Matt's brief, 2026-11-23): account A on this Mac, a computer of its own, with
 /// the real core (build/p2p/mac/libghost_p2p.dylib: `sh tool/build/build-p2p.sh mac`) under the app's own routes
 /// (lib/net/net.dart); and account C, nobody's friend, which asks both A and the phone for their cards and to meet,
@@ -123,7 +125,16 @@ void main() {
     final cBoard = Switchboard(me: c.id, peers: cBook, carriers: [cHub]);
     final cGot = <String>[];
     cBoard.received.listen((r) => cGot.add('${r.envelope.kind}${r.envelope.kind == P2p.kind ? ':${r.envelope.body['t']}' : ''} from ${r.peer.id == me.id ? 'A' : 'B'}'));
-    cBoard.strangers.listen((s) => cGot.add('${s.envelope.kind} in the clear'));
+    // The switchboard only forwards authenticated traffic to the host.
+    // Also check the test relay's incoming packets before it filters them.
+    final clear = cHub.arrived.listen((arrival) {
+      final packet = Packet.parse(arrival.bytes);
+      if (packet == null || packet.sealed) return;
+      expect(packet.isPart, isFalse, reason: 'unexpected unsealed fragment on the relay');
+      final envelope = Envelope.decode(packet.payload);
+      if (envelope != null) cGot.add('${envelope.kind} in the clear');
+    });
+    addTearDown(clear.cancel);
     await cBoard.start();
     cHub.watch([me.id, b.id]);
 
@@ -137,8 +148,8 @@ void main() {
     // Switched on: a computer's node comes up at once, on the relay's link helper.
     await Net.instance.setRoute('p2p', true);
     final p2p = Net.instance.p2p!;
-    expect(await _until(() => p2p.nodeState == P2pState.up && p2p.nodeWhere?.helper != null, 'the node up on the link helper', most: const Duration(seconds: 30)), isTrue);
-    _say('switched on: asked for a node $made times, the node ${p2p.nodeState.name}, on our helper ${p2p.nodeWhere?.helper == 'https://satellite.im:7843'}, ${p2p.nodeWhere?.addresses.length} addresses of its own, UDP sockets ${await _udpSockets()}');
+    expect(await _until(() => p2p.node.state.value == P2pState.up && p2p.node.whereabouts.value?.helper != null, 'the node up on the link helper', most: const Duration(seconds: 30)), isTrue);
+    _say('switched on: asked for a node $made times, the node ${p2p.node.state.value.name}, on our helper ${p2p.node.whereabouts.value?.helper == 'https://satellite.im:7843'}, ${p2p.node.whereabouts.value?.addresses.length} addresses of its own, UDP sockets ${await _udpSockets()}');
     expect(await _until(() => p2p.devicesOf(b.id).isNotEmpty, 'the phone\'s card', most: const Duration(minutes: 8)), isTrue);
 
     // C asks both for their cards, says it is up and where (a card of its own), and says its card.
@@ -196,8 +207,8 @@ void main() {
     final before = await _udpSockets();
     await Net.instance.setRoute('p2p', false);
     final after = await _udpSockets();
-    _say('switched off: the direct network ${Net.instance.p2p}, routes ${Net.instance.board!.carriers.map((r) => r.id).toList()}, the node ${p2p.nodeState.name}; UDP sockets $before before, $after after');
-    expect([Net.instance.p2p, p2p.nodeState, after], [null, P2pState.off, 0]);
+    _say('switched off: the direct network ${Net.instance.p2p}, routes ${Net.instance.board!.carriers.map((r) => r.id).toList()}, the node ${p2p.node.state.value.name}; UDP sockets $before before, $after after');
+    expect([Net.instance.p2p, p2p.node.state.value, after], [null, P2pState.off, 0]);
     await Future<void>.delayed(const Duration(seconds: 30));
     _say('half a minute on: UDP sockets ${await _udpSockets()}');
     await cBoard.stop();
