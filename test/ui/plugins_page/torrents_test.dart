@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart';
@@ -12,6 +13,7 @@ import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/received_file.dart' show markedForTest;
+import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/plugins/bundled.dart' show shippedFor;
@@ -24,6 +26,7 @@ import 'package:ghost_messaging/ui/plugins_page/plugin_detail.dart';
 import 'package:ghost_messaging/ui/plugins_page/torrents.dart';
 import 'package:ghost_messaging/ui/plugins_page/torrent_actions.dart';
 import 'package:ghost_messaging/ui/chat/media_menu.dart';
+import 'package:ghost_messaging/ui/common/menus.dart' show MenuTarget;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierProgressBar;
@@ -405,6 +408,63 @@ void main() {
         expect(worker.calls.single.args['path'], file.path);
         expect(_key('start'), findsNothing);
       }
+    });
+  }
+
+  for (final action in ['toolbar', 'background', 'folder import', 'folder export', 'file import', 'file export']) {
+    testWidgets('Files opens torrent review from the $action without starting a transfer', (tester) async {
+      install(_pack(), owner: 'alex', enabled: true);
+      TorrentSession.forApp(app, 'alex', createWorker: (_) => worker);
+      final f = files();
+      final item = SpaceFile(
+        id: 'ab' * 16, name: 'Course.torrent', mime: 'application/x-bittorrent', size: 6,
+        key: Uint8List(32), prefix: Uint8List(8), sha: '', by: 'maya', byName: 'Maya', at: 1700000000000, folder: 'Notes',
+      );
+      f.store.put(f.space, [item], folders: {'Notes'});
+      final cached = File(f.store.cachedPath(item))..createSync(recursive: true)..writeAsStringSync('course');
+      await draw(tester, FilesSpaceScreen(channel: f.space, store: f.store));
+      final folder = find.byKey(const ValueKey('folder-Notes'));
+      // Both Files and the review page refresh the local transfer list.
+      Iterable<String> commands() => worker.calls.map((call) => call.op).where((op) => op != 'jobs');
+      final export = action.endsWith('export');
+      final folderMenu = action.startsWith('folder');
+      final fileMenu = action.startsWith('file');
+      if (folderMenu) {
+        await tester.longPress(folder);
+      } else {
+        await tester.tap(folder);
+        await settle(tester);
+        if (action == 'toolbar') {
+          await tester.tap(find.byKey(const ValueKey('files-torrent')));
+        } else if (fileMenu) {
+          await tester.longPress(find.text(item.name).first);
+        } else {
+          final target = find.ancestor(of: find.text(item.name).first, matching: find.byType(MenuTarget)).last;
+          tester.widget<MenuTarget>(target).open!();
+        }
+      }
+      await settle(tester);
+      if (action != 'toolbar') {
+        expect(commands(), isEmpty);
+        await tester.tap(find.text(export ? 'Create torrent' : 'Add torrent').last);
+        await settle(tester);
+      }
+      final page = tester.widget<TorrentsPage>(find.byType(TorrentsPage));
+      if (!export) {
+        expect(page.destination?.channel, f.space);
+        expect(page.destination?.folder, 'Notes');
+        expect(page.torrentPath, fileMenu ? cached.path : null);
+      } else if (folderMenu) {
+        expect(page.sourceName, 'Notes');
+        expect(page.sourceFiles!.single.path, cached.path);
+        expect(page.sourceFiles!.single.components, [item.name]);
+      } else {
+        expect(page.sourcePath, cached.path);
+        expect(page.sourceName, item.name);
+      }
+      expect(commands(), [if (export) 'export' else if (fileMenu) 'inspect']);
+      expect(f.store.transfers, isEmpty);
+      await tester.pumpWidget(const SizedBox());
     });
   }
 

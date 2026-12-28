@@ -188,6 +188,30 @@ void main() {
         ..writeAsBytesSync(original);
     });
 
+    testWidgets('a member download waits for consent and reuses a copy that arrives during confirmation', (t) async {
+      try {
+        copy.deleteSync();
+        await pumpScreen(t, await loadSheet(t), FilesSpaceScreen(channel: channel, store: from), AppState(), size: const Size(700, 1120));
+        await t.longPress(find.text(file.name).first);
+        await settle(t);
+        await t.tap(find.text('Download from members'));
+        await settle(t);
+        expect(find.textContaining('Peers may see your IP address.'), findsOneWidget);
+        expect(from.transfers, isEmpty);
+        expect(copy.existsSync(), isFalse);
+        copy.writeAsBytesSync(original);
+        await t.tap(find.text('Download').last);
+        await settle(t);
+        expect(find.text('File downloaded.'), findsOneWidget);
+        expect(from.transfers, isEmpty);
+        expect(copy.readAsBytesSync(), original);
+        expect(node.files.provider, isNull);
+      } finally {
+        await t.pumpWidget(const SizedBox());
+        await finishFileTurns(t, from.clear());
+      }
+    });
+
     testWidgets('offers two private limits, then Stop without deleting the copy', (t) async {
       try {
         final sheet = await loadSheet(t);
