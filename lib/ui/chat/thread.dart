@@ -190,6 +190,10 @@ class ThreadScreen extends StatelessWidget implements UsagePage {
   @visibleForTesting
   static int debugLinesMade = 0;
 
+  /// The conversation that rebuilds for new messages, inside the access guard.
+  @visibleForTesting
+  static bool debugIsContent(Widget widget) => widget is _ThreadScreenContent;
+
   @override
   Widget build(BuildContext context) => HiddenChatGuard(
     chat: HiddenChats.text(thread),

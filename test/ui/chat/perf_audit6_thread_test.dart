@@ -108,11 +108,11 @@ List<Map<String, Object?>> _texts(int thread, int count, {required String addres
         },
     ];
 
-/// How many times [ThreadScreen] was built again while [during] ran.
+/// How many times the unlocked conversation inside [ThreadScreen] rebuilt during [during].
 Future<int> _threadBuilds(Future<void> Function() during) async {
   var n = 0;
   debugOnRebuildDirtyWidget = (e, once) {
-    if (e.widget is ThreadScreen) n++;
+    if (ThreadScreen.debugIsContent(e.widget)) n++;
   };
   try {
     await during();

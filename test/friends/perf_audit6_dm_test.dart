@@ -345,13 +345,13 @@ class _Page {
     var left = const <String>{};
     var frame = 0;
     debugOnRebuildDirtyWidget = (e, _) {
-      var inside = e.widget is ThreadScreen, row = false;
+      var inside = ThreadScreen.debugIsContent(e.widget), row = false;
       if (inside) {
         c.pages++;
       } else {
         e.visitAncestorElements((a) {
           row |= a.widget is SendBubble;
-          return !(inside = a.widget is ThreadScreen);
+          return !(inside = ThreadScreen.debugIsContent(a.widget));
         });
       }
       if (!inside) return;
