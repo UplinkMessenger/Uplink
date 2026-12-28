@@ -8,8 +8,11 @@ export CARGO_TARGET_DIR="$PWD/target"
 case "${1:-}" in
   mac)
     export MACOSX_DEPLOYMENT_TARGET=12.0
+    # Stripping host proc macros on macOS can hide rustversion from build
+    # scripts. Keep their metadata and still strip the shipped worker.
     for arch in aarch64 x86_64; do
-      cargo build --locked --release --target "$arch-apple-darwin"
+      cargo --config 'profile.release.build-override.strip="none"' \
+        build --locked --release --target "$arch-apple-darwin"
     done
     mkdir -p "$root/build/torrents/mac"
     lipo -create target/aarch64-apple-darwin/release/uplink-torrents \
