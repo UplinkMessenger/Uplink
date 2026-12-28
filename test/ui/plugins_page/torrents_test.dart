@@ -256,13 +256,17 @@ void main() {
   testWidgets('the desktop pickers pass one local file or the selected folder through for review', (tester) async {
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     const system = MethodChannel('ghost_desktop/system');
+    // The Linux dialog filters out paths that no longer exist.
+    final directory = Directory.systemTemp.createTempSync('torrent-picker-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final picked = File.fromUri(directory.uri.resolve('lesson.torrent'))..createSync();
     final original = FilePlatform.runPicker;
     messenger.setMockMethodCallHandler(system, (call) async {
       expect(call.method, 'pickFiles');
       expect(call.arguments, {'most': 1});
-      return ['/picked/lesson.torrent', '/not-used.torrent'];
+      return [picked.path, '/not-used.torrent'];
     });
-    FilePlatform.runPicker = (_, _) async => ProcessResult(1, 0, '/picked/lesson.torrent\n', '');
+    FilePlatform.runPicker = (_, _) async => ProcessResult(1, 0, '${picked.path}\n', '');
     addTearDown(() {
       messenger.setMockMethodCallHandler(system, null);
       FilePlatform.runPicker = original;
@@ -276,7 +280,7 @@ void main() {
     ));
     await draw(tester, TorrentsPage(session: chooser));
     await tap(tester, 'open');
-    expect(worker.calls.last.args['path'], '/picked/lesson.torrent');
+    expect(worker.calls.last.args['path'], picked.path);
     await tap(tester, 'local');
     await tap(tester, 'check');
     expect(worker.calls.last.args['directory'], '/picked/Study notes');
