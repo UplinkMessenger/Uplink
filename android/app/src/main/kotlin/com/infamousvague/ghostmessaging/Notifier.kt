@@ -189,6 +189,7 @@ object Notifier {
         away.making(thread, unread = { try { Store(context).unread(thread, PhoneActions.lineLimit) > 0 } catch (_: Exception) { true } }) { say(context, thread) }
 
     private fun say(context: Context, thread: Long): Boolean {
+        if (HiddenChats.hidden(context, "t:$thread")) return false
         val store = Store(context)
         val open = MainActivity.openThread == thread && MainActivity.inFront
         when (Core.textNotice(thread, open, thread != -1L && store.isMuted(thread))) {
@@ -338,6 +339,7 @@ object Notifier {
      * conversation's own place among the notifications, so the message itself takes its place once it is fetched.
      */
     fun waiting(context: Context, thread: Long, who: String) {
+        if (HiddenChats.hidden(context, "t:$thread")) return
         if (thread < 0) return
         val n = Notification.Builder(context, channel(context))
             .setSmallIcon(R.drawable.ic_stat_ghost)
@@ -378,6 +380,7 @@ object Notifier {
      * Android's conversations ([shortcut]). [body] alone where Dart gives no lines (a build from before).
      */
     fun chat(context: Context, thread: Long, who: String, body: String, lines: List<Pair<String, Long>> = emptyList(), unread: Int = 0, picture: ByteArray? = null, callsign: ByteArray? = null) {
+        if (HiddenChats.hidden(context, "t:$thread")) return
         val previews = wordsShown(context)
         val channelId = channel(context)
         val avatar = face(context, who, null, picture)
@@ -459,6 +462,7 @@ object Notifier {
      * whether to notify (not muted, not spam, not on the screen); "New message" where previews are off.
      */
     fun inbox(context: Context, key: String, network: String, title: String, body: String, group: Boolean, count: Int = 1) {
+        if (HiddenChats.hidden(context, "n:$key")) return
         val previews = wordsShown(context)
         val who = Person.Builder().setName(title).setKey(key).build()
         val style = Notification.MessagingStyle(Person.Builder().setName("You").build())
@@ -523,6 +527,7 @@ object Notifier {
      * Opens the conversation, which says the same over its message field with a way to turn encryption off.
      */
     fun plainWhileEncrypted(context: Context, thread: Long) {
+        if (HiddenChats.hidden(context, "t:$thread")) return
         if (thread < 0) return
         // The conversation is open in front: it says so itself, over its message field.
         if (MainActivity.openThread == thread && MainActivity.inFront) return
@@ -554,6 +559,7 @@ object Notifier {
 
     /** A message in [thread] did not go: says to whom, and opens the conversation to try again. */
     fun failed(context: Context, thread: Long, groupReply: Boolean = false, replySaved: Boolean = true) {
+        if (HiddenChats.hidden(context, "t:$thread")) return
         if (thread < 0 && !groupReply) return
         val who = if (groupReply || !replySaved) "" else Store(context).threadPeople(thread).joinToString(", ") { Store.shown(it) }
         val n = Notification.Builder(context, channel(context, Tone.PROBLEM))

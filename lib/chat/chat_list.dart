@@ -1,6 +1,7 @@
 /// The device's rows by key and the order, headings and counts that the core gives them.
 library;
 
+import 'hidden_chats.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -82,7 +83,10 @@ class ChatList extends ChangeNotifier {
   String _tab(String? section) => _tabs[section] ??= core.listChosen(archived, section);
   int unread(String? section) => _badges[_tab(section)] ?? 0;
   Object? _get(String key) => _objects[key] ?? _people[key];
-  List<Object> get rows => [for (final key in _keys) ?_get(key)];
+  List<Object> get rows => [
+    for (final key in _keys)
+      if (!HiddenChats.instance.contains(key)) ?_get(key),
+  ];
 
   /// A row's own news arrives with its new place. Reading live network or
   /// space data here could show the change a frame before the order catches up.
@@ -213,6 +217,7 @@ class ChatList extends ChangeNotifier {
     }
     for (final c in texts.followedBy(other)) {
       final key = listKey(c);
+      if (HiddenChats.instance.contains(key)) continue;
       final line = _text(c, friends?[c.id]?.address);
       add(c, (
         key: key,
@@ -244,6 +249,7 @@ class ChatList extends ChangeNotifier {
       late final held = network.heldIds;
       void chat(InboxChat c, bool away) {
         final key = listKey(c);
+        if (HiddenChats.instance.contains(key)) return;
         final source = network is LinkedAccount ? network.listSource(_core, c.id) : null;
         add(c, (
           key: key,

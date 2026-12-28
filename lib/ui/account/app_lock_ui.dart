@@ -1115,7 +1115,8 @@ enum PinSetMode { set, change, off, ask }
 /// ([PinSetMode.change]); the PIN now, and the lock set aside ([PinSetMode.off]); or the PIN now and nothing else, the
 /// page closing with true once it is given ([PinSetMode.ask]: before a change to the second step).
 class PinSetScreen extends StatefulWidget {
-  const PinSetScreen({super.key, required this.lock, required this.mode});
+  const PinSetScreen({super.key, required this.lock, required this.mode, this.forHiddenChats = false});
+  final bool forHiddenChats;
   final AppLock lock;
   final PinSetMode mode;
 
@@ -1206,6 +1207,10 @@ class _PinSetScreenState extends State<PinSetScreen> {
       }
       await lock.setPin(pin);
       if (mounted) {
+        if (widget.forHiddenChats) {
+          Navigator.of(context).pop(true);
+          return;
+        }
         toast(context, widget.mode == PinSetMode.change ? 'Your PIN is changed' : 'The app is locked with your PIN');
         Navigator.of(context).maybePop();
       }
@@ -1229,7 +1234,7 @@ class _PinSetScreenState extends State<PinSetScreen> {
             ? 'One moment…'
             : _problem ?? (!_known ? 'Enter your PIN now' : (_first == null ? 'Choose a PIN of 4 to 8 digits' : 'Type it again'));
     return GhostPage(
-      title: switch (widget.mode) { PinSetMode.set => 'Set a PIN', PinSetMode.change => 'Change PIN', PinSetMode.off => 'Turn off the lock', PinSetMode.ask => 'Confirm with your PIN'.t },
+      title: widget.forHiddenChats ? (widget.mode == PinSetMode.set ? 'Set a hidden chats PIN'.t : 'Unlock hidden chats'.t) : switch (widget.mode) { PinSetMode.set => 'Set a PIN', PinSetMode.change => 'Change PIN', PinSetMode.off => 'Turn off the lock', PinSetMode.ask => 'Confirm with your PIN'.t },
       body: SingleChildScrollView(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(6), t.space(6), t.space(6), t.space(8) + MediaQuery.paddingOf(context).bottom),
         child: Center(

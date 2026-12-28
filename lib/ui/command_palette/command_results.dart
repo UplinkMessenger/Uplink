@@ -356,6 +356,12 @@ class _PaletteIndex {
     return [for (final i in core.paletteVisibleRows(rows.map(_access).toList())) rows[i]];
   }
 
+  bool pinProtected(_Hit place) {
+    final c = place.row.conversation, chat = place.chat;
+    return (c != null && HiddenChats.instance.hidesText(c.id)) ||
+        (chat != null && HiddenChats.instance.hidesChat(chat.network, chat.id));
+  }
+
   core.PaletteAccess _access(_Hit place) {
     final c = place.row.conversation, chat = place.chat, n = place.network;
     final same = (n?.account ?? '') == place.account;
@@ -365,7 +371,7 @@ class _PaletteIndex {
         : chat != null && list.hiddenSection(list.chatSection('${chat.network}:${chat.id}')));
     return (
       linked: n != null, current: n?.account, account: place.account,
-      blocked: n != null && same && n.isBlocked(chat!.id), hidden: hidden,
+      blocked: n != null && same && n.isBlocked(chat!.id), hidden: hidden || pinProtected(place),
     );
   }
 }

@@ -1,3 +1,4 @@
+import 'chat/hidden_chats.dart';
 import 'app/native_client.dart';
 import 'platform_info.dart';
 import 'dart:async';
@@ -1288,7 +1289,7 @@ class Sms {
   }
 
   Future<List<Conversation>> conversations() async =>
-      Conversation._rows(await _calls.invokeMethod<List>('conversations'));
+      Conversation._rows(await _calls.invokeMethod<List>('conversations')).where((c) => !HiddenChats.instance.hidesText(c.id)).toList();
 
   /// Conversations, the newest first, a lot at a time: [limit] of them from the [offset]th row of Android's list.
   /// [pinned] adds what heads the screen however old it is, for the first lot: the pinned ones, and the newest few
@@ -1297,11 +1298,12 @@ class Sms {
   Future<ConversationPage> conversationsPage({int limit = 0, int offset = 0, bool pinned = false, bool archived = false, bool localOnly = false}) async {
     final answer = await _map('conversationsPage', {'limit': limit, 'offset': offset, 'pinned': pinned, 'archived': archived, if (localOnly) 'localOnly': true});
     final page = core.smsPageReply(jsonEncode(answer))!;
-    return ConversationPage(page.items.map(Conversation._fromReply).toList(), page.next, floor: _channelDate(page.floor));
+    return ConversationPage(page.items.where((c) => !HiddenChats.instance.hidesText(c.id)).map(Conversation._fromReply).toList(), page.next, floor: _channelDate(page.floor));
   }
 
   /// One conversation as the list has it, or null where it is gone.
-  Future<Conversation?> conversation(int thread, {bool localOnly = false}) async {
+  Future<Conversation?> conversation(int thread, {bool localOnly = false, bool includeHidden = false}) async {
+    if (!includeHidden && HiddenChats.instance.hidesText(thread)) return null;
     final c = await _calls.invokeMethod<Map>('conversation', {'thread': thread, if (localOnly) 'localOnly': true});
     return c == null ? null : Conversation.from(c);
   }

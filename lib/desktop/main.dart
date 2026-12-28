@@ -1,3 +1,4 @@
+import '../chat/hidden_chats.dart';
 import '../topics/chat_map_warmup.dart';
 import '../ui/people/username_prompt.dart' show usernamePromptLive;
 import 'links.dart';
@@ -298,6 +299,7 @@ Future<void> _startDesktop({
   // The app's lock (GMFB-46, lib/app_lock), read before the app is drawn: with a PIN set it opens locked, once the
   // splash is done. Its record uses the same storage as the pairing's key.
   await lock;
+  await HiddenChats.start();
   final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
   final inset = await splashWindow.inset();
   final splashSheet = accents.of(state);

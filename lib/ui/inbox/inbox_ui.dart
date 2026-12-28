@@ -1,3 +1,5 @@
+import '../../chat/hidden_chats.dart';
+import '../chat/hidden_chats.dart';
 import '../../topics/chat_map_data.dart';
 import '../network/network_warning.dart';
 import '../shell/sidebar_typing.dart';
@@ -255,7 +257,7 @@ void openInboxChat(BuildContext context, InboxNetwork network, InboxChat chat,{S
 
 /// A chat on another network: its messages, and a line to answer in. Sent from here, a message goes as the network's own
 /// app would send it. Only phone texts use bubbles, including in linked chats.
-class InboxChatScreen extends StatefulWidget implements UsagePage {
+class InboxChatScreen extends StatelessWidget implements UsagePage {
   const InboxChatScreen({super.key, required this.network, required this.chatId, this.fallback, this.source, this.showMessage, this.showRoot, this.response, this.draft, this.validateDraft});
   final String? showMessage, showRoot, response, draft;
   final Future<bool> Function()? validateDraft;
@@ -272,10 +274,30 @@ class InboxChatScreen extends StatefulWidget implements UsagePage {
   String get usagePage => 'conversation/${network.id}';
 
   @override
-  State<InboxChatScreen> createState() => _InboxChatScreenState();
+  Widget build(BuildContext context) => HiddenChatGuard(
+    chat: HiddenChats.network(network.id, chatId),
+    builder: (_) => _InboxChatScreenContent(this),
+  );
 }
 
-class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingObserver {
+class _InboxChatScreenContent extends StatefulWidget {
+  const _InboxChatScreenContent(this.page);
+  final InboxChatScreen page;
+  String get chatId => page.chatId;
+  InboxNetwork get network => page.network;
+  InboxChat? get fallback => page.fallback;
+  WorkspaceRef? get source => page.source;
+  String? get showMessage => page.showMessage;
+  String? get showRoot => page.showRoot;
+  String? get response => page.response;
+  String? get draft => page.draft;
+  Future<bool> Function()? get validateDraft => page.validateDraft;
+
+  @override
+  State<_InboxChatScreenContent> createState() => _InboxChatScreenState();
+}
+
+class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsBindingObserver {
   /// The network has answered for this chat's messages once: until then an empty chat is not known to be empty.
   bool _asked = false;
 

@@ -115,7 +115,9 @@ object GhostWidgets {
         val manager = AppWidgetManager.getInstance(context)
         val saved = runCatching { JSONObject(payload ?: "{}") }.getOrDefault(JSONObject())
         val data = widgetWithLocalCounts(saved, active.keys.map { it.key }, { showWords(context) }) { limit ->
-            Store(context).conversationsPage(limit = limit, heard = false)["items"] as? List<*>
+            val hidden = HiddenChats.read(context)
+            val rows = Store(context).conversationsPage(limit = limit, heard = false)["items"] as? List<*>
+            rows?.filterIsInstance<Map<*, *>>()?.filterNot { "t:${it["id"]}" in hidden }
         }
         for ((kind,ids) in active) for (id in ids) {
             try {

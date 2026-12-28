@@ -5,6 +5,8 @@
 /// files, reactions and edits; what is written in its box goes into the thread on the network itself.
 library;
 
+import '../../chat/hidden_chats.dart';
+import '../chat/hidden_chats.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import '../../topics/chat_map_data.dart';
 import '../../inbox/account_helper.dart';
@@ -69,7 +71,12 @@ class InboxThreadScreen extends StatelessWidget implements UsagePage {
   String get usagePage => 'conversation/${network.id}/thread';
 
   @override
-  Widget build(BuildContext context) => GhostPage(
+  Widget build(BuildContext context) => HiddenChatGuard(
+    chat: HiddenChats.network(network.id, chatId),
+    builder: (_) => _content(),
+  );
+
+  Widget _content() => GhostPage(
     title: 'Thread',
     subtitle: chat,
     body: InboxThreadView(network: network, chatId: chatId, root: root, write: write, target: target, draft: draft),
@@ -98,7 +105,12 @@ class InboxThreadPanel extends StatelessWidget {
   final bool write;
 
   @override
-  Widget build(BuildContext context) => ThreadAside(
+  Widget build(BuildContext context) => HiddenChatGuard(
+    chat: HiddenChats.network(network.id, chatId),
+    builder: (_) => _content(),
+  );
+
+  Widget _content() => ThreadAside(
     chat: chat,
     onClose: onClose,
     child: InboxThreadView(

@@ -34,6 +34,7 @@ import 'package:glacier/glacier.dart';
 
 import '../motion/motion.dart';
 import '../../app_state.dart';
+import '../../chat/hidden_chats.dart';
 import '../../art/app_icon.dart';
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../circles/circles.dart';

@@ -50,6 +50,8 @@ object AccountVault {
         prefs(context).edit().putString(name, Base64.getEncoder().encodeToString(sealed)).commit()
     }
 
+    fun contains(context: Context, name: String): Boolean = prefs(context).contains(name)
+
     /** What was kept under [name], or null where nothing is or it cannot be opened (the Keystore key lost). */
     fun read(context: Context, name: String): String? {
         val stored = prefs(context).getString(name, null) ?: return null

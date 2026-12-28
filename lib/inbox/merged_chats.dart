@@ -1,3 +1,4 @@
+import '../chat/hidden_chats.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -174,14 +175,22 @@ class MergedChats extends InboxNetwork {
     final source = core.mergedAddress(address, false);
     if (source == null) return null;
     final chatId = source.chat;
+    final hidden = HiddenChats.instance;
+    // A separately hidden source must not reappear through a linked identity.
+    bool protectedGroup() {
+      final person = ChatLinks.instance.personOf(address);
+      return person != null && hidden.hidesChat(networkId, person);
+    }
     if (source.network == null) {
       final c = _texts[chatId];
+      if (c != null && hidden.hidesText(c.id) && !protectedGroup()) return null;
       return c == null ? null : (address: address, network: null, chatId: chatId, chat: null, text: c);
     }
     final n = Inbox.instance.named(source.network!);
     if (n == null || n.state != InboxState.ready) return null;
+    if (hidden.hidesChat(n.id, chatId) && !protectedGroup()) return null;
     // Listed or archived; one deleted, blocked or held back here (lib/inbox/human_check.dart) is not one of theirs now.
-    final c = n.shownChats.where((c) => c.id == chatId).firstOrNull ?? n.archivedChats.where((c) => c.id == chatId).firstOrNull;
+    final c = n.availableChats.where((c) => c.id == chatId).firstOrNull ?? n.archivedChats.where((c) => c.id == chatId).firstOrNull;
     return c == null ? null : (address: address, network: n, chatId: chatId, chat: c, text: null);
   }
 
@@ -218,7 +227,7 @@ class MergedChats extends InboxNetwork {
   }
 
   static bool _archived(MergedChatMember m) =>
-      m.text != null ? m.text!.archived : !m.network!.shownChats.any((c) => c.id == m.chatId);
+      m.text != null ? m.text!.archived : !m.network!.availableChats.any((c) => c.id == m.chatId);
 
   /// Whether any of [person]'s chats is called something [query] finds: a search for the name they have on one network
   /// finds the chat they are drawn in.
@@ -287,7 +296,7 @@ class MergedChats extends InboxNetwork {
   List<InboxChat> get chats => _people(archived: false);
 
   @override
-  List<InboxChat> get shownChats => chats;
+  List<InboxChat> get shownChats => chats.where((c) => !HiddenChats.instance.hidesChat(id, c.id)).toList();
 
   @override
   List<InboxChat> get archivedChats => _people(archived: true);

@@ -1,3 +1,4 @@
+import '../chat/hidden_chats.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
@@ -19,7 +20,7 @@ class ChatNotice {
   ChatNotice(this.chats, {required this.say}) {
     chats.seat.running.friendNotices().listen((notices) {
       for (final notice in notices) {
-        if (_session == notice.session && wanted(notice.thread) != null) _deliver(notice);
+        if (_session == notice.session && !HiddenChats.instance.hidesText(notice.thread) && wanted(notice.thread) != null) _deliver(notice);
       }
     });
   }
@@ -69,6 +70,7 @@ class ChatNotice {
   /// message alone is said [after] after it came; a run of them, that long after its last, and never more than [most]
   /// after its first.
   void soon(int thread, String body, {Object? score}) {
+    if (HiddenChats.instance.hidesText(thread)) return;
     final running = chats.seat.running;
     unawaited(running.noticeSoon(session: _session, thread: thread, score: CallSign.readScore(score), after: after.inMilliseconds, most: most.inMilliseconds));
   }

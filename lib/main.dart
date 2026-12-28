@@ -1,3 +1,4 @@
+import 'chat/hidden_chats.dart';
 import 'topics/chat_map_warmup.dart';
 import 'ui/people/username_prompt.dart' show usernamePromptLive;
 import 'api/api.dart';
@@ -293,6 +294,7 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // An iPhone keeps the lock's record as a computer does (the Keychain, and a file that says it is set).
   // Asked for above, beside the language.
   await lock;
+  await HiddenChats.start();
   // Made ready beside the rest of the start, for the list's first texts.
   unawaited(core.readyTextRules());
   Sms.instance.listen();

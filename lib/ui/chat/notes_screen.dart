@@ -4,6 +4,8 @@
 /// Earlier notes, with its pictures and files.
 library;
 
+import '../../chat/hidden_chats.dart';
+import 'hidden_chats.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -29,7 +31,7 @@ Widget conversationPage({Key? key, required int thread, required List<Person> pe
         ? NotesScreen(key: key, thread: thread, people: people)
         : ThreadScreen(key: key, thread: thread, people: people, draft: draft);
 
-class NotesScreen extends StatefulWidget implements UsagePage {
+class NotesScreen extends StatelessWidget implements UsagePage {
   const NotesScreen({super.key, required this.thread, required this.people, this.doc});
 
   /// The Notes to self conversation, which the note began as.
@@ -43,10 +45,24 @@ class NotesScreen extends StatefulWidget implements UsagePage {
   String get usagePage => 'notes';
 
   @override
-  State<NotesScreen> createState() => _NotesScreenState();
+  Widget build(BuildContext context) => HiddenChatGuard(
+    chat: HiddenChats.text(thread),
+    builder: (_) => _NotesScreenContent(this),
+  );
 }
 
-class _NotesScreenState extends State<NotesScreen> with WidgetsBindingObserver {
+class _NotesScreenContent extends StatefulWidget {
+  const _NotesScreenContent(this.page);
+  final NotesScreen page;
+  int get thread => page.thread;
+  List<Person> get people => page.people;
+  NotesDoc? get doc => page.doc;
+
+  @override
+  State<_NotesScreenContent> createState() => _NotesScreenState();
+}
+
+class _NotesScreenState extends State<_NotesScreenContent> with WidgetsBindingObserver {
   late NotesDoc _doc = widget.doc ?? NotesDoc.instance;
   int _generation = 0;
 
@@ -112,7 +128,7 @@ class _NotesScreenState extends State<NotesScreen> with WidgetsBindingObserver {
   }
 
   @override
-  void didUpdateWidget(NotesScreen oldWidget) {
+  void didUpdateWidget(_NotesScreenContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     final next = widget.doc ?? NotesDoc.instance;
     if (widget.thread == oldWidget.thread && identical(_doc, next)) return;

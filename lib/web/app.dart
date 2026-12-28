@@ -1,3 +1,4 @@
+import '../chat/hidden_chats.dart';
 import '../ui/inbox/sign_in_asks.dart';
 import '../ui/people/username_prompt.dart' show usernamePromptLive;
 import 'dart:async';
@@ -261,6 +262,7 @@ Future<void> _start(Browser b, void Function(AppState, Browser) startServices) a
     return Words.instance.follow(state);
   })).wait;
   installSettingsStyles(accents.base);
+  await HiddenChats.start();
   // Another emoji set is fetched when it is chosen (emoji.dart).
   state.addListener(() => loadEmojiFont(family()!));
   // The app's sounds, the page's own to play (GMFB-168), from its first press on.

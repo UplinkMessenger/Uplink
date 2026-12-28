@@ -1,3 +1,4 @@
+import '../chat/hidden_chats.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -130,7 +131,7 @@ class DeskNotices {
 
   void friend(Map<String, Object?> notice) {
     final thread = (notice['thread'] as num?)?.toInt();
-    if (thread == null) return;
+    if (thread == null || HiddenChats.instance.hidesText(thread)) return;
     _chime(score: notice['score']);
     final said = core.deskFriendNotice(
       entries: [for (final l in (notice['lines'] as List?) ?? const []) if (l is Map) '${l['body'] ?? ''}'],
@@ -141,11 +142,13 @@ class DeskNotices {
   }
 
   void text(Conversation c) {
+    if (HiddenChats.instance.hidesText(c.id)) return;
     _chime();
     _show(keyOf(c.id), c.title, _body([c.snippet]), people: c.people);
   }
 
   void inbox(InboxAlert alert) {
+    if (HiddenChats.instance.contains('n:${alert.key}')) return;
     _chime();
     _show('inbox:${alert.key}', '${alert.title} · ${alert.network}', _body([alert.body]), unread: alert.count);
   }

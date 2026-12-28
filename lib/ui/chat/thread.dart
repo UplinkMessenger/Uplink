@@ -1,5 +1,7 @@
 // One conversation by text message, with a friend by username, or in a group: its messages, header and composer.
 // A space's chat is lib/ui/calls/hangout_screen.dart and another network's is in lib/ui/inbox/inbox_ui.dart.
+import '../../chat/hidden_chats.dart';
+import 'hidden_chats.dart';
 import 'dart:async';
 import '../assistant/mcp_image_panel.dart';
 import 'dart:math' as math;
@@ -157,7 +159,7 @@ class ThreadFileCards {
 }
 
 /// One conversation: its messages oldest at the top, newest by the composer.
-class ThreadScreen extends StatefulWidget implements UsagePage {
+class ThreadScreen extends StatelessWidget implements UsagePage {
   const ThreadScreen({super.key, required this.thread, required this.people, this.draft, this.onExpand, this.earlier = false, this.showMessage, this.validateDraft});
   final String? showMessage;
   final Future<bool> Function()? validateDraft;
@@ -189,7 +191,26 @@ class ThreadScreen extends StatefulWidget implements UsagePage {
   static int debugLinesMade = 0;
 
   @override
-  State<ThreadScreen> createState() => _ThreadScreenState();
+  Widget build(BuildContext context) => HiddenChatGuard(
+    chat: HiddenChats.text(thread),
+    builder: (_) => _ThreadScreenContent(this),
+  );
+}
+
+class _ThreadScreenContent extends StatefulWidget {
+  const _ThreadScreenContent(this.page);
+  final ThreadScreen page;
+  int get thread => page.thread;
+  List<Person> get people => page.people;
+  String? get showMessage => page.showMessage;
+  Future<bool> Function()? get validateDraft => page.validateDraft;
+  String? get draft => page.draft;
+  bool get earlier => page.earlier;
+  VoidCallback? get onExpand => page.onExpand;
+  String get usagePage => page.usagePage;
+
+  @override
+  State<_ThreadScreenContent> createState() => _ThreadScreenState();
 }
 
 /// The friend by username a conversation with [people] is with, where they can be called: one person, a friend. Not a
@@ -239,7 +260,7 @@ Future<void> callFriend(BuildContext context, Buddy b, {required bool video, App
   }
 }
 
-class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver {
+class _ThreadScreenState extends State<_ThreadScreenContent> with WidgetsBindingObserver {
   // When replacing a route the next thread opens before the previous one
   // closes. A nested thread can also give the previous one back on pop.
   static final _openThreads = <_ThreadScreenState>[];
@@ -512,7 +533,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   void _quietly(VoidCallback fn) => super.setState(fn);
 
   @override
-  void didUpdateWidget(ThreadScreen old) {
+  void didUpdateWidget(_ThreadScreenContent old) {
     super.didUpdateWidget(old);
     _around++;
   }

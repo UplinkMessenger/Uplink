@@ -1,3 +1,4 @@
+import '../chat/hidden_chats.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -345,6 +346,21 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// conversations asks several times a build, and a network's [chats] may itself be made anew each time
   /// (docs/reports/performance-audit.md, finding 2).
   List<InboxChat> get shownChats {
+    final rows = availableChats;
+    final hidden = HiddenChats.instance;
+    if (hidden.isEmpty) return rows;
+    if (_publicSource == rows && _publicRevision == hidden.revision) return _publicRows;
+    _publicSource = rows;
+    _publicRevision = hidden.revision;
+    return _publicRows = rows.where((c) => !hidden.hidesChat(c.network, c.id)).toList();
+  }
+
+  List<InboxChat>? _publicSource;
+  List<InboxChat> _publicRows = const [];
+  int _publicRevision = -1;
+
+  /// Linked chats still need their underlying sources inside an unlocked view.
+  List<InboxChat> get availableChats {
     final held = heldIds;
     final key = '$stamp|${_raw('archived')}|${_raw('deleted')}|${_raw('blocked')}|${identityHashCode(held)}';
     if (key == _shownKey && _shown != null) return _shown!;
@@ -886,8 +902,11 @@ abstract class InboxNetwork extends ChangeNotifier {
   }
 
   @protected
-  int countUnread(List<InboxChat> rows, Set<String> held) =>
-      linkedUnreadCount(ids: [for (final c in rows) c.id], unread: [for (final c in rows) c.unread], held: held.toList());
+  int countUnread(List<InboxChat> rows, Set<String> held) {
+    final hidden = HiddenChats.instance;
+    final visible = hidden.isEmpty ? rows : rows.where((c) => !hidden.hidesChat(c.network, c.id)).toList();
+    return linkedUnreadCount(ids: [for (final c in visible) c.id], unread: [for (final c in visible) c.unread], held: held.toList());
+  }
 }
 
 class _ChatChanges extends ChangeNotifier {

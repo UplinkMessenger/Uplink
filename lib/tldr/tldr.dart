@@ -1,3 +1,4 @@
+import '../chat/hidden_chats.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -494,7 +495,7 @@ class TldrDay extends ChangeNotifier {
         ? _roomSources(scope?.circle?.channels ?? Voice.instance.channels, scope?.id, seen: keys.toSet()).toList()
         : const <VoiceChannel>[];
     final circles = _access.home ? Circles.instance.all : const <Circle>[];
-    final saved = _access.home ? _savedThreads.values.toList() : const <Conversation>[];
+    final saved = _access.home ? _savedThreads.values.where((c) => !HiddenChats.instance.hidesText(c.id)).toList() : const <Conversation>[];
     final plan = core.recapDestinations((
       home: _access.home,
       cards: keys,
@@ -596,6 +597,7 @@ class TldrDay extends ChangeNotifier {
   void start() {
     if (_started) return;
     _started = true;
+    HiddenChats.instance.addListener(_visibilityChanged);
     if (_access.home) {
       _changes = Sms.instance.changes.stream.listen(_textChanged);
       // Opening a thread can change its read state without changing any messages.
@@ -625,8 +627,17 @@ class TldrDay extends ChangeNotifier {
     if (_access.home) _queue(_readTexts);
   }
 
+  void _visibilityChanged() {
+    final hidden = HiddenChats.instance;
+    _texts.removeWhere((thread, _) => hidden.hidesText(thread));
+    _savedThreads.removeWhere((thread, _) => hidden.hidesText(thread));
+    _count(force: true, reread: true);
+    if (_access.home) _queue(_readTexts);
+  }
+
   @override
   void dispose() {
+    HiddenChats.instance.removeListener(_visibilityChanged);
     _gone = true;
     _changes?.cancel();
     _reads?.cancel();
@@ -1267,7 +1278,7 @@ class TldrDay extends ChangeNotifier {
       if (_access.spaces) for (final b in Buddies.instance.all) (id: b.id, state: b.state),
     ]).toSet();
     if (!setEquals(blocked, _blockedIds)) _blockedIds = blocked;
-    final texts = _access.home ? _texts.values.toList() : const <TldrCard>[];
+    final texts = _access.home ? [for (final e in _texts.entries) if (!HiddenChats.instance.hidesText(e.key)) e.value] : const <TldrCard>[];
     final live = core.recapLiveTexts(
       [for (final c in texts) (unread: c.missed, at: c.last.microsecondsSinceEpoch)], from.microsecondsSinceEpoch,
     );

@@ -7,6 +7,7 @@ class HomeWidgets with WidgetsBindingObserver {
   HomeWidgets(this.app) {
     WidgetsBinding.instance.addObserver(this);
     _identity.addListener(_accountChanged);
+    HiddenChats.instance.addListener(_visibilityChanged);
     app.addListener(_preferencesChanged);
     _placements = Sms.instance.widgetsChanged.stream.listen(
       (_) => unawaited(refresh()),
@@ -86,6 +87,13 @@ class HomeWidgets with WidgetsBindingObserver {
     } on MissingPluginException {
       // A host without the Android launcher plugin.
     }
+  }
+
+  void _visibilityChanged() {
+    // Revoke in-flight snapshots as well as the copy held by the launcher.
+    if (_day == null) return;
+    clear();
+    if (!_locked) unawaited(refresh());
   }
 
   void _preferencesChanged() {
@@ -195,6 +203,7 @@ class HomeWidgets with WidgetsBindingObserver {
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _identity.removeListener(_accountChanged);
+    HiddenChats.instance.removeListener(_visibilityChanged);
     app.removeListener(_preferencesChanged);
     unawaited(_placements.cancel());
     clear();

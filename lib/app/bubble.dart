@@ -1,3 +1,4 @@
+import '../chat/hidden_chats.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
@@ -45,6 +46,7 @@ Future<void> runBubble(List<String> args) async {
   installSettingsStyles(accents.base);
   // The app's lock (GMFB-46, lib/app_lock): a bubble opens locked too where a PIN is set, and is unlocked by itself.
   await AppLock.start(state, tell: false);
+  await HiddenChats.start();
   // What changed (a message in, one read in the app) and the choices changing, told to this engine too (android
   // MainActivity.configureBubble).
   Sms.instance.listen();

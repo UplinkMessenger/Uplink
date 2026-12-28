@@ -11,6 +11,7 @@ class _Sources extends ChangeNotifier {
 
   late final Look _networks;
   final _rest = Listenable.merge([
+    HiddenChats.instance,
     ConversationsScreen.searchChanges,
     Inbox.instance.switches,
     Voice.instance.messageChanges,
@@ -149,7 +150,7 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
     final aside = this.scope;
     final places = [
       for (final it in index.visiblePlaces()) (it, _place(it)),
-      if (aside != null && aside.id == scope && index.at(aside.id) == null) (aside, _place(aside, isAside: true)),
+      if (aside != null && aside.id == scope && index.at(aside.id) == null && !index.pinProtected(aside)) (aside, _place(aside, isAside: true)),
     ];
     final there = {for (final (it, _) in places) it.id}, mine = files && myFilesHere();
     _handed.removeWhere((name, _) => !there.contains(name));

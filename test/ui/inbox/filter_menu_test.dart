@@ -61,8 +61,9 @@ void main() {
     final panel = _panel(tester);
     _onScreen(panel, screen);
     expect(panel.top, greaterThan(button.bottom), reason: 'under the button, where there is more room');
-    expect(find.byType(GlacierMenuItem), findsNWidgets(12), reason: 'All, Personal & other and every kind');
+    expect(find.byType(GlacierMenuItem), findsNWidgets(13), reason: 'All, Personal & other, each kind and Hidden chats');
     final last = find.byType(GlacierMenuItem).last;
+    expect(tester.widget<GlacierMenuItem>(last).key, const ValueKey('hidden-chats-filter'));
     await tester.ensureVisible(last);
     await settle(tester);
     expect(panel.contains(tester.getRect(last).center), isTrue, reason: 'the last kind scrolled into the menu');

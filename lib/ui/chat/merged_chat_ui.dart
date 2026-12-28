@@ -4,6 +4,7 @@ import '../../claude/claude_network.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
+import '../../chat/hidden_chats.dart';
 import '../../inbox/chat_links.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/merged_chats.dart';
@@ -110,9 +111,9 @@ class _CombinePickerState extends State<CombinePicker> {
     final out = <_Candidate>[
       for (final n in Inbox.instance.ready)
         for (final c in n.chats)
-          if (linkable(c)) (address: chatAddressOf(n, c), title: c.title, snippet: c.snippet, date: c.date, network: n, chat: c, text: null),
+          if (linkable(c) && !HiddenChats.instance.hidesChat(n.id, c.id)) (address: chatAddressOf(n, c), title: c.title, snippet: c.snippet, date: c.date, network: n, chat: c, text: null),
       for (final c in MergedChats.instance.texts)
-        (address: ChatLinks.text(c.people.first.address), title: c.title, snippet: c.snippet, date: c.date, network: null, chat: null, text: c),
+        if (!HiddenChats.instance.hidesText(c.id)) (address: ChatLinks.text(c.people.first.address), title: c.title, snippet: c.snippet, date: c.date, network: null, chat: null, text: c),
     ];
     final places = core.linkCandidates(
       address: widget.address, person: mine, title: widget.title, query: _query,

@@ -338,13 +338,16 @@ class SecretLockStore implements AppLockStore {
 /// The file is what makes the lock stand: with the app's folder deleted (the app removed from an iPhone; the way to
 /// start again on a paired computer) a record left behind in the Keychain locks nothing.
 class FolderLockStore implements AppLockStore {
-  FolderLockStore(this.dir, {this.keychain = true});
+  FolderLockStore(this.dir, {this.keychain = true}) : _account = 'app-lock';
+  FolderLockStore.hiddenChats(FolderLockStore lock)
+      : dir = lock.dir, keychain = lock.keychain, _account = _hiddenAccount;
   final Directory dir;
   final bool keychain;
 
-  static const _account = 'app-lock';
+  static const _hiddenAccount = 'hidden-chats-v1';
+  final String _account;
 
-  File get _file => File('${dir.path}${PlatformInfo.pathSeparator}app-lock.json');
+  File get _file => File('${dir.path}${PlatformInfo.pathSeparator}$_account.json');
 
   @override
   String? get folder => dir.path;
@@ -353,8 +356,11 @@ class FolderLockStore implements AppLockStore {
   Future<String?> read() async {
     if (!_file.existsSync()) return null;
     final source = core.lockFileRead(_file.readAsStringSync(), keychain);
-    if (source.keychain) return MacPlatform.keyRead(_account);
-    return source.file;
+    final value = source.keychain ? await MacPlatform.keyRead(_account) : source.file;
+    if (value == null && _account == _hiddenAccount) {
+      throw StateError('Hidden chat record unavailable');
+    }
+    return value;
   }
 
   @override

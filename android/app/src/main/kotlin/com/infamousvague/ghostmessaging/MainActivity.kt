@@ -543,8 +543,18 @@ open class MainActivity : FlutterActivity() {
                 // in the Keystore-sealed vault (AccountVault.kt), and a clean restart once a device has signed in.
                 "identityExport" -> bg { E2e.exportScalar(applicationContext) }
                 "identityImport" -> bg { E2e.importScalar(applicationContext, call.argument<ByteArray>("scalar")!!, call.argument<ByteArray>("public")!!); Bus.changed(-1); null }
-                "secretKeep" -> bg { AccountVault.keep(applicationContext, call.argument<String>("name")!!, call.argument<String>("value") ?: ""); null }
-                "secretRead" -> bg { AccountVault.read(applicationContext, call.argument<String>("name")!!) }
+                "secretKeep" -> bg {
+                    val name = call.argument<String>("name")!!
+                    val value = call.argument<String>("value").orEmpty()
+                    if (name == HiddenChats.RECORD) HiddenChats.keep(applicationContext, value)
+                    else AccountVault.keep(applicationContext, name, value)
+                    null
+                }
+                "secretRead" -> bg {
+                    val name = call.argument<String>("name")!!
+                    if (name == HiddenChats.RECORD) HiddenChats.record(applicationContext)
+                    else AccountVault.read(applicationContext, name)
+                }
                 // The app's own lock (AppLock.kt, GMFB-46): the fingerprint or face, and the app switcher kept blank.
                 "lockBioCan" -> result.success(AppLock.canBiometric(this))
                 "lockBioAsk" -> AppLock.askBiometric(this, call.argument<String>("reason") ?: "Unlock Uplink") { ok -> try { result.success(ok) } catch (_: Exception) {} }
