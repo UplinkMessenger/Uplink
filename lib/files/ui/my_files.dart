@@ -21,7 +21,7 @@ import '../../ui/account/account_screens.dart' show phoneAccountHere;
 import '../../ui/common/common.dart';
 import 'files_screen.dart';
 
-/// Whether My files has a place here (the rail's folder, the list's row): a build with Files, and an account to make
+/// Whether Messages can show My files: a build with Files, and an account to make
 /// the drive from, this device's own or, on a computer paired with a phone, the phone's, whose key the phone hands it
 /// (lib/friends/handover.dart). Only this device's was asked before, so a computer paired with a phone never showed
 /// My files though it opens there.

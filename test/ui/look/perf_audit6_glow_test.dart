@@ -18,7 +18,7 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/tldr/tldr_layout.dart';
 import 'package:ghost_messaging/ui/chat/conversations.dart' show ConversationsScreen;
 import 'package:ghost_messaging/ui/spaces/open_space_view.dart';
-import 'package:ghost_messaging/ui/shell/shell.dart' show AppShell;
+import 'package:ghost_messaging/ui/shell/shell.dart' show AppShell, AppShellState;
 import 'package:ghost_messaging/ui/shop/shop_page.dart';
 import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
 import 'package:ghost_messaging/voice/open_space.dart';
@@ -130,9 +130,7 @@ void main() {
     final state = AppState()..setTheme('dark');
     InstalledPlugins.instance = await installedFor(state, Directory('${dir.path}/plugins'));
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, size: const Size(1280, 860), platform: 'desktop', theme: 'dark');
-    await tester.tap(find.byKey(const ValueKey('rail-more')));
-    await settle(tester);
-    await tester.tap(find.byKey(const ValueKey('rail-plugins')));
+    AppShellState.live!.plugins();
     for (var i = 0; i < 4; i++) {
       await settle(tester);
     }

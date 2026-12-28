@@ -36,7 +36,7 @@ extension ButtonFeedback on PressState {
 
 /// Keep the full row clickable. Split the existing page gutter between the
 /// highlight and its contents so headings, avatars and labels stay aligned.
-Widget insetRow(Tokens t, PressState state, {required double vertical, required Widget child}) {
+Widget insetRow(Tokens t, PressState state, {required double vertical, required Widget child, Color? fill}) {
   final side = t.space(4);
   final inset = math.min(6.0, side / 2);
   final gap = math.min(2.0, vertical / 2);
@@ -47,7 +47,7 @@ Widget insetRow(Tokens t, PressState state, {required double vertical, required 
       visible: state.focused, radius: radius, offset: -2,
       child: Container(
         decoration: BoxDecoration(
-          color: state.pressed ? t.color('app-paper-3') : null,
+          color: state.pressed ? t.color('app-paper-3') : fill,
           borderRadius: BorderRadius.circular(radius),
         ),
         padding: EdgeInsets.symmetric(horizontal: side - inset, vertical: vertical - gap),

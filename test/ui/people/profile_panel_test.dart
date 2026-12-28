@@ -73,33 +73,31 @@ void main() {
 
   final circlesList = find.byKey(const PageStorageKey('rail-circles'));
 
-  testWidgets('More and New are under the circles, in the part that scrolls, and scroll with them', (tester) async {
+  testWidgets('Contacts stays visible while the circles and New scroll', (tester) async {
     await frame(tester, size: const Size(1000, 520), circles: 10);
-    // Ten circles fill the rail: More and New are past them, out of sight until the rail is scrolled.
-    expect(_key('rail-more').hitTestable(), findsNothing);
-    await tester.dragUntilVisible(_key('rail-more'), circlesList, const Offset(0, -120));
+    final contacts = _key('rail-contacts');
+    expect(tester.widget<NavRing>(contacts).item.label, 'Contacts');
+    expect(contacts.hitTestable(), findsOneWidget);
+    expect(_key('rail-new').hitTestable(), findsNothing);
+    await tester.dragUntilVisible(_key('rail-new'), circlesList, const Offset(0, -120));
     await tester.pumpAndSettle();
-    for (final ring in ['rail-new', 'rail-more']) {
-      expect(find.descendant(of: circlesList, matching: _key(ring)), findsOneWidget, reason: '$ring scrolls with the circles');
-    }
+    expect(find.descendant(of: circlesList, matching: _key('rail-new')), findsOneWidget);
     // No circle's plus beside New's: New's plus starts a circle or joins one too.
     expect(_key('rail-add-circle'), findsNothing);
-    // Under the last circle, More and then New's plus, at the very bottom.
     final last = tester.getRect(_key('rail-circle-${_circle(9).seed}'));
-    final plus = tester.getRect(_key('rail-new')), friends = tester.getRect(_key('rail-more'));
-    expect(friends.top, greaterThan(last.bottom - 1));
-    expect(plus.top, greaterThan(friends.bottom - 1));
+    expect(tester.getRect(_key('rail-new')).top, greaterThan(last.bottom - 1));
     // Scrolled to the end, the plus is clear of the panel over the rail's foot.
     await tester.drag(circlesList, const Offset(0, -2000));
     await tester.pumpAndSettle();
     expect(tester.getRect(_key('rail-new')).bottom, lessThanOrEqualTo(tester.getRect(_key('profile-panel')).top));
-    // And they go with the circles as the rail scrolls back.
-    final before = tester.getRect(_key('rail-more')).top;
+    final pinned = tester.getRect(contacts);
+    expect(contacts.hitTestable(), findsOneWidget);
+    final before = tester.getRect(_key('rail-new')).top;
     await tester.drag(circlesList, const Offset(0, 60));
     await tester.pumpAndSettle();
-    expect(tester.getRect(_key('rail-more')).top, greaterThan(before + 30));
-    // The flyout trigger scrolls with the circles.
-    expect(tester.widget<NavRing>(_key('rail-more')).item.label, 'More');
+    expect(tester.getRect(_key('rail-new')).top, greaterThan(before + 30));
+    expect(tester.getRect(contacts), pinned);
+    expect(contacts.hitTestable(), findsOneWidget);
   });
 
   testWidgets('at rest the island is your face, your name and Settings at the rail\'s foot, and no wider than the three', (tester) async {

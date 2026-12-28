@@ -1,4 +1,4 @@
-/// Plugins, from the rail or Settings. Discover, Added and pending updates share one search.
+/// Plugins, from Settings or the keyboard shortcut. Discover, Added and pending updates share one search.
 /// Submission and review still go through their role-gated routes.
 library;
 

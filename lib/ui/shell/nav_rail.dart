@@ -1,14 +1,11 @@
 /// The rail (NavStyle.rail): a column down the window's left on every page.
-/// Home at its head (the conversations), scrolled with the rest, then each circle as its face, as Discord's servers
-/// and Slack's workspaces are, with counts for unread messages and a way to start or join
-/// one; the app's own places at its foot, the pill's rings with their counts and their menus, all but Archive, which
-/// is a row at the foot of Messages. lib/ui/shell/shell.dart
-/// puts it at the window's left and answers it.
+/// Home scrolls away, while Contacts stays in reach above the circles. Messages
+/// owns the My files and Archived rows. The shell supplies the actions and counts.
 ///
 /// The circles and workspaces are in the order the person put them, some in folders, as Discord's servers are
 /// (lib/ui/shell/rail_order.dart, and lib/ui/shell/rail_folders.dart for the moving and the folders).
 ///
-/// More (Contacts, My files, Wallet, Plugins and Shop) and New are under them, scrolling with them, and your face and Settings are a panel
+/// Connect and New are under them, scrolling with them, and your face and Settings are a panel
 /// laid over the foot of the rail and the list together, as Discord's are (lib/ui/people/profile_bubble.dart's ProfilePanel,
 /// laid there by lib/ui/shell/shell.dart). Where the panel is not there (the list put away), the face and
 /// Settings stand at the rail's foot as they did.
@@ -23,7 +20,7 @@ import 'package:flutter/widgets.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
-import '../../kit/settings_kit.dart' show pageText, settingsHue;
+import '../../kit/settings_kit.dart' show settingsHue;
 import '../../kit/graphite.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
@@ -34,7 +31,7 @@ import '../../l10n/words.dart';
 import '../common/boned.dart';
 import '../circles/circle_face.dart';
 import '../circles/new_circle.dart' show CircleHuePicker, askCircleWords;
-import '../common/common.dart' show Choice, UnreadBadge, showChoices;
+import '../common/common.dart' show Choice, showChoices;
 import '../dialup/dialup.dart';
 import '../motion/motion.dart';
 import '../motion/roll.dart' show RailCount;
@@ -79,10 +76,6 @@ class NavRail extends StatelessWidget {
   /// under it, and the last of them, and the places under them, scroll clear of it.
   final double footRoom;
 
-  /// The places that scroll with the circles, under them: Contacts, My files and the wallet (lib/ui/wallet/wallet_home.dart)
-  /// in More, and Connect (lib/ui/inbox/connect_apps.dart) and New under it.
-  core.WindowRail get _placesById => core.windowRail([for (final item in items) item.id], foot);
-
   /// The order the person put the circles and workspaces in, and their folders (lib/ui/shell/rail_order.dart): each is taken
   /// and moved by a held finger or the mouse, and dropped onto another to make a folder of the two.
   final RailOrder order;
@@ -107,8 +100,7 @@ class NavRail extends StatelessWidget {
   /// The ring at its head: Home, the conversations.
   final NavItem home;
 
-  /// The app's own rings: More, Connect and New under the circles ([_placesById]), the rest at its foot (unless
-  /// [foot] is false).
+  /// Contacts at the head, Connect and New after the circles, Settings at the foot.
   final List<NavItem> items;
 
   /// The ring shown now ('messages' for Home); none while a circle is open.
@@ -135,7 +127,7 @@ class NavRail extends StatelessWidget {
 
   /// The circles and workspaces in the person's order with the folders among them, then the places under them; each one taken and
   /// dropped by [_RailEntry].
-  List<Widget> _arranged(BuildContext context, RailOrder order) {
+  List<Widget> _arranged(BuildContext context, RailOrder order, List<NavItem> rings) {
     final t = context.tokens;
     final ring = t.len('app-rail-ring');
     final present = _present;
@@ -267,73 +259,24 @@ class NavRail extends StatelessWidget {
       end: true,
       feedback: const SizedBox.shrink(),
       onDrop: (d, _) => order.change.railPlace(present: present, id: d.id),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: _places(context)),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: _places(context, rings)),
     ));
     return out;
   }
 
-  /// Share the shell's platform and account checks, counts and routes.
-  /// New remains one press away.
-  List<Widget> _places(BuildContext context) {
+  Widget _ring(NavItem item) => Center(
+        child: NavRing(key: ValueKey('rail-${item.id}'), item: item, shown: active == item.id, onPressed: () => onSelect(item.id)),
+      );
+
+  List<Widget> _places(BuildContext context, List<NavItem> rings) {
+    if (rings.isEmpty) return const [];
     final t = context.tokens;
-    final places = _placesById;
-    final tools = [for (final i in places.tools) items[i]];
-    final rings = [for (final i in places.rings) items[i]];
-    if (tools.isEmpty && rings.isEmpty) return const [];
     return [
       if (t.graphite && (circles.isNotEmpty || workspaces.isNotEmpty))
         Center(child: Container(width: t.len('app-rail-ring') * 0.6, height: t.len('app-line'), margin: EdgeInsets.symmetric(vertical: t.space(2)), color: t.color('app-rule'))),
-      if (tools.isNotEmpty) Center(child: _flyout(context, tools)),
       for (final ring in rings)
-        Padding(
-          padding: EdgeInsets.only(top: tools.isEmpty && ring == rings.first ? 0 : t.space(2)),
-          child: Center(child: NavRing(key: ValueKey('rail-${ring.id}'), item: ring, shown: active == ring.id, onPressed: () => onSelect(ring.id))),
-        ),
+        Padding(padding: EdgeInsets.only(top: ring == rings.first ? 0 : t.space(2)), child: _ring(ring)),
     ];
-  }
-
-  Widget _flyout(BuildContext context, List<NavItem> tools) {
-    final t = context.tokens;
-    final more = NavItem(id: 'more', icon: Lucide.layoutGrid, label: 'More'.t, count: tools.fold<int>(0, (n, item) => n + item.count));
-    final viewport = MediaQuery.sizeOf(context);
-    final touch = t.touchLayout || viewport.shortestSide < 600;
-    final slide = Tween<Offset>(begin: const Offset(-0.06, 0), end: Offset.zero);
-    return GlacierMenu(
-      placement: Placement.inlineEnd,
-      ariaLabel: more.label,
-      style: GlacierMenuStyle(
-        minWidth: t.lenOf('12rem'),
-        maxHeight: viewport.height - MediaQuery.paddingOf(context).vertical - 16,
-        maxWidth: t.lenOf('15rem'),
-        item: GlacierMenuItemStyle(
-          minHeight: touch ? 48 : 40,
-          textStyle: pageText(t, t.fontSize('sm'), weight: 'medium'),
-          hoverColor: t.color('app-paper-3'),
-        ),
-      ),
-      trigger: (_, trigger) => NavRing(
-        key: const ValueKey('rail-more'),
-        item: more,
-        shown: trigger.isOpen || core.pageItem([for (final item in tools) item.id], active) != null,
-        onPressed: trigger.toggle,
-      ),
-      children: [
-        for (final item in tools)
-          Builder(builder: (panel) => SlideTransition(
-            position: slide.animate(GlacierAnchoredLayer.opacityOf(panel)),
-            textDirection: Directionality.of(panel),
-            child: GlacierMenuItem(
-              key: ValueKey('rail-${item.id}'),
-              icon: AppIcon(item.icon, size: 18),
-              shortcut: item.count > 0
-                  ? UnreadBadge(count: item.count, color: t.color('app-accent'), ink: t.color('app-on-accent'), compact: true)
-                  : item.id == active ? const AppIcon(Lucide.check, size: 16) : null,
-              onSelect: () => onSelect(item.id),
-              child: Tr(item.label),
-            ),
-          )),
-      ],
-    );
   }
 
   @override
@@ -344,15 +287,31 @@ class NavRail extends StatelessWidget {
     // No word under a ring (they had been there since GMFB-131): each ring's name is its tip, beside it (NavRing's
     // HoverTip, as a circle's face and the profile bubble have theirs).
     // What stands at the foot: the rest of the places, unless the profile panel over the foot holds them ([foot]).
-    final footed = [for (final i in _placesById.bottom) items[i]];
+    final places = core.windowRail([for (final item in items) item.id], foot);
+    final footed = [for (final i in places.bottom) items[i]];
+    final rings = [for (final i in places.rings) items[i]];
+    final ground = isBevelChrome(t) ? DialupColors.of(t).chrome : t.color('glacier-bg');
     final rule = Container(width: t.len('app-rail-ring') * 0.6, height: t.len('app-line'), margin: EdgeInsets.symmetric(vertical: gap), color: t.color('app-rule'));
-    // Keep the gap above Home inside the viewport so the badge can paint above the logo.
-    final listPadding = EdgeInsets.only(top: t.space(3), bottom: footRoom);
-    // Home and the rule under it scroll with the circles, at the list's head, where they had stood still
-    // above it.
+    // Keep Home's badge inside the scroll clip. Contacts is the only tool
+    // supplied by the shell and stays visible as the circles scroll under it.
     final head = [
-      Center(child: NavRing(key: const ValueKey('rail-home'), item: home, shown: active == home.id, onPressed: () => onSelect(home.id))),
-      Center(child: rule),
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.only(top: t.space(3)),
+          child: Center(child: NavRing(key: const ValueKey('rail-home'), item: home, shown: active == home.id, onPressed: () => onSelect(home.id))),
+        ),
+      ),
+      PinnedHeaderSliver(
+        child: ColoredBox(
+          color: ground,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final i in places.tools) Padding(padding: EdgeInsets.only(top: gap), child: _ring(items[i])),
+            rule,
+          ]),
+        ),
+      ),
+    ];
+    final beforeCircles = [
       if (circles.isEmpty && Circles.instance.loadingList)
         Padding(
           padding: EdgeInsets.only(bottom: t.space(1)),
@@ -376,7 +335,7 @@ class NavRail extends StatelessWidget {
       explicitChildNodes: true,
       child: ColoredBox(
         // The window's own face under the bevelled chrome, as every strip of buttons stands on there.
-        color: isBevelChrome(t) ? DialupColors.of(t).chrome : t.color('glacier-bg'),
+        color: ground,
         child: Padding(
           // With nothing at its foot, the circles run down under the panel laid there, and keep clear of it ([footRoom]).
           padding: EdgeInsetsDirectional.only(start: pad.left, top: pad.top, bottom: footed.isEmpty && footRoom > 0 ? 0 : pad.bottom + t.space(3)),
@@ -391,7 +350,13 @@ class NavRail extends StatelessWidget {
                       // Dropped somewhere, a circle goes there and the others make room for it.
                       GlideScope(
                         order: [for (final slot in order.arrange(_present)) slot.folder?.id ?? slot.items.single],
-                        child: ListView(key: const PageStorageKey('rail-circles'), padding: listPadding, children: [...head, ..._arranged(context, order)]),
+                        child: CustomScrollView(key: const PageStorageKey('rail-circles'), slivers: [
+                          ...head,
+                          SliverPadding(
+                            padding: EdgeInsets.only(bottom: footRoom),
+                            sliver: SliverList.list(children: [...beforeCircles, ..._arranged(context, order, rings)]),
+                          ),
+                        ]),
                       ),
                 ),
               )),

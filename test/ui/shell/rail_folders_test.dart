@@ -541,8 +541,6 @@ void main() {
       }
       await tester.tap(_key('rail-home'));
       await settle(tester);
-      await tester.tap(_key('rail-more'));
-      await settle(tester);
       expect(find.descendant(of: _key('rail-contacts'), matching: find.text('7')), findsOneWidget);
       await tester.tap(_key('rail-contacts'));
       await settle(tester);

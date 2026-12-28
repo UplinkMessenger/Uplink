@@ -14,9 +14,8 @@ enum NavStyle {
   /// The app's own pill, the same five rings on every page: a circle's places are in its menu, under its name.
   dock('One dock', 'The same pill on every page: New, Messages, Contacts, Archive and Settings. A circle\'s members, new spaces and settings are in its menu, under its name.', Lucide.layoutGrid),
 
-  /// A column at the window's left on every page, as Discord's and Slack's: Home, each circle's face, a way to start
-  /// or join one, and the app's places at its foot, all but Archive, which is a row at the foot of Messages.
-  rail('Rail with circles', 'A column down the left of every page, as Discord and Slack have: Home, your circles as their faces, then New, Contacts and Settings at the foot. Archived is at the end of Messages.', Lucide.panelLeft);
+  /// The default rail keeps Contacts above the circles and Settings at the foot.
+  rail('Rail with circles', 'Home and Contacts above your circles, with Settings at the bottom. My files and Archived are in Messages.', Lucide.panelLeft);
 
   const NavStyle(this.label, this.description, this.icon);
   final String label;

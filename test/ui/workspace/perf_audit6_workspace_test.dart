@@ -22,7 +22,7 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/ui/plugins_page/catalog_art.dart';
 import 'package:ghost_messaging/ui/plugins_page/plugin_cards.dart' show PluginCard;
 import 'package:ghost_messaging/ui/plugins_page/plugins_page.dart';
-import 'package:ghost_messaging/ui/shell/shell.dart' show AppShell;
+import 'package:ghost_messaging/ui/shell/shell.dart' show AppShell, AppShellState;
 import 'package:ghost_messaging/ui/workspace/workspace_screen.dart';
 import 'package:glacier/glacier.dart' show GlacierFocusRing;
 
@@ -422,9 +422,7 @@ void main() {
       InstalledPlugins.instance = await installedFor(state, Directory('${dir.path}/plugins'));
       state.setTheme(theme);
       await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, size: const Size(1280, 860), platform: 'desktop', theme: theme);
-      await tester.tap(_key('rail-more'));
-      await settle(tester);
-      await tester.tap(_key('rail-plugins'));
+      AppShellState.live!.plugins();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
       final coming = await _painted(() async {

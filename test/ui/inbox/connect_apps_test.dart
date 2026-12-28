@@ -145,16 +145,11 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('Connect is a ring between More and New, and opens the apps alone, with none of the other steps', (tester) async {
+  testWidgets('Connect is a ring between Contacts and New, and opens the apps alone, with none of the other steps', (tester) async {
     final app = await shell(tester, [_Net('discord'), _Net('slack'), _Net('matrix', name: 'Matrix'), _Net('teams', name: 'Teams', here: false)]);
     double y(String key) => tester.getCenter(_key(key)).dy;
-    expect([y('rail-more') < y('rail-connect'), y('rail-connect') < y('rail-new')], [true, true]);
-    await tester.tap(_key('rail-more'));
-    await settle(tester);
-    expect(find.text('Connect'), findsNothing, reason: 'not in More\'s menu too');
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await settle(tester);
-
+    expect([y('rail-contacts') < y('rail-connect'), y('rail-connect') < y('rail-new')], [true, true]);
+    expect(_key('rail-more'), findsNothing);
     await open(tester);
     expect(_key('connect-window'), findsOneWidget);
     expect(_key('desk-setup'), findsNothing);
@@ -272,7 +267,7 @@ void main() {
   testWidgets('no Connect on a phone', (tester) async {
     Sms.calls = before;
     await shell(tester, [_Net('discord')]);
-    expect(_key('rail-more'), findsOneWidget);
+    expect(_key('rail-contacts'), findsOneWidget);
     expect(_key('rail-connect'), findsNothing);
   });
 

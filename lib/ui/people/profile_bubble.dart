@@ -344,6 +344,43 @@ class _Peek extends StatefulWidget {
   State<_Peek> createState() => _PeekState();
 }
 
+class _ProfileWallet extends StatelessWidget {
+  const _ProfileWallet({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final ink = t.graphite ? Color.lerp(const Color(0xFFFFFFFF), t.unreadBlue, .23)! : t.color('app-ink');
+    final label = 'Wallet'.t;
+    return GlacierPressable(
+      key: const ValueKey('profile-peek-wallet'),
+      semanticLabel: label,
+      onPressed: onPressed,
+      builder: (_, state) => GlacierFocusRing(
+        visible: state.focused,
+        radius: 9,
+        child: Container(
+          constraints: BoxConstraints(minHeight: t.touchLayout ? 44 : 34),
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            color: t.graphite
+                ? Color.alphaBlend(t.unreadBlue.withValues(alpha: state.pressed || state.hovered ? .32 : .18), ProfilePanorama.paper)
+                : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            AppIcon(LucideMore.wallet, size: 16, color: ink, wash: false),
+            const SizedBox(width: 7),
+            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13, weight: 'medium', color: ink))),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
 class _PeekState extends State<_Peek> {
   // A status received from another device while the popover is open must
   // survive closing or blurring an untouched field.
@@ -419,6 +456,11 @@ class _PeekState extends State<_Peek> {
         final bannerH = t.lenOf('4.75rem');
         final ground = t.color('glacier-bg');
         final hues = PluginHues.of(t, hueFor(me.username ?? (name.isEmpty ? 'me' : name)));
+        final shell = AppShell.maybeOf(widget.host);
+        final wallet = StoreBuild.on || shell == null ? null : _ProfileWallet(onPressed: () {
+          widget.close();
+          shell.openWallet();
+        });
         final short = t.graphite && MediaQuery.sizeOf(context).height < 560;
         final rule = Container(height: t.len('app-line'), margin: EdgeInsets.symmetric(horizontal: t.space(3)), color: t.color('app-rule'));
         Widget group(List<Widget> rows) => Container(
@@ -433,6 +475,7 @@ class _PeekState extends State<_Peek> {
           if (t.graphite)
             ProfilePanorama(
               key: const ValueKey('profile-peek-banner'),
+              faceAction: wallet,
               framed: dress.frame.isNotEmpty,
               banner: dress.banner,
               picture: me.banner,
@@ -488,6 +531,13 @@ class _PeekState extends State<_Peek> {
                   ),
                 ),
               ),
+              if (wallet != null)
+                PositionedDirectional(
+                  start: t.space(4) + face + t.space(3),
+                  end: t.space(4),
+                  bottom: 0,
+                  child: Align(alignment: AlignmentDirectional.centerEnd, child: wallet),
+                ),
               PositionedDirectional(
                 start: t.space(4) - ringW,
                 top: bannerH - face / 2 - ringW,

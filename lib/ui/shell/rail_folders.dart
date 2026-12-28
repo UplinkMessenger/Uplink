@@ -76,7 +76,7 @@ class _RailEntry extends StatefulWidget {
   final bool isFolder;
   final VoidCallback? onTakeOut;
 
-  /// The places at the rail's end (Contacts, My files, the plus): dropped on, not taken.
+  /// The places at the rail's end (Connect and New): dropped on, not taken.
   final bool end;
 
   @override

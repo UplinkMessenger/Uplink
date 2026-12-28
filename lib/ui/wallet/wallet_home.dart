@@ -1,5 +1,5 @@
 /// The wallet's own page, the whole window's. The
-/// rail's wallet ring opens it in the pane (lib/ui/shell/shell.dart), with the list put away beside it while it is open, so
+/// profile's Wallet button opens it in the pane (lib/ui/shell/shell.dart), with the list put away beside it while it is open, so
 /// the window is the wallet's: a sidebar of its places at the start, and the place chosen in the main area. Narrower
 /// than [WalletHome.sidebarAt] (a phone), the places are a row of chips over it.
 ///
@@ -18,7 +18,7 @@
 /// - **Activity**: every transfer, on each network's explorer.
 /// - **Settings**: the wallet's own page (WalletScreen): which wallet, connecting another, letting go.
 ///
-/// Not in the App Store build (lib/store_build.dart), which leaves out the wallet: the rail has no ring for it there.
+/// Not in the App Store build (lib/store_build.dart), which leaves out the wallet: the profile has no shortcut there.
 library;
 
 import 'dart:async';

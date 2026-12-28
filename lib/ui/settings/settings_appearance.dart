@@ -16,6 +16,9 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../me/me.dart' show Me;
 import '../../packs/resource_pack.dart';
+import '../../store_build.dart';
+import '../shell/shell.dart' show AppShell;
+import '../shop/shop_page.dart' show ShopPage;
 import '../look/background_picker.dart';
 import '../common/common.dart';
 import '../look/custom_css_editor.dart';
@@ -207,6 +210,17 @@ List<Widget> _appearance(BuildContext context, SettingsModel m, OpenSettingsSect
         label: 'Manage looks',
         onPress: () => openSection(context, m, 'manage-looks'),
       ),
+      if (!StoreBuild.on && app.flag('dev_mode', fallback: false))
+        SettingRow(
+          key: const ValueKey('settings-shop'),
+          icon: _icon(Lucide.store),
+          label: 'Shop',
+          onPress: () {
+            final shell = AppShell.maybeOf(context);
+            if (shell != null) return shell.go('shop');
+            unawaited(push<void>(context, (_) => const ShopPage()));
+          },
+        ),
       SettingRow(
         label: 'Font',
         layout: SettingRowLayout.adaptive,

@@ -255,14 +255,24 @@ class SettingsCatalogAction extends StatelessWidget {
           constraints: BoxConstraints(minHeight: AppShell.wideOf(context) ? 34 : 44),
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
-            color: selected || state.pressed ? t.color('app-paper-3') : null,
+            color: t.graphite
+                ? t.unreadBlue.withValues(alpha: selected || state.pressed || state.hovered ? .22 : .11)
+                : selected || state.pressed ? t.color('app-paper-3') : null,
             borderRadius: BorderRadius.circular(7),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             AppIcon(pluginIcon, size: 16, color: settingsAccent(t, 'plugins') ?? t.color('app-ink-2'), wash: false),
             const SizedBox(width: 6),
             Flexible(child: Text('Plugins'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('.8125rem'), weight: 'medium'))),
-            if (updates > 0) Text(' $updates', semanticsLabel: status, style: pageText(t, 12, weight: 'semibold')),
+            if (updates > 0)
+              Container(
+                margin: const EdgeInsetsDirectional.only(start: 6),
+                constraints: const BoxConstraints(minWidth: 17),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                decoration: BoxDecoration(color: t.color('app-accent'), borderRadius: BorderRadius.circular(12)),
+                child: Text('$updates', textAlign: TextAlign.center, semanticsLabel: status,
+                    style: pageText(t, 11, weight: 'semibold', height: 1.2, color: t.color('app-on-accent'))),
+              ),
           ]),
         ),
       ),

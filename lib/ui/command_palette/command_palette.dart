@@ -539,7 +539,7 @@ class CommandPaletteState extends State<CommandPalette> {
       place('contacts', 'Contacts'.t, Lucide.users, () => shell.go('contacts'), KeyCommand.contacts),
       place('archive', 'Archive'.t, Lucide.archive, () => shell.go('archive'), KeyCommand.archive),
       place('voice', 'Spaces'.t, LucideMore.headphones, () => shell.go('voice'), KeyCommand.voice),
-      // The wallet's own page, where the rail has its ring: not in the App Store build.
+      // The same Wallet page as in your profile, except in App Store builds.
       if (!StoreBuild.on) place('wallet', 'Wallet'.t, LucideMore.wallet, shell.openWallet),
       place('settings', 'Settings'.t, Lucide.settings, shell.settings, KeyCommand.settings),
       // Only the places this device has (Keys.offered): no Plugins in a browser.

@@ -65,7 +65,11 @@ void main() {
   tearDown(() async => Circles.instance.clear());
 
   for (final (platform, size) in [('desktop', const Size(1100, 740)), ('mobile', const Size(360, 720))]) {
-    testWidgets('More opens beside the rail and dismisses after navigation on $platform', (tester) async {
+    testWidgets('Contacts opens directly and My files sits above Archived on $platform', (tester) async {
+      ListPhone([
+        ListPhone.conversation(1, '+15550001', 'See you later', name: 'Maya'),
+        ListPhone.conversation(2, '+15550002', 'Good night', name: 'Sam', archived: true),
+      ]).install();
       final previous = Account.instance;
       addTearDown(() => Account.instance = previous);
       Account.instance = Account(
@@ -78,31 +82,54 @@ void main() {
       final state = AppState()..set(NavStyle.pref, NavStyle.rail.name);
       await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, size: size, platform: platform, theme: 'dark');
       await settle(tester);
-      final more = _key('rail-more'), contacts = _key('rail-contacts');
-      final plus = tester.getRect(_key('rail-new'));
-      expect(contacts, findsNothing);
-      await tester.tap(more);
-      await settle(tester);
-      expect(tester.getRect(contacts).left, greaterThan(tester.getRect(more).right));
-      expect(tester.getRect(contacts).height, greaterThanOrEqualTo(platform == 'mobile' ? 47.99 : 39.99));
-      expect(tester.getRect(_key('rail-new')), plus);
+      final contacts = _key('rail-contacts');
+      expect(contacts.hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(contacts).dy, greaterThan(tester.getBottomLeft(_key('rail-home')).dy));
+      expect(tester.getBottomLeft(contacts).dy, lessThan(tester.getTopLeft(_key('rail-circle-${_owls.seed}')).dy));
+      for (final id in ['more', 'files', 'wallet', 'plugins', 'shop']) {
+        expect(_key('rail-$id'), findsNothing);
+      }
       // A mark is all there is of most places on the rail: it fills over half of its ring (NavRing.markScale).
-      for (final id in ['rail-more', 'rail-new']) {
+      for (final id in ['rail-contacts', 'rail-new']) {
         expect(tester.getSize(find.descendant(of: _key(id), matching: find.byType(AppIcon)).first).width / tester.getSize(_key(id)).width, greaterThan(.5), reason: id);
       }
-      expect(_key('rail-files').hitTestable(), findsOneWidget);
-      expect(_key('rail-wallet').hitTestable(), findsOneWidget);
-      expect(_key('rail-plugins').hitTestable(), findsOneWidget);
-      await _keep(tester, 'flyout-$platform');
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      final files = _key('my-files-row'), archive = _key('archived-row');
+      expect(files.hitTestable(), findsOneWidget);
+      expect(archive.hitTestable(), findsOneWidget);
+      expect(tester.getBottomLeft(files).dy, closeTo(tester.getTopLeft(archive).dy, 1));
+      await _keep(tester, 'destinations-$platform');
+      await tester.tap(_key('rail-profile'));
       await settle(tester);
-      expect(contacts, findsNothing);
-      await tester.tap(more);
+      expect(_key('profile-peek-wallet').hitTestable(), findsOneWidget);
+      await _keep(tester, 'wallet-shortcut-$platform');
+      await tester.tap(_key('rail-profile'));
       await settle(tester);
       await tester.tap(contacts);
       await settle(tester);
-      expect(contacts, findsNothing);
       expect(_key('contacts'), findsOneWidget);
+    });
+
+    testWidgets('Plugins and Shop are reachable from Settings on $platform', (tester) async {
+      final state = AppState()
+        ..set(NavStyle.pref, NavStyle.rail.name)
+        ..setFlag('dev_mode', true);
+      await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, size: size, platform: platform, theme: 'dark');
+      await settle(tester);
+      await tester.tap(_key('rail-settings'));
+      await settle(tester);
+      expect(_key('settings-plugins').hitTestable(), findsOneWidget);
+      await _keep(tester, 'settings-$platform');
+      await tester.tap(_key('settings-nav-look'));
+      await settle(tester);
+      final shop = _key('settings-shop');
+      expect(shop, findsOneWidget);
+      // The theme previews wrap to four rows on a narrow phone.
+      if (shop.hitTestable().evaluate().isEmpty) {
+        await Scrollable.ensureVisible(tester.element(shop), alignment: .5);
+        await settle(tester);
+      }
+      expect(shop.hitTestable(), findsOneWidget);
+      await _keep(tester, 'appearance-$platform');
     });
   }
 
@@ -161,9 +188,8 @@ void main() {
           case NavStyle.rail:
             // No pill: the rail, its circles by their faces, and Home taking the circle away.
             expect(_key('nav-messages'), findsNothing);
-            // More under the circles, then Settings, in the profile panel over the foot; no
-            // Archive, nor the Marketplace's ring.
-            final contacts = tester.getTopLeft(_key('rail-more')).dy, settings = tester.getTopLeft(_key('rail-settings')).dy;
+            // Contacts stays above the circles. Settings stays at the foot.
+            final contacts = tester.getTopLeft(_key('rail-contacts')).dy, settings = tester.getTopLeft(_key('rail-settings')).dy;
             expect(settings, greaterThan(contacts));
             expect(_key('rail-archive'), findsNothing);
             expect(_key('rail-marketplace'), findsNothing);
@@ -226,7 +252,7 @@ void main() {
     await mouse.addPointer(location: const Offset(600, 400));
     addTearDown(mouse.removePointer);
     final circle = find.descendant(of: _key('rail-circle-${_owls.seed}'), matching: find.byType(CircleFace));
-    final contacts = _key('rail-more');
+    final contacts = _key('rail-contacts');
     void checkRail() {
       expect(_key('rail-halo-${_owls.seed}'), findsNothing);
       expect(tester.widget<CircleFace>(circle).ringed, isFalse);
@@ -236,7 +262,7 @@ void main() {
       expect(marks.every((decoration) => decoration.border == null), isTrue);
     }
     checkRail();
-    for (final (item, name) in [(circle, 'Night Owls'), (contacts, 'More')]) {
+    for (final (item, name) in [(circle, 'Night Owls'), (contacts, 'Contacts')]) {
       final face = tester.getRect(item);
       await mouse.moveTo(face.center);
       await tester.pump(const Duration(milliseconds: 600));
@@ -269,7 +295,7 @@ void main() {
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: const Offset(600, 400));
     addTearDown(mouse.removePointer);
-    for (final (ring, name) in [('rail-more', 'More'), ('rail-new', 'New'), ('rail-settings', 'Settings')]) {
+    for (final (ring, name) in [('rail-contacts', 'Contacts'), ('rail-new', 'New'), ('rail-settings', 'Settings')]) {
       expect(find.text(name), findsNothing, reason: '$name before the mouse is over it');
       await mouse.moveTo(tester.getCenter(_key(ring)));
       await tester.pump(const Duration(milliseconds: 600));
@@ -290,15 +316,15 @@ void main() {
     await pumpScreen(tester, sheet, const AppShell(), state, size: const Size(1000, 760), platform: 'desktop');
     await settle(tester);
     await _keep(tester, 'rail-round-marks');
-    final t = tester.element(_key('rail-more')).tokens;
+    final t = tester.element(_key('rail-contacts')).tokens;
     expect(t.raw('app-rail-marks')?.trim(), 'plain', reason: 'Uplink\'s own look');
     final rings = [
-      for (final c in tester.widgetList<Container>(find.descendant(of: _key('rail-more'), matching: find.byType(Container))))
+      for (final c in tester.widgetList<Container>(find.descendant(of: _key('rail-contacts'), matching: find.byType(Container))))
         if (c.decoration case BoxDecoration(border: final Border b, borderRadius: final BorderRadius r)) (b, r),
     ];
     expect(rings, isNotEmpty);
     final (border, radius) = rings.first;
-    final side = tester.getSize(_key('rail-more')).shortestSide;
+    final side = tester.getSize(_key('rail-contacts')).shortestSide;
     expect(radius.topLeft.x, greaterThanOrEqualTo(side / 2 - 1), reason: 'a circle, not a rounded square');
     expect(border.top.color, t.color('glacier-border'), reason: 'a step softer than the strong border');
     final faceLines = tester.widgetList<DecoratedBox>(find.descendant(of: _key('rail-circle-${_owls.seed}'), matching: find.byType(DecoratedBox))).where(

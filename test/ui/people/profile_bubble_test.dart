@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
@@ -57,6 +58,32 @@ void main() {
     await pumpScreen(tester, sheet, const AppShell(), state, size: size, platform: platform, direction: direction);
   }
 
+  for (final (platform, size) in [('mobile', _phone), ('desktop', _wide)]) {
+    testWidgets('Wallet opens from your profile and closes the popup on $platform', (tester) async {
+      await frame(tester, size: size, platform: platform, dark: true);
+      await tester.tap(_key('rail-profile'));
+      await settle(tester);
+      final wallet = _key('profile-peek-wallet');
+      expect(wallet.hitTestable(), findsOneWidget);
+      expect(tester.getCenter(wallet).dx, greaterThan(tester.getCenter(_key('profile-peek-mark-online')).dx));
+      await tester.tap(wallet);
+      await settle(tester);
+      expect(wallet, findsNothing);
+      expect(_key('wallet-home'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('the App Store profile has no Wallet shortcut', (tester) async {
+    StoreBuild.testAs(true);
+    addTearDown(() => StoreBuild.testAs(null));
+    await frame(tester, size: _phone);
+    await tester.tap(_key('rail-profile'));
+    await settle(tester);
+    expect(_key('profile-peek-name'), findsOneWidget);
+    expect(_key('profile-peek-wallet'), findsNothing);
+  });
+
   testWidgets('Crystal Valley fits the personal popup and sidebar', (tester) async {
     const look = Cosmetics(decoration: 'crystal-valley', frame: 'crystal-valley', nameplate: 'crystal-valley');
     await frame(tester, more: {'me_cosmetics': jsonEncode(look.toJson())});
@@ -94,9 +121,8 @@ void main() {
   testWidgets('it is in the panel over the foot, Settings at its end, and wears how you are shown', (tester) async {
     await frame(tester);
     // In the profile panel over the foot of the rail and the list, Settings at its end
-    // (test/ui/people/profile_panel_test.dart); Contacts under
-    // the circles, above it.
-    final bubble = tester.getRect(_key('rail-profile')), settings = tester.getRect(_key('rail-settings')), contacts = tester.getRect(_key('rail-more'));
+    // (test/ui/people/profile_panel_test.dart); Contacts above the circles.
+    final bubble = tester.getRect(_key('rail-profile')), settings = tester.getRect(_key('rail-settings')), contacts = tester.getRect(_key('rail-contacts'));
     expect(bubble.top, greaterThan(contacts.bottom - 1));
     expect(bubble.right, lessThan(settings.left + 1));
     expect(settings.center.dy, closeTo(bubble.center.dy, 1));

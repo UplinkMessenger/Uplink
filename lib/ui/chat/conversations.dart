@@ -1162,12 +1162,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             count: unread,
             onPress: unread > 0 ? () => _markAllRead(_section) : null,
           ),
-          // My files: the account's own drive (GMFB-37, @matt: "A private file drive for each account, not tied to any
-          // space"). Here, under the search, where a phone's list and a computer's sidebar both have it. Only with an
-          // account here or on the phone this computer is paired with (the drive is made from its key; myFilesHere), and
-          // not in a browser whose build has no Files. Not beside the rail, which has it as a folder under Contacts (Matt,
-          // 2026-12-10: "Move the \"your files\" to a file folder under the friends icon in the navigation rail instead of
-          // in the sidebar"; lib/ui/shell/shell.dart).
+          // Legacy docks keep My files near search. Rail layouts use the Messages footer.
           if (!widget.archived && Sms.filesHere && !AppShell.railOf(context))
             ListenableBuilder(
               listenable: Account.instance,
@@ -1835,46 +1830,52 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     Widget body;
     // Whether the list still stands in bones: what it holds comes up through them.
     var waiting = false;
-    // The way to the archive, a row at the foot of Messages: alone (a test of this screen), and in the frame beside the
-    // rail, which has no Archive ring. Under the pills the
-    // way is their Archive ring, with its number and its menu. Under an empty list too: archiving the last conversation
-    // must not lose the way back to it.
-    final archivedTail = (!framed || railed) && !widget.archived && archivedCount > 0 && _query.isEmpty && !_selecting && _section == null;
-    Widget archivedRow() {
+    // My files belongs to the main Messages list even when nothing has been archived.
+    // The alternate docks already have their own Archive button and Files shortcut.
+    final mainList = !widget.archived && _query.isEmpty && !_selecting && _section == null;
+    final archivedTail = mainList && (!framed || railed) && archivedCount > 0;
+    final filesTail = mainList && railed && Sms.filesHere;
+    final hasTail = archivedTail || filesTail;
+    Widget destination({required bool files}) {
       final shell = _shell;
-      TextStyle said(bool pressed) => pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color(pressed ? 'app-ink-4' : 'app-ink-3'));
+      final accent = graphite && files;
+      Color ink(bool pressed) => accent ? Color.lerp(t.color('app-ink'), t.unreadBlue, .42)! : t.color(pressed ? 'app-ink-4' : 'app-ink-3');
+      TextStyle said(bool pressed) => pageText(t, t.fontSize('sm'), weight: 'medium', color: ink(pressed));
+      final label = files ? Drive.name : 'Archived';
+      void openArchive() async {
+        if (shell != null) return shell.go('archive');
+        await push<void>(context, (_) => const ConversationsScreen(archived: true));
+        if (mounted) _load();
+      }
+
       return UsageName(
-        'Archived',
+        label,
         child: GlacierPressable(
-          key: const ValueKey('archived-row'),
-          // In the frame the archive opens in the list's place, as the Archive ring opens it; alone, over the list.
-          onPressed: shell != null
-              ? () => shell.go('archive')
-              : () async {
-                  await push<void>(context, (_) => const ConversationsScreen(archived: true));
-                  _load();
-                },
+          key: ValueKey(files ? 'my-files-row' : 'archived-row'),
+          semanticLabel: files ? label.t : null,
+          onPressed: files ? () => openMyFiles(context) : openArchive,
           // The Archive ring's own menu, which the rail no longer has: everything in the archive read, or chosen.
-          onLongPress: shell == null
+          onLongPress: files || shell == null
               ? null
               : () => showChoices(context, title: 'Archived', choices: [
                     Choice('Mark all as read', Lucide.checkCheck, () => unawaited(shell.markArchiveRead())),
                     Choice('Select all', Lucide.listChecks, () => shell.go('archive', selectAll: true)),
                   ]),
           builder: (context, state) => insetRow(t, state, vertical: graphite ? 12 : t.space(4),
+            fill: accent ? t.unreadBlue.withValues(alpha: state.hovered ? .20 : .11) : null,
             child: Row(mainAxisAlignment: graphite ? MainAxisAlignment.start : MainAxisAlignment.center, children: [
-              AppIcon(Lucide.archive, size: 16, color: t.color(state.pressed ? 'app-ink-4' : 'app-ink-3')),
+              AppIcon(files ? Lucide.folder : Lucide.archive, size: 16, color: ink(state.pressed)),
               SizedBox(width: t.space(2)),
               // The word cut short where a language's is long, never how many, nor the red count after it (review,
               // 2026-12-04).
               Flexible(
-                child: Text('Archived'.t, key: const ValueKey('archived-row-label'), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: said(state.pressed)),
+                child: Text(label.t, key: ValueKey(files ? 'my-files-row-label' : 'archived-row-label'), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: said(state.pressed)),
               ),
-              Text(' ($archivedCount)', key: const ValueKey('archived-row-count'), maxLines: 1, softWrap: false, style: said(state.pressed)),
+              if (!files) Text(' ($archivedCount)', key: const ValueKey('archived-row-count'), maxLines: 1, softWrap: false, style: said(state.pressed)),
               // How many of them are unread, in the red count the Archive ring wore (GMFB-14, GMFB-17): beside the
               // rail this row is the one place it is seen, so the Mac's dock does not count them there
               // (AppShellState.dockCount).
-              if (shell != null)
+              if (!files && shell != null)
                 ValueListenableBuilder<int>(
                   valueListenable: shell.archivedUnread,
                   builder: (context, _, _) {
@@ -1897,6 +1898,24 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           ),
         ),
       );
+    }
+
+    Widget destinations() {
+      Widget rows(bool files) {
+        if (!files && !archivedTail) return const SizedBox.shrink();
+        final content = Column(mainAxisSize: MainAxisSize.min, children: [
+          if (files) destination(files: true),
+          if (archivedTail) destination(files: false),
+        ]);
+        if (!graphite) return content;
+        return SafeArea(top: false, child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 9),
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: t.color('app-rule')))),
+          child: content,
+        ));
+      }
+      if (!filesTail) return rows(false);
+      return ListenableBuilder(listenable: Account.instance, builder: (_, _) => rows(myFilesHere()));
     }
 
     // Keep the notices we already know about above the first row during the phone read.
@@ -1998,11 +2017,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                   ? SettingsEmptyAction('Turn on texts', () => _settings('texts'))
                   : null,
         ),
-        if (archivedTail && !graphite) Padding(padding: EdgeInsets.only(top: t.space(4)), child: archivedRow()),
+        if (hasTail && !graphite) Padding(padding: EdgeInsets.only(top: t.space(4)), child: destinations()),
       ]);
     } else {
       final extras = headers.length;
-      final tail = archivedTail && !graphite;
+      final tail = hasTail && !graphite;
       // What the filter hides, said at the list's foot with the way to see it: nothing is lost quietly.
       final hiddenNow = !widget.archived && _query.isEmpty && !_selecting && _section == null ? _plugins.hiddenCount : 0;
       final foot = hiddenNow > 0;
@@ -2159,7 +2178,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               ),
             );
           }
-          if (tail && at == rows.length + (foot ? 1 : 0)) return archivedRow();
+          if (tail && at == rows.length + (foot ? 1 : 0)) return destinations();
           if (coming && at == rows.length + (foot ? 1 : 0) + (tail ? 1 : 0)) {
             // The next few in bones while they are read (lib/ui/chat/skeleton.dart).
             return SkeletonCards(label: more ? 'Loading older conversations…' : 'Loading chats…', most: 3, shrink: true);
@@ -2337,12 +2356,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                         child: Sunken(child: messages()),
                       ),
               ),
-              if (graphite && archivedTail)
-                SafeArea(top: false, child: Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 9),
-                  decoration: BoxDecoration(border: Border(top: BorderSide(color: t.color('app-rule')))),
-                  child: archivedRow(),
-                )),
+              if (graphite && hasTail) destinations(),
             ],
           ),
         ],

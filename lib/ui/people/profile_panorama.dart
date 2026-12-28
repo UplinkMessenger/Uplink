@@ -24,6 +24,7 @@ class ProfilePanorama extends StatelessWidget {
     this.leading,
     this.dot,
     this.copy,
+    this.faceAction,
     this.usernameKey,
     this.framed = false,
   });
@@ -35,6 +36,9 @@ class ProfilePanorama extends StatelessWidget {
   final String banner, picture, subtitle;
   final Widget name, face;
   final Widget? leading, dot, copy;
+
+  /// An action on your own card. Keep the full width for names and badges below it.
+  final Widget? faceAction;
   final Key? usernameKey;
   final VoidCallback onClose;
   final bool framed;
@@ -42,6 +46,29 @@ class ProfilePanorama extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final avatar = Stack(clipBehavior: Clip.none, children: [
+      DecoratedBox(
+        decoration: const BoxDecoration(shape: BoxShape.circle, boxShadow: [
+          BoxShadow(color: Color(0x30FFFFFF), spreadRadius: 2),
+        ]),
+        child: face,
+      ),
+      if (dot != null) PositionedDirectional(end: -2, bottom: 0, child: dot!),
+    ]);
+    final identity = Row(children: [
+      if (faceAction == null) ...[avatar, const SizedBox(width: 13)],
+      Expanded(child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          name,
+          const SizedBox(height: 4),
+          Text(subtitle, key: usernameKey, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: pageText(t, 12.5, height: 1.4, color: const Color(0xFFDDDDE3))),
+        ],
+      )),
+      if (copy != null) ...[const SizedBox(width: 8), copy!],
+    ]);
     return Stack(children: [
       Positioned.fill(
         child: CosmeticBanner(
@@ -63,29 +90,18 @@ class ProfilePanorama extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 174),
         padding: const EdgeInsets.fromLTRB(inset, 76, inset, 10),
         alignment: AlignmentDirectional.bottomStart,
-        child: Row(children: [
-          Stack(clipBehavior: Clip.none, children: [
-            DecoratedBox(
-              decoration: const BoxDecoration(shape: BoxShape.circle, boxShadow: [
-                BoxShadow(color: Color(0x30FFFFFF), spreadRadius: 2),
-              ]),
-              child: face,
-            ),
-            if (dot != null) PositionedDirectional(end: -2, bottom: 0, child: dot!),
-          ]),
-          const SizedBox(width: 13),
-          Expanded(child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              name,
-              const SizedBox(height: 4),
-              Text(subtitle, key: usernameKey, maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: pageText(t, 12.5, height: 1.4, color: const Color(0xFFDDDDE3))),
-            ],
-          )),
-          if (copy != null) ...[const SizedBox(width: 8), copy!],
-        ]),
+        child: faceAction == null ? identity : Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(children: [
+              avatar,
+              const SizedBox(width: 12),
+              Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: faceAction)),
+            ]),
+            const SizedBox(height: 10),
+            identity,
+          ],
+        ),
       ),
       PositionedDirectional(
         start: framed ? 28 : 10,

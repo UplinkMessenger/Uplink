@@ -19,7 +19,6 @@ import '../../chat/chat_list.dart' show archivedTextCount;
 import 'package:uplink_core/uplink_core.dart' as core;
 import '../../art/app_icon.dart';
 import '../../art/loading_logo.dart';
-import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../circles/circles.dart';
 import '../../circles/invite_word.dart';
 import '../../circles/pending_link.dart';
@@ -28,7 +27,6 @@ import '../../desktop/mini_window.dart' show CallMini;
 import '../../desktop/platform.dart' show MacPlatform;
 import '../../drop/host.dart' show Transfers;
 import '../../drop/screen.dart' show receiveDrop;
-import '../../files/drive.dart' show Drive;
 import '../../files/files_store.dart' show FilesStore, FileKind;
 import '../../friends/buddies.dart';
 import '../../friends/pending_add_link.dart';
@@ -76,7 +74,7 @@ import '../inbox/connect_logos.dart' show ConnectLogos;
 import '../people/contacts.dart';
 import '../chat/conversations.dart';
 import '../dialup/dialup.dart';
-import '../../files/files.dart' show FilesHost, FilesSpaceScreen, MyFilesScreen, myFilesHere;
+import '../../files/files.dart' show FilesHost, FilesSpaceScreen, MyFilesScreen;
 import '../account/desk_setup.dart' show DeskSetup;
 import 'launch_gate.dart' show PhoneSplash;
 import '../market/marketplace_screen.dart';
@@ -129,8 +127,8 @@ import '../workspace/workspace_screen.dart';
 /// The way round is the pill floating at the list's foot (lib/ui/shell/nav_bar.dart), the one the Mac's sidebar has: a
 /// new chat, the messages, the contacts, the archive with how many are in it, Settings. A new chat and the contacts
 /// open in the pane; Messages, Archive and Settings are the list's place itself: the conversations, the archived ones,
-/// or Settings' sections, with the page of the section chosen in the pane. Plugins has a full-width rail destination
-/// as well as its Settings entry ([plugins]).
+/// or Settings' sections, with the page of the section chosen in the pane. Plugins opens from the Settings header
+/// or directly through its keyboard shortcut ([plugins]).
 ///
 /// On a wide phone (a folding phone opened out, a tablet) the pill is not at the list's foot: it stands up at the
 /// foot of a strip of its own down the window's right, as Ghost.md's dock does there. Ghost.md's floats over its
@@ -1793,7 +1791,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     if (_showing == 'settings') close();
   }
 
-  /// Opens the rail catalog, or Settings › Plugins on the dock. Links to a
+  /// Opens the full-width catalog, or Settings › Plugins on the dock. Links to a
   /// [section], a [plugin] or a setting ([seek]) keep the Settings sidebar.
   /// [arg] can be a pack ID, submission ID, search term or 'listing'.
   void plugins({String? section, String? plugin, String? seek, String? arg}) {
@@ -1818,7 +1816,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     if (id == null && (plugin != null || seek != null || arg != null)) id = 'discover';
     if (id == null) {
       if (_style != NavStyle.rail) return settings('plugins');
-      // Keep the search and selection when the active rail button is pressed again.
+      // Keep the search and selection when the shortcut is pressed again.
       if (_showing == 'plugins' && _open != null) return;
       home();
       return show(const MarketplaceScreen.standalone(key: ValueKey('plugins-home')), showing: 'plugins');
@@ -1866,7 +1864,6 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         home();
         show(const ShopPage(key: ValueKey('shop-home')), showing: 'shop');
       case 'wallet':
-        // The wallet's own page (lib/ui/wallet/wallet_home.dart), as the rail's ring opens it.
         openWallet();
       case 'voice':
         // Voice channels, and the call you're in (lib/ui/calls/voice_screen.dart).
@@ -1981,8 +1978,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         // came with no number anywhere.
         NavItem(id: 'contacts', icon: Lucide.users, label: 'Contacts', count: Buddies.instance.waiting),
         NavItem(id: 'archive', icon: Lucide.archive, label: 'Archive', count: archivedCount, menu: _archiveRows),
-        // The dock still reaches Plugins through Settings. The rail has a separate update badge.
-        NavItem(id: 'settings', icon: Lucide.settings, label: 'Settings', count: Me.instance.unseen + (_style == NavStyle.rail ? 0 : MarketState.instance.updates.length), menu: _settingsRows),
+        // The Settings header owns Plugins, so its updates travel with Settings.
+        NavItem(id: 'settings', icon: Lucide.settings, label: 'Settings', count: Me.instance.unseen + MarketState.instance.updates.length, menu: _settingsRows),
       ];
 
   /// The ring that is the page shown: none while a circle is open, whose face the rail marks instead.
@@ -1993,46 +1990,27 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// nothing.
   static Widget _sideTone(Widget child, {bool rail = false, bool on = true}) => !on ? child : GlacierScope(classes: rail ? const {'app-side', 'app-rail'} : const {'app-side'}, child: child);
 
-  /// The rail (NavStyle.rail): Home, the circles, New and Contacts under them, and at its foot your face and Settings,
+  /// The rail (NavStyle.rail): Home, Contacts, the circles, Connect and New, and at its foot your face and Settings,
   /// unless the profile panel is laid over its foot ([panel]), the room it leaves for that [footRoom].
   Widget _rail({bool panel = false, double footRoom = 0}) => ListenableBuilder(
         // Not what is said in the spaces: each circle's ring follows its own counts (lib/ui/shell/nav_rail.dart).
-        listenable: _merged('rail', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread, Account.instance]),
+        listenable: _merged('rail', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread]),
         builder: (context, _) {
           _networkLook?.drawn();
           // The rail omits Archive. Its unread count belongs to the Messages list.
           final rings = _appRings(0);
-          final files = _railFiles;
           return NavRail(
             circles: Circles.instance.all,
             openCircle: circleOpen ? _circleSeed : null,
             home: _ring(rings, 'messages'),
-            // Not Archive: the archived ones are a
-            // row at the foot of Messages, with how many of them are unread (lib/ui/chat/conversations.dart). Open, they
-            // are in Messages' place, so Home is the ring lit, and pressing it goes back to Messages.
-            // My files under Contacts, as a folder, where it had been a row under the list's search; there only
-            // with an account signed in to and a build with Files, as the row was.
-            // The wallet under them, in its own page the whole window's (lib/ui/wallet/wallet_home.dart): not in
-            // the App Store build, which has no wallet (lib/store_build.dart).
+            // The remaining destinations belong to Messages, your profile and Settings.
             items: [
-              // The other apps whose chats can come in: a ring of its own under More, never a row in More's menu
-              // (lib/ui/inbox/connect_apps.dart). It shows their logos, one after the other.
               if (connectHere) const NavItem(id: 'connect', icon: Lucide.link, label: 'Connect', mark: ConnectLogos.new),
               for (final r in rings)
-                if (r.id != 'messages' && r.id != 'archive') ...[
-                  r,
-                  if (r.id == 'contacts') ...[
-                    ?files,
-                    if (!StoreBuild.on) _railWallet,
-                    if (!Sms.browser) NavItem(id: 'plugins', icon: pluginIcon, label: 'Plugins', count: MarketState.instance.updates.length),
-                    if (!StoreBuild.on && AppState.of(context).flag('dev_mode', fallback: false)) const NavItem(id: 'shop', icon: Lucide.store, label: 'Shop'),
-                  ],
-                ],
+                if (r.id != 'messages' && r.id != 'archive') r,
             ],
-            active: _activeRing == 'archive' ? 'messages' : (_activeRing == 'files:mine' ? 'files' : _activeRing),
+            active: _activeRing == 'archive' ? 'messages' : _activeRing,
             onSelect: (id) => switch (id) {
-              'files' => _openMyFiles(),
-              'wallet' => openWallet(),
               'connect' => unawaited(showConnect(context)),
               _ => _dockGo(id),
             },
@@ -2057,18 +2035,6 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         },
       );
 
-  /// My files' ring on the rail (lib/files/ui/my_files.dart), or null where there is no drive to show (myFilesHere):
-  /// no account here or on the phone this computer is paired with (the drive is made from its key), or a browser whose
-  /// build has no Files.
-  NavItem? get _railFiles => myFilesHere() ? const NavItem(id: 'files', icon: Lucide.folder, label: Drive.name) : null;
-
-  /// My files from the rail: in the pane, as its row under the list's search opened it (openMyFiles), with a circle open
-  /// in the list's place put away first, as the rail's other places do ([_dockGo]).
-  void _openMyFiles() {
-    if (circleOpen || _circlePage) leaveCircle();
-    _showMyFiles();
-  }
-
   Widget _withFiles(Widget child) => FilesHost(
         openDrive: _showMyFiles,
         openShared: _openSharedSpace,
@@ -2088,12 +2054,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     quickSwitch(search: ChatSearch.files(context, channel, store, folder: folder, kind: kind, openFolder: openFolder));
   }
 
-  /// The wallet's ring on the rail.
-  static const _railWallet = NavItem(id: 'wallet', icon: LucideMore.wallet, label: 'Wallet');
-
-  /// The wallet's own page (lib/ui/wallet/wallet_home.dart), from the rail: in the pane, with the list put away beside
-  /// it while it is open, so the window is the wallet's, its sidebar and the place chosen; a circle open in the list's
-  /// place is put away first, as the rail's other places do ([_dockGo]). Already open, it is left as it is.
+  /// Open Wallet from your profile, giving it the full window.
   void openWallet() {
     if (StoreBuild.on) return;
     if (circleOpen || _circlePage) leaveCircle();

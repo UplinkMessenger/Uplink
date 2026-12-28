@@ -104,7 +104,7 @@ void main() {
       await frame(tester, platform: platform);
       expect(_key('rail-archive'), findsNothing, reason: 'no Archive ring on the rail');
       expect(_key('rail-word-archive'), findsNothing);
-      for (final id in ['new', 'more', 'settings']) {
+      for (final id in ['new', 'contacts', 'settings']) {
         expect(_key('rail-$id'), findsOneWidget, reason: 'the rest of the rail\'s foot stays: $id');
       }
 

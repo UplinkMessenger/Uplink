@@ -28,7 +28,6 @@ import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
 import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/files/ui/my_files.dart';
 import 'package:ghost_messaging/files/ui/send_to_chat.dart';
-import 'package:ghost_messaging/ui/shell/nav_bar.dart' show NavRing;
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
@@ -349,15 +348,13 @@ void main() {
     }
   });
 
-  // Matt, 2026-12-10: "Move the \"your files\" to a file folder under the friends icon in the navigation rail instead of
-  // in the sidebar, also move the + button to the very bottom of the list of items in the navigation rail".
-  group('on the rail', () {
+  group('Messages footer with the rail', () {
     setUp(() => ListPhone([ListPhone.conversation(1, '+15551230001', 'See you at eight', name: 'Maya Lindqvist')]).install());
 
     Account account({String address = ''}) => Account(relay: HubAccountRelay(), port: SmsAccountPort(), store: MemoryMeStore()..kept['acct_address'] = address, profiles: AppAccountProfiles());
 
     for (final direction in TextDirection.values) {
-      testWidgets('a folder in More, the plus under More, and no row under the search (${direction.name})', (tester) async {
+      testWidgets('My files requires an account and works with an empty archive (${direction.name})', (tester) async {
         final was = Account.instance;
         addTearDown(() => Account.instance = was);
         Account.instance = account();
@@ -365,30 +362,22 @@ void main() {
         AppState state() => AppState()..set(NavStyle.pref, NavStyle.rail.name);
         await pumpScreen(tester, sheet, const AppShell(), state(), size: const Size(1000, 760), platform: 'desktop', direction: direction);
         await settle(tester);
-        expect(tester.getRect(_key('rail-new')).top, greaterThan(tester.getRect(_key('rail-more')).bottom - 1));
-        await tester.tap(_key('rail-more'));
-        await settle(tester);
         expect(_key('rail-contacts'), findsOneWidget);
         expect(_key('rail-files'), findsNothing);
-        await tester.tap(_key('rail-more'));
-        await settle(tester);
+        expect(_key('my-files-row'), findsNothing);
 
         Account.instance = account(address: '0x52908400098527886E0F7030069857D2E4169EE7');
         await pumpScreen(tester, sheet, const AppShell(key: ValueKey('again')), state(), size: const Size(1000, 760), platform: 'desktop', direction: direction);
         await settle(tester);
-        expect(_key('my-files'), findsNothing, reason: 'not under the search beside the rail');
-        expect(tester.widget<NavRing>(_key('rail-more')).shown, isFalse);
-        await tester.tap(_key('rail-more'));
-        await settle(tester);
-        final contacts = tester.getRect(_key('rail-contacts')), files = tester.getRect(_key('rail-files'));
-        expect(files.top, greaterThan(contacts.bottom - 1));
-        expect((files.center.dx - contacts.center.dx).abs(), lessThan(1));
-        expect(tester.widget<AppIcon>(find.descendant(of: _key('rail-files'), matching: find.byType(AppIcon))).icon, Lucide.folder);
-        expect(find.descendant(of: _key('rail-files'), matching: find.text(Drive.name)), findsOneWidget);
-        await tester.tap(_key('rail-files'));
+        expect(_key('archived-row'), findsNothing);
+        expect(_key('rail-files'), findsNothing);
+        final files = _key('my-files-row');
+        expect(files.hitTestable(), findsOneWidget);
+        expect(tester.widget<AppIcon>(find.descendant(of: files, matching: find.byType(AppIcon))).icon, Lucide.folder);
+        expect(find.descendant(of: files, matching: find.text(Drive.name)), findsOneWidget);
+        await tester.tap(files);
         await settle(tester);
         expect(find.byType(MyFilesScreen), findsOneWidget);
-        expect(tester.widget<NavRing>(_key('rail-more')).shown, isTrue, reason: 'lit while My files is open');
         expect(tester.takeException(), isNull);
       });
     }

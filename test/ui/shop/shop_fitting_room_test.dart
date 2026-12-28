@@ -11,7 +11,6 @@ import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/stardust/stardust_here.dart';
 import 'package:ghost_messaging/store_build.dart';
-import 'package:ghost_messaging/ui/shell/nav_bar.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/shop/shop_page.dart';
@@ -280,34 +279,30 @@ void main() {
   });
 
   for (final (platform, size) in [('desktop', const Size(1180, 800)), ('mobile', const Size(390, 844))]) {
-    testWidgets('Shop is not in More until developer mode is on, on $platform', (tester) async {
+    testWidgets('Appearance offers Shop only in developer mode on $platform', (tester) async {
       ListPhone([]).install();
       await SpaceHarness.load(tester);
       final app = AppState()..set(NavStyle.pref, NavStyle.rail.name);
       await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: size, platform: platform, theme: 'dark');
       await settle(tester);
       expect(key('rail-shop'), findsNothing);
-      await press(tester, 'rail-more');
-      expect(key('rail-plugins'), findsOneWidget);
-      expect(key('rail-shop'), findsNothing);
+      await press(tester, 'rail-settings');
+      await press(tester, 'settings-nav-look');
+      expect(key('settings-shop'), findsNothing);
       AppShellState.live!.go('shop');
       await settle(tester);
       expect(key('shop-home'), findsNothing);
 
-      await press(tester, 'rail-more');
       app.setFlag('dev_mode', true);
       await settle(tester);
-      await press(tester, 'rail-more');
-      expect(tester.getTopLeft(key('rail-shop')).dy, greaterThan(tester.getTopLeft(key('rail-plugins')).dy));
-      await press(tester, 'rail-shop');
+      await press(tester, 'settings-shop');
       expect(key('shop-home'), findsOneWidget);
       expect(key('shop-page'), findsOneWidget);
       if (platform == 'desktop') {
-        expect(tester.widget<NavRing>(key('rail-more')).shown, isTrue);
         expect(AppShellState.live!.canToggleSide, isFalse);
         await press(tester, 'shop-try-set');
-        await press(tester, 'rail-more');
-        await press(tester, 'rail-shop');
+        AppShellState.live!.go('shop');
+        await settle(tester);
         expect(key('shop-remove-np-orbit'), findsOneWidget);
       }
       await tester.pumpWidget(const SizedBox());
@@ -319,7 +314,11 @@ void main() {
     ListPhone([]).install();
     final app = AppState()..set(NavStyle.pref, NavStyle.rail.name);
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(412, 892));
-    await press(tester, 'rail-more');
+    app.setFlag('dev_mode', true);
+    await settle(tester);
+    await press(tester, 'rail-settings');
+    await press(tester, 'settings-nav-look');
+    expect(key('settings-shop'), findsNothing);
     expect(key('rail-shop'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
