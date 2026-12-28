@@ -1965,21 +1965,28 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   final _merges = <String, (List<Listenable>, Listenable)>{};
 
-  /// The rings the app's own navigation has, in the pill's order: New, Messages, Contacts, Archive and Settings.
-  NavItem _ring(List<NavItem> items, String id) => items[core.pageItem([for (final r in items) r.id], id)!];
+  // The profile panel only needs Settings. Building all five items there also
+  // queried unrelated unread and friend-request counts on every profile change.
+  NavItem get _settingsRing =>
+      NavItem(id: 'settings', icon: Lucide.settings, label: 'Settings', count: Me.instance.unseen + MarketState.instance.updates.length, menu: _settingsRows);
 
+  static const _newRing = NavItem(id: 'new', icon: Lucide.plus, label: 'New');
+  NavItem get _contactsRing => NavItem(id: 'contacts', icon: Lucide.users, label: 'Contacts', count: Buddies.instance.waiting);
+  NavItem get _messagesRing => NavItem(id: 'messages', icon: uplinkLogoIcon, label: 'Home', count: messagesUnread.value, logo: true);
+
+  /// The rings the app's own navigation has, in the pill's order: New, Messages, Contacts, Archive and Settings.
   List<NavItem> _appRings(int archivedCount) => [
         // A plain plus that says New: it starts a chat, a group or a space.
-        const NavItem(id: 'new', icon: Lucide.plus, label: 'New'),
+        _newRing,
         // Home, in Uplink's own mark: from anywhere, back to the conversations with nothing open over them ([_dockGo]).
-        NavItem(id: 'messages', icon: uplinkLogoIcon, label: 'Home', count: messagesUnread.value, logo: true),
+        _messagesRing,
         // Contacts with how many friend requests wait for an answer there (lib/ui/people/username_friends.dart). On a computer
         // paired with a phone too, whose Contacts show the same requests: it was left at nothing there, so a request
         // came with no number anywhere.
-        NavItem(id: 'contacts', icon: Lucide.users, label: 'Contacts', count: Buddies.instance.waiting),
+        _contactsRing,
         NavItem(id: 'archive', icon: Lucide.archive, label: 'Archive', count: archivedCount, menu: _archiveRows),
         // The Settings header owns Plugins, so its updates travel with Settings.
-        NavItem(id: 'settings', icon: Lucide.settings, label: 'Settings', count: Me.instance.unseen + MarketState.instance.updates.length, menu: _settingsRows),
+        _settingsRing,
       ];
 
   /// The ring that is the page shown: none while a circle is open, whose face the rail marks instead.
@@ -1998,18 +2005,19 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         builder: (context, _) {
           _networkLook?.drawn();
           // The rail omits Archive. Its unread count belongs to the Messages list.
-          final rings = _appRings(0);
+          final active = _activeRing;
           return NavRail(
             circles: Circles.instance.all,
             openCircle: circleOpen ? _circleSeed : null,
-            home: _ring(rings, 'messages'),
+            home: _messagesRing,
             // The remaining destinations belong to Messages, your profile and Settings.
             items: [
               if (connectHere) const NavItem(id: 'connect', icon: Lucide.link, label: 'Connect', mark: ConnectLogos.new),
-              for (final r in rings)
-                if (r.id != 'messages' && r.id != 'archive') r,
+              _newRing,
+              _contactsRing,
+              _settingsRing,
             ],
-            active: _activeRing == 'archive' ? 'messages' : _activeRing,
+            active: active == 'archive' ? 'messages' : active,
             onSelect: (id) => switch (id) {
               'connect' => unawaited(showConnect(context)),
               _ => _dockGo(id),
@@ -2071,7 +2079,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
           key: const ValueKey('shell-profile-panel'),
           call: call,
           onOpenProfile: () => unawaited(openProfileEditor(context)),
-          settings: _ring(_appRings(0), 'settings'),
+          settings: _settingsRing,
           settingsShown: _activeRing == 'settings',
           onSettings: () => _dockGo('settings'),
         ),

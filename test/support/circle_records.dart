@@ -205,7 +205,7 @@ extension CirclesByHand on Circles {
     return inviteFor(c.seed);
   }
 
-  static const _friends = ['Maya', 'Maya Chen', 'Theo', 'Ada', 'Rae', 'Mallory', 'A friend'];
+  static const _friends = ['Maya', 'Maya Chen', 'Theo', 'Ada', 'Rae', 'Mallory', 'A friend', 'Owner'];
 
   /// The person's friends on the network, by the core that they are in.
   static final _phones = Expando<Future<VouchPort>>();

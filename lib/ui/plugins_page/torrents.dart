@@ -19,7 +19,7 @@ import '../../files/drive.dart';
 import '../../files/file_platform.dart';
 import '../../files/files_store.dart';
 import '../../files/ui/file_actions.dart' show folderWhere;
-import '../../files/ui/folder_sync_entry.dart' show pickSyncFolder;
+import '../../files/ui/folder_sync_entry.dart' show FolderPickerHost, pickSyncFolder;
 import '../../files/ui/my_files.dart' show myFilesHere;
 import '../../files/ui/share_in.dart';
 import '../../kit/settings_kit.dart';
@@ -31,7 +31,7 @@ import '../../plugins/torrents.dart';
 import '../../store_build.dart';
 import '../../torrents/files.dart';
 import '../../torrents/transfers.dart';
-import '../../torrents/worker.dart' show DesktopTorrentWorker, torrentWorkspace;
+import '../../torrents/worker.dart' show DesktopTorrentWorker, TorrentWorker, torrentWorkspace;
 import '../../voice/voice.dart' show VoiceChannel;
 import '../account/account_screens.dart' show phoneAccountHere;
 import '../common/boned.dart';
@@ -129,7 +129,10 @@ Future<void> openTorrents(
 /// A completed staged download still needs an explicit Upload, including
 /// after restart. Do not save a space seed, permission or upload approval.
 class TorrentSession extends ChangeNotifier {
-  TorrentSession(this.transfers, this.workspace, {this.targets, this.prefs = PluginPrefs.none, this.pickFolder = _folder, this.pickFile = _file}) {
+  TorrentSession(this.transfers, this.workspace, {
+    this.targets, this.prefs = PluginPrefs.none, this.pickFile = _file,
+    Future<String?> Function(String prompt)? pickFolder, FolderPickerHost? folderHost,
+  }) : pickFolder = pickFolder ?? ((prompt) => pickSyncFolder('Torrents', prompt, folderHost)) {
     transfers.addListener(_changed);
   }
 
@@ -144,12 +147,11 @@ class TorrentSession extends ChangeNotifier {
   final busy = <String>{};
   final _restored = <String>{};
 
-  static Future<String?> _folder(String prompt) => pickSyncFolder('Torrents', prompt);
   static Future<String?> _file() async => (await FilePlatform.pickPaths(most: 1)).firstOrNull;
 
   static ({AppState app, String owner, TorrentSession session})? _current;
 
-  static TorrentSession forApp(AppState app, String owner) {
+  static TorrentSession forApp(AppState app, String owner, {TorrentWorker Function(String) createWorker = DesktopTorrentWorker.new}) {
     final previous = _current;
     if (previous != null) {
       if (identical(previous.app, app) && previous.owner == owner && previous.session.transfers.active) return previous.session;
@@ -162,7 +164,7 @@ class TorrentSession extends ChangeNotifier {
     final local = account.address;
     final workspace = torrentWorkspace(owner);
     final transfers = TorrentTransfers(
-      DesktopTorrentWorker(owner),
+      createWorker(owner),
       watch: [app, registry, account],
       allowed: () => identical(account, Account.instance) && account.address == local && identical(registry, PluginRegistry.instance) &&
           identical(plugin, _installed(registry)) && registry.isOn(plugin, AppStore(app)) && _owner == owner,

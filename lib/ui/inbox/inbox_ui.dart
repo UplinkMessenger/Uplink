@@ -3509,15 +3509,26 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     if (!mounted || !_canCreate) return;
     final destination = _mediaDestination;
     final n = _n;
+    // A reaction has a source even when the service cannot send a native
+    // quoted attachment. Check it on both sides of the image picker.
+    bool sameSource() {
+      if (reaction == null || n is! MergedChats) return true;
+      final source = n.destination(widget.chatId, source: reaction);
+      return source != null && source == _writingAt &&
+          n.shownMessages(widget.chatId).any((m) => m.id == reaction.id && n.originOf(m) == source);
+    }
+    if (!sameSource()) {
+      toast(context, 'Choose where to send this draft.'.t);
+      return;
+    }
     final quote = core.inboxQuoteImage((
       reaction: reaction != null, replying: _replying != null, files: _files.length, thread: widget.thread != null,
       reply: n.canReply, workspace: n is AccountHelper && n.workspaceMessaging,
       threads: n.threadsIn(widget.chatId), replyIsThread: n.replyIsThread,
     ));
     await attachMcpImage(context, initial: initial, attach: (path, kind) {
-      if (!mounted || destination != _mediaDestination || !_canCreate) return false;
+      if (!mounted || destination != _mediaDestination || !_canCreate || !sameSource()) return false;
       if (reaction != null && core.inboxAttachAsReply(eligible: quote, reaction: kind == McpImageKind.reaction, files: _files.length)) {
-        if (_merged != null && _sourceOf(reaction) != _writingAt) return false;
         _startReply(reaction);
       }
       setState(() {

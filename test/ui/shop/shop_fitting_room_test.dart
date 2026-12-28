@@ -11,6 +11,7 @@ import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/stardust/stardust_here.dart';
 import 'package:ghost_messaging/store_build.dart';
+import 'package:ghost_messaging/ui/settings/settings.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/shop/shop_page.dart';
@@ -308,6 +309,23 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('Appearance outside the shell pushes Shop and returns to settings', (tester) async {
+    ListPhone([]).install();
+    await SpaceHarness.load(tester);
+    final app = AppState()..setFlag('dev_mode', true);
+    await pumpScreen(tester, await loadSheet(tester), const SettingsSectionScreen('appearance'), app, size: const Size(412, 892));
+    await settle(tester);
+    expect(find.byType(AppShell), findsNothing);
+    await press(tester, 'settings-shop');
+    expect(find.byType(ShopPage), findsOneWidget);
+    expect(key('shop-page'), findsOneWidget);
+    Navigator.of(tester.element(find.byType(ShopPage))).pop();
+    await settle(tester);
+    expect(find.byType(ShopPage), findsNothing);
+    expect(key('settings-shop'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('App Store builds omit the shop destination', (tester) async {
     StoreBuild.testAs(true);

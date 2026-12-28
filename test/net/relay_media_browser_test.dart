@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
@@ -74,12 +75,14 @@ Future<({num energy, num frames})> _inbound(RTCPeerConnection pc) async {
   return (energy: energy, frames: frames);
 }
 
-void main() {
+Future<void> main() async {
   TestWidgetsFlutterBinding.ensureInitialized();
   if (!const bool.fromEnvironment('UPLINK_LIVE')) {
     test('real calls', () {}, skip: 'Use bash tool/net/live_media.sh');
     return;
   }
+  // The official relay list itself now comes from Rust.
+  await core.open();
   for (final (left, right) in relayPairs(const String.fromEnvironment('UPLINK_LIVE_RELAYS'))) {
     test('${left.code} ↔ ${right.code} TURN call receives audio and video both ways, mutes and leaves', () async {
       // The Chrome test shell has no native voice effects plugin. Capture,

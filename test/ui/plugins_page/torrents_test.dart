@@ -1,11 +1,19 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/desktop/profile.dart';
+import 'package:ghost_messaging/files/drive.dart';
+import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/files/files_store.dart';
+import 'package:ghost_messaging/files/received_file.dart' show markedForTest;
 import 'package:ghost_messaging/kit/settings_kit.dart';
+import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/plugins/bundled.dart' show shippedFor;
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
@@ -22,11 +30,59 @@ import 'package:glacier/glacier.dart' show GlacierProgressBar;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/signer.dart';
 
+import '../../support/chat_saves.dart' show waitForSave;
 import '../../support/list_harness.dart';
 import '../../support/plugin_modules.dart';
 import '../../torrents/fixture.dart';
 
 Finder _key(String label) => find.byKey(ValueKey('torrent-$label'));
+
+class _Account extends Account {
+  _Account() : super(relay: HubAccountRelay(), port: SmsAccountPort(), store: MemoryMeStore(), profiles: AppAccountProfiles());
+
+  void signIn(String? address) {
+    final memory = MemoryMeStore();
+    if (address != null) memory.kept['acct_address'] = address;
+    store = memory;
+    notifyListeners();
+  }
+}
+
+class _SavedTargets extends TorrentTargets {
+  _SavedTargets(super.workspace);
+
+  final _targets = <String, TorrentDestination>{};
+
+  @override
+  Future<void> save(String id, TorrentDestination target) async {
+    _targets[id] = target;
+  }
+
+  @override
+  Future<TorrentDestination?> restore(String id) async => _targets[id];
+}
+
+// Hold the handoff to Files at the queue boundary. The real copy, duplicate
+// checks and queue contents are exercised by test/torrents/transfers_test.dart.
+class _QueueTarget extends TorrentDestination {
+  _QueueTarget(super.channel, super.folder);
+
+  final pending = Completer<void>();
+  final requests = <({TorrentTransfers session, TorrentJob job, Directory root})>[];
+
+  @override
+  Future<void> upload(TorrentTransfers transfers, TorrentJob job, Directory workspace) {
+    requests.add((session: transfers, job: job, root: workspace));
+    return pending.future;
+  }
+}
+
+class _UnwritableTargets extends TorrentTargets {
+  const _UnwritableTargets(super.workspace);
+
+  @override
+  Future<void> save(String id, TorrentDestination target) => throw const FileSystemException('read only');
+}
 
 PackPlugin _pack({PluginSource source = PluginSource.reviewed, bool approved = true, bool paused = false, String? digest}) {
   final parsed = parsePack(coreBytes('torrents'), appVersion: '0.17.2', submission: true);
@@ -70,6 +126,159 @@ void main() {
     await tester.tap(row);
     await settle(tester);
   }
+
+  _Account install(PackPlugin plugin, {String? owner, bool enabled = false}) {
+    final before = NativeClient.overrideForTest;
+    final previous = PluginRegistry.instance;
+    final account = Account.instance;
+    final profile = DeskProfile.active;
+    final root = Directory.systemTemp.createTempSync('torrent-profile-');
+    DeskProfile.activate(DeskProfile(dataDir: root, cacheDir: root, stateDir: root, isolated: true));
+    final here = _Account()..signIn(owner);
+    Account.instance = here;
+    PluginRegistry.instance = PluginRegistry([plugin]);
+    NativeClient.overrideForTest = NativeClient.desktop;
+    if (enabled) app.setFlag(PluginRegistry.switchKey(plugin), true);
+    addTearDown(() {
+      here.signIn(null);
+      Account.instance = account;
+      PluginRegistry.instance.dispose();
+      PluginRegistry.instance = previous;
+      NativeClient.overrideForTest = before;
+      DeskProfile.activate(profile);
+      root.deleteSync(recursive: true);
+    });
+    return here;
+  }
+
+  ({Directory root, FilesStore store, VoiceChannel space}) files() {
+    final root = Directory.systemTemp.createTempSync('torrent-queue-');
+    final previous = FilesStore.instance;
+    final store = FilesStore.instance = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: root);
+    final space = VoiceChannel.make('Study room', kind: SpaceKind.files);
+    final original = Voice.instance.own;
+    Voice.instance.own = [space];
+    store.put(space, [], folders: {'Notes', 'Notes/Drafts'});
+    addTearDown(() async {
+      Voice.instance.own = original;
+      FilesStore.instance = previous;
+      await store.clear();
+      root.deleteSync(recursive: true);
+    });
+    return (root: root, store: store, space: space);
+  }
+
+  testWidgets('opening settings explains platform, review and account requirements', (tester) async {
+    install(_pack(approved: false));
+    await draw(tester, const TorrentSettingsRow());
+    await tap(tester, 'settings');
+    expect(find.textContaining('Install the reviewed Torrents plugin'), findsOneWidget);
+    NativeClient.overrideForTest = NativeClient.android;
+    await openTorrents(tester.element(_key('settings')));
+    await settle(tester);
+    expect(find.textContaining('Open this on a Mac'), findsOneWidget);
+    expect(find.byType(TorrentsPage), findsNothing);
+  });
+
+  testWidgets('signing out during switch-on prevents navigation and worker launch', (tester) async {
+    final plugin = _pack();
+    final account = install(plugin);
+    await draw(tester, const TorrentSettingsRow());
+    await tap(tester, 'settings');
+    expect(find.textContaining('Sign in on this computer'), findsOneWidget);
+    account.signIn('alex');
+    void leave() {
+      if (torrentsEnabled(app)) account.signIn(null);
+    }
+    app.addListener(leave);
+    await tap(tester, 'settings');
+    await tester.tap(find.text('Turn on for this computer'));
+    await settle(tester);
+    app.removeListener(leave);
+    expect(torrentsEnabled(app), isTrue);
+    expect(account.address, isNull);
+    expect(find.byType(TorrentsPage), findsNothing);
+  });
+
+  testWidgets('the plugin action and Files open the same queue, which closes at account change', (tester) async {
+    final plugin = _pack();
+    final account = install(plugin, owner: 'alex', enabled: true);
+    worker.jobs = [testJob()];
+    final current = TorrentSession.forApp(app, 'alex', createWorker: (owner) {
+      expect(owner, 'alex');
+      return worker;
+    });
+    await draw(tester, ListView(children: [
+      const TorrentQueue(),
+      PluginDetail(plugin: plugin, added: true, onSwitch: (_) {}, here: 'computer', pack: PackPage(kind: PackKind.store, pack: plugin.pack)),
+    ]));
+    expect(find.text('0 of 1 active'), findsOneWidget);
+    await tap(tester, 'summary');
+    expect(tester.widget<TorrentsPage>(find.byType(TorrentsPage)).session, same(current));
+    Navigator.of(tester.element(find.byType(TorrentsPage))).pop();
+    await settle(tester);
+    await tester.tap(find.text('Open transfers'));
+    await settle(tester);
+    expect(_key('control-one'), findsOneWidget);
+    expect(worker.calls.every((call) => call.op == 'jobs'), isTrue);
+    account.signIn(null);
+    await settle(tester);
+    expect(worker.closed, isTrue);
+    expect(find.textContaining('Torrents stopped.'), findsOneWidget);
+    expect(_key('control-one'), findsNothing);
+  });
+
+  testWidgets('a replacement app closes the previous private pipe before reviewing a file from Files', (tester) async {
+    final plugin = _pack();
+    install(plugin, owner: 'alex', enabled: true);
+    final old = AppState();
+    addTearDown(old.dispose);
+    old.setFlag(PluginRegistry.switchKey(plugin), true);
+    final previous = FixtureWorker();
+    TorrentSession.forApp(old, 'alex', createWorker: (_) => previous);
+    TorrentSession.forApp(app, 'alex', createWorker: (_) => worker);
+    expect(previous.closed, isTrue);
+    final f = files();
+    await draw(tester, const TorrentSettingsRow());
+    unawaited(openTorrents(tester.element(_key('settings')), torrentPath: '/local.torrent', space: f.space, folder: 'Notes'));
+    await settle(tester);
+    expect(find.text('Study room › Notes'), findsOneWidget);
+    expect(worker.calls.single.args['path'], '/local.torrent');
+    app.setFlag(PluginRegistry.switchKey(plugin), false);
+    await settle(tester);
+    expect(worker.closed, isTrue);
+    expect(_key('check'), findsNothing);
+  });
+
+  testWidgets('the desktop pickers pass one local file or the selected folder through for review', (tester) async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const system = MethodChannel('ghost_desktop/system');
+    final original = FilePlatform.runPicker;
+    messenger.setMockMethodCallHandler(system, (call) async {
+      expect(call.method, 'pickFiles');
+      expect(call.arguments, {'most': 1});
+      return ['/picked/lesson.torrent', '/not-used.torrent'];
+    });
+    FilePlatform.runPicker = (_, _) async => ProcessResult(1, 0, '/picked/lesson.torrent\n', '');
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(system, null);
+      FilePlatform.runPicker = original;
+    });
+    final chooser = TorrentSession(transfers, Directory.systemTemp, folderHost: (
+      system: 'linux',
+      run: (tool, args) async {
+        expect(args.join(' '), contains('Choose a download folder'));
+        return ProcessResult(1, 0, '/picked/Study notes\n', '');
+      },
+    ));
+    await draw(tester, TorrentsPage(session: chooser));
+    await tap(tester, 'open');
+    expect(worker.calls.last.args['path'], '/picked/lesson.torrent');
+    await tap(tester, 'local');
+    await tap(tester, 'check');
+    expect(worker.calls.last.args['directory'], '/picked/Study notes');
+    expect(worker.calls.where((call) => call.op == 'start'), isEmpty);
+  });
 
   testWidgets('only a matching approved desktop install can run the worker, never a development copy', (tester) async {
     final before = NativeClient.overrideForTest;
@@ -153,6 +362,52 @@ void main() {
     expect(reads, 1);
   });
 
+  for (final revoke in [false, true]) {
+    testWidgets(revoke ? 'switching off during chat resolution cancels import' : 'chat marks a received torrent before opening review', (tester) async {
+      final plugin = _pack();
+      install(plugin, owner: 'alex', enabled: true);
+      TorrentSession.forApp(app, 'alex', createWorker: (_) => worker);
+      final root = Directory.systemTemp.createTempSync('torrent-chat-');
+      final file = File('${root.path}/course.torrent')..writeAsStringSync('course');
+      final marked = <String>[];
+      markedForTest = marked.add;
+      addTearDown(() {
+        markedForTest = null;
+        root.deleteSync(recursive: true);
+      });
+      final resolving = Completer<String?>();
+      var reads = 0;
+      await draw(tester, Builder(builder: (context) => GestureDetector(
+        onTap: () => mediaMenu(context, name: 'Course.torrent', received: !revoke, resolve: () {
+          reads++;
+          return resolving.future;
+        }),
+        child: const Text('Course'),
+      )));
+      await tester.tap(find.text('Course'));
+      await settle(tester);
+      expect(reads, 0);
+      await tester.tap(find.text('Add torrent'));
+      await settle(tester);
+      expect(reads, 1);
+      expect(worker.calls, isEmpty);
+      if (revoke) app.setFlag(PluginRegistry.switchKey(plugin), false);
+      resolving.complete(file.path);
+      await settle(tester);
+      if (revoke) {
+        expect(worker.closed, isTrue);
+        expect(worker.calls, isEmpty);
+        expect(find.byType(TorrentsPage), findsNothing);
+      } else {
+        await waitForSave(tester, _key('file-7'));
+        expect(marked, [file.path]);
+        expect(worker.calls.single.op, 'inspect');
+        expect(worker.calls.single.args['path'], file.path);
+        expect(_key('start'), findsNothing);
+      }
+    });
+  }
+
   testWidgets('the inline Files summary uses one row for a hundred transfers, in a narrow RTL pane', (tester) async {
     var pressed = 0;
     final jobs = List.generate(100, (i) => TorrentJob.from(testJob(id: '$i', state: i.isOdd ? 'downloading' : 'paused')));
@@ -227,6 +482,191 @@ void main() {
     expect(find.textContaining('not enough free space'), findsOneWidget);
     expect(_key('start'), findsNothing);
     expect(worker.calls.where((r) => r.op == 'start'), isEmpty);
+  });
+
+  testWidgets('selection persists across file pages and clearing it blocks the destination check', (tester) async {
+    final pending = worker.held = Completer();
+    await draw(tester, TorrentsPage(session: session, torrentPath: '/many.torrent'));
+    worker.held = null;
+    pending.complete({
+      'token': 'many', 'name': 'Course', 'bytes': 25,
+      'files': [for (var i = 0; i < 25; i++) {'index': i, 'path': 'lesson-$i.txt', 'bytes': 1}],
+    });
+    await settle(tester);
+    await tap(tester, 'count');
+    expect(find.text('0 of 25 files'), findsOneWidget);
+    await tap(tester, 'count');
+    expect(find.text('25 of 25 files'), findsOneWidget);
+    await tap(tester, 'count');
+    await tap(tester, 'file-0');
+    await tester.ensureVisible(find.text('Next files'));
+    await tester.tap(find.text('Next files'));
+    await settle(tester);
+    expect(_key('file-0'), findsNothing);
+    await tap(tester, 'file-24');
+    expect(find.text('2 of 25 files'), findsOneWidget);
+    await tester.tap(find.text('Previous files'));
+    await settle(tester);
+    expect(find.text('2 of 25 files'), findsOneWidget);
+    await tap(tester, 'file-0');
+    expect(find.text('1 of 25 files'), findsOneWidget);
+    await tester.ensureVisible(find.text('Next files'));
+    await tester.tap(find.text('Next files'));
+    await settle(tester);
+    await tap(tester, 'file-24');
+    expect(find.text('0 of 25 files'), findsOneWidget);
+    await tap(tester, 'local');
+    expect(tester.widget<SettingRow>(_key('check')).disabled, isTrue);
+    await tap(tester, 'file-24');
+    await tap(tester, 'check');
+    expect(worker.calls.last.args['selected'], [24]);
+  });
+
+  testWidgets('choosing a Files destination uses the current space and clears the local path', (tester) async {
+    final f = files();
+    await draw(tester, TorrentsPage(session: session, torrentPath: '/shared.torrent'));
+    await tap(tester, 'local');
+    await tap(tester, 'files');
+    await tester.tap(find.text('Study room'));
+    await settle(tester);
+    await tester.tap(find.text('Drafts'));
+    await settle(tester);
+    expect(find.text('Study room › Notes › Drafts'), findsOneWidget);
+    expect(find.text('/picked'), findsNothing);
+    await tap(tester, 'check');
+    expect(worker.calls.last.args, {'token': 'local-review', 'selected': [7, 11], 'directory': null});
+    expect(f.store.transfers, isEmpty);
+  });
+
+  testWidgets('a private drive review explicitly describes its audience and never uploads on preview', (tester) async {
+    install(_pack(), owner: 'alex', enabled: true);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const sms = MethodChannel('ghost_messaging/sms');
+    messenger.setMockMethodCallHandler(sms, (call) async =>
+        call.method == 'secretRead' && call.arguments['name'] == Me.mineSecret ? '2a' * 32 : null);
+    addTearDown(() => messenger.setMockMethodCallHandler(sms, null));
+    final f = files();
+    final drive = Drive.channelOf(List.filled(32, 42));
+    f.store.put(drive, []);
+    await draw(tester, TorrentsPage(session: session, torrentPath: '/my.torrent'));
+    await tap(tester, 'files');
+    await tester.tap(find.text('My files'));
+    await settle(tester);
+    await tester.tap(find.text('The top of the space'));
+    await settle(tester);
+    expect(find.text('My files'), findsOneWidget);
+    expect(find.textContaining('Only your account.'), findsOneWidget);
+    expect(f.store.transfers, isEmpty);
+    expect(worker.calls.single.op, 'inspect');
+  });
+
+  testWidgets('unwritable suggestions keep a running download and explain how to choose again', (tester) async {
+    final f = files();
+    session = TorrentSession(transfers, f.root, targets: _UnwritableTargets(f.root));
+    await draw(tester, TorrentsPage(session: session, torrentPath: '/shared.torrent', destination: TorrentDestination(f.space, null)));
+    await tap(tester, 'check');
+    await tap(tester, 'start');
+    expect(find.textContaining('Choose the Files folder again after a restart.'), findsOneWidget);
+    expect(worker.calls.where((r) => r.op == 'start'), hasLength(1));
+    await tap(tester, 'control-one');
+    expect(f.store.transfers, isEmpty);
+  });
+
+  testWidgets('a restored suggestion can be changed once the files are verified, without uploading', (tester) async {
+    final f = files();
+    final original = File('${f.root.path}/jobs/one/payload/content/note.txt')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('hello files!');
+    final targets = _SavedTargets(f.root);
+    await targets.save('one', TorrentDestination(f.space, 'Notes'));
+    session = TorrentSession(transfers, f.root, targets: targets);
+    worker.jobs = [{...testJob(), 'staged': true}];
+    await draw(tester, TorrentsPage(session: session));
+    expect(find.text('Study room › Notes'), findsOneWidget);
+    expect(find.text('You can upload after verification.'), findsOneWidget);
+    expect(_key('upload-one'), findsNothing);
+    worker.jobs = [testJob(state: 'complete', done: 12, paths: [original.path])];
+    await transfers.refresh();
+    await settle(tester);
+    await tap(tester, 'target-one');
+    await tester.tap(find.text('Study room'));
+    await settle(tester);
+    await tester.tap(find.text('The top of the space'));
+    await settle(tester);
+    expect(session.busy, isEmpty);
+    expect(session.destinations['one']?.label, 'Study room');
+    expect((await targets.restore('one'))?.label, 'Study room');
+    expect(f.store.transfers, isEmpty);
+    expect(_key('upload-one'), findsOneWidget);
+  });
+
+  testWidgets('upload sends one verified job after confirmation and waits for the Files queue', (tester) async {
+    final f = files();
+    final staged = File('${f.root.path}/note.txt')..writeAsStringSync('hello files!');
+    final target = _QueueTarget(f.space, 'Notes');
+    session = TorrentSession(transfers, f.root);
+    await session.select('one', target);
+    worker.jobs = [testJob(state: 'complete', done: 12, paths: [staged.path])];
+    await draw(tester, TorrentsPage(session: session));
+    expect(target.requests, isEmpty);
+    await tap(tester, 'upload-one');
+    expect(find.text('Upload to Study room › Notes?'), findsOneWidget);
+    expect(find.text('note.txt'), findsOneWidget);
+    expect(target.requests, isEmpty);
+    await tester.tap(find.text('Upload files'));
+    await settle(tester);
+    final request = target.requests.single;
+    expect(request.session, same(transfers));
+    expect(request.job, same(transfers.jobs.single));
+    expect(request.job.paths, [staged.path]);
+    expect(request.root, f.root);
+    expect(tester.widget<SettingRow>(_key('upload-one')).disabled, isTrue);
+    expect(find.text('Sent to the Files queue'), findsNothing);
+    target.pending.complete();
+    await settle(tester);
+    expect(find.text('Sent to the Files queue'), findsOneWidget);
+    expect(_key('upload-one'), findsNothing);
+    expect(target.requests, hasLength(1));
+  });
+
+  testWidgets('queue errors explain how to recover and retry never starts an extra job', (tester) async {
+    worker.fail = 'worker';
+    await draw(tester, TorrentsPage(session: session));
+    expect(find.textContaining('Check this Uplink installation.'), findsOneWidget);
+    worker.fail = 'storage';
+    await tester.tap(find.text('Retry'));
+    await settle(tester);
+    expect(find.textContaining('Check the folder and free space.'), findsOneWidget);
+    worker.fail = 'failed';
+    await tester.tap(find.text('Retry'));
+    await settle(tester);
+    expect(find.text('The transfer failed. Try again.'), findsOneWidget);
+    worker.fail = null;
+    worker.jobs = [{
+      ...testJob(state: 'downloading'), 'uploadLimit': 16384,
+      'activity': {'downloadBps': 0, 'uploadBps': 0, 'peers': 0, 'seeders': 0, 'remainingSeconds': 3660},
+    }];
+    await tester.tap(find.text('Retry'));
+    await settle(tester);
+    expect(find.textContaining('16384 B/s'), findsOneWidget);
+    expect(find.textContaining('1 h 1 min left'), findsOneWidget);
+    await tap(tester, 'control-one');
+    expect(worker.calls.where((call) => call.op == 'start'), isEmpty);
+  });
+
+  testWidgets('a failed seed start releases the snapshot if the user has already left', (tester) async {
+    await draw(tester, TorrentsPage(session: session, sourcePath: '/lesson'));
+    await tap(tester, 'seeding');
+    final pending = worker.held = Completer();
+    await tap(tester, 'seed');
+    await tester.pumpWidget(const SizedBox());
+    expect(worker.calls.where((call) => call.op == 'discard'), isEmpty);
+    worker.held = null;
+    pending.completeError(const TorrentFailure('storage'));
+    await settle(tester);
+    expect(worker.calls.last.op, 'discard');
+    expect(worker.calls.last.args['token'], 'local-review');
+    expect(transfers.jobs, isEmpty);
   });
 
   testWidgets('saving .torrent and leaving release the snapshot without starting a seed', (tester) async {

@@ -359,8 +359,13 @@ void main() {
 
       // Renamed: the old name is nobody's, the new one hers, as both devices and every relay see it.
       await timed('renamed from Sydney', () => a.me.claimUsername(renamed));
-      expect((await _whois(b.hub, name))['none'], isTrue, reason: 'the name given up by the rename is free');
-      expect((await _whois(b.hub, renamed))['id'], a.id);
+      // Me consumes lookup replies in the core. Use a separate connection for
+      // the wire assertions and keep checking the app's directory as well.
+      final wire = await _up(relay('fra'));
+      expect(await b.me.whois(name), isNull);
+      expect((await b.me.whois(renamed))?.id, a.id);
+      expect((await _whois(wire.hub, name))['none'], isTrue, reason: 'the name given up by the rename is free');
+      expect((await _whois(wire.hub, renamed))['id'], a.id);
       expect((await _ask(a2.hub, {'dir': 'name'}))['n'], renamed, reason: 'the second device is told the new name');
 
       // Given up from the second device: nobody's from anywhere, and the first device holds none either.
@@ -376,9 +381,9 @@ void main() {
       // And free: someone else may claim the first name now, and gives it up again.
       _releaseAtEnd(d.keys);
       await d.me.claimUsername(name);
-      expect((await _whois(b.hub, name))['id'], d.id);
+      expect((await _whois(wire.hub, name))['id'], d.id);
       await d.me.releaseUsername();
-      expect((await _whois(b.hub, name))['none'], isTrue);
+      expect((await _whois(wire.hub, name))['none'], isTrue);
     }, skip: unlessLive, timeout: long);
 
     // Me settles a username for each relay as if each were its own directory (GMFB-25, lib/me/me.dart _relayGreeted):
@@ -424,7 +429,8 @@ void main() {
     }, skip: unlessLive, timeout: long);
 
     test('what can\'t be a username is refused before anything is kept', () async {
-      final a = await _up(relay('syd'), me: true);
+      // Read the raw refusal and the raw whois reply on the same connection.
+      final a = await _up(relay('syd'));
       for (final bad in ['ab', 'e2e_${'x' * 20}', '_e2e', 'e2e!bad', 'e2e..x']) {
         final said = await _ask(a.hub, {'dir': 'claim', 'name': bad});
         expect([said['dir'], said['about']], ['err', 'claim'], reason: '"$bad": $said');

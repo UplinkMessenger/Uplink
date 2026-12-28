@@ -70,6 +70,9 @@ jobs:
           rustup toolchain install --no-self-update
           cargo build --release --locked
           test -s target/release/libghost_p2p.so
+      # A cold Rust build must not use up the 15 minutes for the calls themselves.
+      - name: Build the browser core before starting the live media clock
+        run: node native/core/web/build.mjs web test/net
       - name: Run the selected inventory once on all 20 official relays
         env:
           UPLINK_LIVE: '1'

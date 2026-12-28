@@ -87,7 +87,7 @@ class _DeviceLink implements HubLink, HubLinkEnd {
 /// One install of the app on a real relay. [mine] where it is one device of an account (the key the account's devices
 /// share, Me.mineKey): then it is in the account's own room as well.
 class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner, SendLog {
-  LiveFriend._(this.relay, this.keys, this.username, {String? device, this.mine, Map<String, String>? kept, String? list, MemoryFsStore? fsSecrets, MemoryFsStore? fsPlain})
+  LiveFriend._(this.relay, this.keys, this.username, {this.dial = dialHub, String? device, this.mine, Map<String, String>? kept, String? list, MemoryFsStore? fsSecrets, MemoryFsStore? fsPlain})
       : device = device ?? NetCrypto.hex(NetCrypto.randomBytes(16)),
         fsSecrets = fsSecrets ?? MemoryFsStore(),
         fsPlain = fsPlain ?? MemoryFsStore(),
@@ -104,6 +104,7 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
   static final List<LiveFriend> all = [];
 
   final OfficialRelay relay;
+  final HubDial dial;
   final NetKeys keys;
   final String device;
   final Uint8List? mine;
@@ -152,8 +153,8 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
   /// where it starts with one (handed over from another device of the account).
   /// [historyDone]: it has had the account's history handed over already (`history_done`), so it asks for none
   /// (Friends' GMFB-53 asking), as on any run after a device's first.
-  static Future<LiveFriend> up(OfficialRelay on, {NetKeys? keys, String? username, String? device, Uint8List? mine, String? list, bool claim = true, bool historyDone = false}) async {
-    final f = LiveFriend._(on, keys ?? NetKeys.generate(), username ?? testUsername(), device: device, mine: mine, list: list);
+  static Future<LiveFriend> up(OfficialRelay on, {HubDial dial = dialHub, NetKeys? keys, String? username, String? device, Uint8List? mine, String? list, bool claim = true, bool historyDone = false}) async {
+    final f = LiveFriend._(on, keys ?? NetKeys.generate(), username ?? testUsername(), dial: dial, device: device, mine: mine, list: list);
     if (historyDone) f.app.setFlag('history_done', true);
     all.add(f);
     addTearDown(f.stop);
@@ -165,7 +166,7 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
   /// friends list, conversations and forward secrecy's stores as it left them; its username its own still.
   static Future<LiveFriend> reopen(LiveFriend was, OfficialRelay on) async {
     expect(was._stopped, isTrue, reason: 'close it first ([away] is the app put away, [close] the app closed)');
-    final f = LiveFriend._(on, was.keys, was.username, device: was.device, mine: was.mine, kept: was.app.withPrefix(''), list: was.list, fsSecrets: was.fsSecrets, fsPlain: was.fsPlain)
+    final f = LiveFriend._(on, was.keys, was.username, dial: was.dial, device: was.device, mine: was.mine, kept: was.app.withPrefix(''), list: was.list, fsSecrets: was.fsSecrets, fsPlain: was.fsPlain)
       .._claimed = was._claimed
       ..displayName = was.displayName;
     was._claimed = false;
@@ -179,8 +180,10 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
   bool _claimed = false;
 
   Future<void> _start({required bool claim, Uint8List? chats}) async {
-    hub = HubCarrier(url: relay.hub, signer: signer, dial: (url) async => _DeviceLink(await dialHub(url), device, (from) => rawFrom[from] = (rawFrom[from] ?? 0) + 1), kept: {...app.withPrefix('')}, keep: app.keep);
+    hub = HubCarrier(url: relay.hub, signer: signer, dial: (url) async => _DeviceLink(await dial(url), device, (from) => rawFrom[from] = (rawFrom[from] ?? 0) + 1), kept: {...app.withPrefix('')}, keep: app.keep);
     homes = Homes(signer: signer, read: recall, write: remember, core: hub.core)..attach(hub);
+    // Switchboard reads people synchronously as soon as it joins the core.
+    buddies = Buddies(this, seat: hub.core);
     board = Switchboard(me: id, peers: this, carriers: [hub], core: hub.core, device: device, secrets: fsSecrets, kept: fsPlain.kept, keep: fsPlain.write)..postQuantum = true;
     await board.unlock();
     if (mine case final key?) own = OwnRoom(hub: hub, key: key, device: device);
@@ -188,7 +191,7 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
     hub.state.addListener(_bumpIt);
     // In the app's order (lib/friends/people.dart): friends by username first, which has the hub dialled, each friend watched
     // on it for their presence; the routes; then Friends.
-    buddies = Buddies(this, seat: hub.core)..addListener(board.know);
+    buddies.addListener(board.know);
     this.chats = UsernameChats(buddies: () => buddies.all, seat: hub.core);
     await this.chats.open(record: chats);
     for (final chat in this.chats.all) {
@@ -311,7 +314,7 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
   // --- the people the routes reach (Net.byId: the account's own name, and FriendDirectory.peers) -------------------
   Peer get self => Peer(id: id, key: mine);
 
-  String? _peersOf;
+  List<Buddy>? _peersOf;
   Map<String, Peer> _peers = {};
 
   @override
@@ -323,10 +326,13 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
   @override
   Peer? byId(String id) {
     if (id == this.id && mine != null) return self;
-    if (_peersOf != list) {
-      _peersOf = list;
+    // The current list is replaced before its asynchronous disk write.
+    // Routing must see the new peers on the same notification.
+    final current = buddies.all;
+    if (!identical(_peersOf, current)) {
+      _peersOf = current;
       _peers = {
-        for (final p in peersOf(buddies.all, keys)) p['id']! as String: Peer(id: p['id']! as String, key: p['key']! as Uint8List, address: (p['address']! as String).isEmpty ? null : p['address']! as String),
+        for (final p in peersOf(current, keys)) p['id']! as String: Peer(id: p['id']! as String, key: p['key']! as Uint8List, address: (p['address']! as String).isEmpty ? null : p['address']! as String),
       };
     }
     return _peers[id];

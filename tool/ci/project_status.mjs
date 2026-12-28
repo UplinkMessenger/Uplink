@@ -51,7 +51,15 @@ export async function latest(repo, previous, get = request) {
   const prefix = repo + '/actions/';
   const path = 'workflows/' + projects[repo].workflow + '/runs?branch=main&event=push&status=completed&per_page=1';
   const [run] = (await get(prefix + path)).workflow_runs;
-  if (!run) throw Error('No completed push');
+  if (!run) {
+    // GitHub expires old runs even for projects with an unchanged default
+    // branch. Keep the original result and its date only for that exact tip.
+    if (previous?.repo === repo && /^[a-f0-9]{40}$/.test(previous.sha)) {
+      const tip = await get(repo + '/git/ref/heads/main');
+      if (tip.object?.type === 'commit' && tip.object.sha === previous.sha) return previous;
+    }
+    throw Error('No completed push for the current main commit');
+  }
   if (previous && (Number(previous.run) > run.id ||
       (previous.run === String(run.id) && Date.parse(previous.ended) >= Date.parse(run.updated_at)))) return previous;
   const jobs = [];

@@ -8,6 +8,9 @@ if [[ ${UPLINK_LIVE:-} != 1 ]]; then
 fi
 export UPLINK_TEST_CHROME="${CHROME_EXECUTABLE:-$(command -v google-chrome || command -v chromium || echo '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')}"
 [[ -x "$UPLINK_TEST_CHROME" ]] || { echo 'Set CHROME_EXECUTABLE to Chrome or Chromium.' >&2; exit 1; }
+# Flutter serves the browser test from its suite directory. Keep stdout
+# reserved for Flutter's machine events when the fleet runner is listening.
+node native/core/web/build.mjs web test/net >&2
 wrapper=$(mktemp -d)
 trap 'rm -f "$wrapper/chrome"; rmdir "$wrapper"' EXIT
 cat > "$wrapper/chrome" <<'EOF'

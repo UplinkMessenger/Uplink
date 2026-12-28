@@ -118,7 +118,7 @@ void main() {
       ('words', () => member.send(abuse)),
       ('a poll', () => member.sendPoll('who is it?', const PollSpec(options: ['nobody', abuse]))),
     ]) {
-      expect(send(), isTrue);
+      expect(await send(), isTrue);
       final id = member.messages.last.id;
       await reader.until((s) => (s['held'] as List).contains(id), 'the SDK never held $what');
       await until(() => other.heldMessages.any((h) => h.message.id == id), () => 'the app never held $what');

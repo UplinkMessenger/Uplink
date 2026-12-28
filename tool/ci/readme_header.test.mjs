@@ -50,6 +50,19 @@ test('individual failures, skipped and missing tests are distinct from passes',(
   assert.equal(run(result({issues:['bad coverage']})).ok,false);
 });
 
+test('a browser suite that fails to load leaves its inventory missing and cannot turn green',()=>{
+  const file = 'test/net/relay_media_browser_test.dart';
+  const others = all.filter(t=>t.file !== file);
+  const load = {file, name:'loading ' + file, outcome:'failed'};
+  const failed = result({tests:[...others,load],passed:others.length});
+  const report = run(failed);
+  assert.equal(report.ok,false);
+  assert.equal(totals(report.rows).missing,manifest[file].length);
+  assert.throws(()=>run({...failed, tests:[...others,load,load]}));
+  assert.throws(()=>run(result({tests:[...all,load]})));
+  assert.throws(()=>run({...failed, tests:[...others,{...load,outcome:'passed'}]}));
+});
+
 test('reject inconsistent reports instead of publishing guessed results',()=>{
   for (const changes of [
     {passed:0}, {expected:1}, {deferred:files}, {deferred:{unknown:1}},

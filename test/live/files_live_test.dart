@@ -402,7 +402,13 @@ void main() {
       }
       expect(head.length, 100);
       expect(openChunk(f.key, f.prefix, blob, 1, false, [...head.takeBytes(), ...await _rest(api, blob, FileSeal.chunk + FileSeal.tag + 100, 2 * (FileSeal.chunk + FileSeal.tag) - 1)]), data.sublist(FileSeal.chunk, 2 * FileSeal.chunk));
-      expect(await a.delete(space, a.of(space).files[blob] ?? mine), isTrue);
+      // The resumed upload was committed by the second install. The original
+      // owner's index still has the unfinished part until it reads that log.
+      await a.of(space).refresh();
+      final completed = a.of(space).files[blob];
+      expect(completed?.name, 'big.zip');
+      expect(await a.delete(space, completed!), isTrue);
+      expect(a.of(space).files.containsKey(blob), isFalse);
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
 
     // A chat space's attachment: sealed

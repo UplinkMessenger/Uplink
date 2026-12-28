@@ -1,7 +1,9 @@
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Directory;
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton, kSecondaryMouseButton;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,13 +14,19 @@ import 'package:ghost_messaging/inbox/merged_chats.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/sms.dart' show Conversation;
 import 'package:ghost_messaging/ui/chat/conversations.dart';
+import 'package:ghost_messaging/ui/chat/chat_rows.dart' show ChatSelection;
+import 'package:ghost_messaging/ui/assistant/mcp_image_panel.dart' show McpImageKind, McpImagePanel;
 import 'package:ghost_messaging/ui/chat/flat_line.dart';
 import 'package:ghost_messaging/ui/chat/merged_chat_ui.dart';
 import 'package:ghost_messaging/ui/chat/paste_images.dart';
+import 'package:ghost_messaging/ui/common/common.dart' show IconTap, RightClick;
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/people/me.dart' show NetworkMark;
+import 'package:ghost_messaging/vault/vault_screen.dart' show VaultScreen;
 
+import '../support/chat_vault.dart';
 import '../support/list_harness.dart';
+import '../support/mcp_images.dart';
 
 /// Only the rows a linked helper handed us. No sign-in, storage or transport.
 class _SignalRows extends Signal {
@@ -54,6 +62,9 @@ class _Net extends InboxNetwork {
   String identity = '@matt';
   bool online = true, nativeReplies = true, uploadsAllowed = false, editsAllowed = false;
   int reconnects = 0;
+  Future<bool> Function()? tryReconnect;
+  Future<void> Function()? loadHistory;
+  final voiceClips = <String>[];
   final archivedHere = <(String, bool)>[];
   String? watched;
 
@@ -62,6 +73,7 @@ class _Net extends InboxNetwork {
   @override
   Future<bool> reconnect() async {
     reconnects++;
+    if (tryReconnect case final retry?) return retry();
     online = true;
     notifyListeners();
     return true;
@@ -79,8 +91,10 @@ class _Net extends InboxNetwork {
   @override
   bool get canSendFiles => uploadsAllowed;
   @override
-  Future<void> sendFiles(String chatId, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async =>
-      uploads.add((chatId, [...paths], caption));
+  Future<void> sendFiles(String chatId, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async {
+    uploads.add((chatId, [...paths], caption));
+    if (voice) voiceClips.addAll(paths);
+  }
   @override
   bool canEdit(String chatId, InboxMessage m) => editsAllowed && m.mine;
   @override
@@ -93,7 +107,9 @@ class _Net extends InboxNetwork {
   @override
   List<InboxMessage> messagesOf(String chatId) => _messages[chatId] ?? const [];
   @override
-  Future<void> load(String chatId, {bool older = false}) async {}
+  bool holds(String chatId) => loadHistory == null;
+  @override
+  Future<void> load(String chatId, {bool older = false}) async => loadHistory?.call();
   @override
   Future<void> send(String chatId, String text) async {
     sent.add((chatId, text));
@@ -523,6 +539,11 @@ void main() {
 
     String words(WidgetTester t) => t.widget<EditableText>(field).controller.text;
 
+    Future<void> close(WidgetTester t) async {
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 6));
+    }
+
     test('a private row counts for unread but cannot expose a prior question, and a lasting file alone does not allow its caption', () {
       final signal = _SignalRows([
         InboxMessage(id: '1', text: 'Old question?', date: ago(20), mine: false, stays: true),
@@ -599,6 +620,191 @@ void main() {
       await press(t, send);
       expect(discord.sent, [('d-kev', 'for Discord')]);
       expect(telegram.sent, isEmpty);
+    });
+
+    testWidgets('a reaction image cannot land in the draft of a different app or outlive its source', (t) async {
+      app = chatWithImagePlugin();
+      final directory = pictureDirectory();
+      telegram.uploadsAllowed = discord.uploadsAllowed = true;
+      await open(t);
+      await t.enterText(field, 'for Discord');
+      Future<void> reaction(String text) async {
+        await t.longPress(find.text(text).first);
+        await settle(t);
+        final more = find.bySemanticsLabel('More reactions').first;
+        await t.ensureVisible(more);
+        await settle(t);
+        await press(t, more);
+        await press(t, find.text('Create a reaction image'));
+      }
+      await reaction('on telegram now');
+      expect(find.byType(McpImagePanel), findsNothing);
+      expect(find.text('Choose where to send this draft.'), findsOneWidget);
+      expect(words(t), 'for Discord');
+      await t.pump(const Duration(seconds: 6));
+      await settle(t);
+      await reaction('that game though');
+      discord._messages['d-kev'] = [discord._messages['d-kev']!.last];
+      discord.notifyChat('d-kev');
+      await finishImage(t, McpImageKind.reaction);
+      expect(find.text('The destination or draft changed. Try again.'), findsOneWidget);
+      expect(directory.listSync(), isEmpty);
+      expect(words(t), 'for Discord');
+      expect(telegram.uploads, isEmpty);
+      expect(discord.uploads, isEmpty);
+      await t.pump(const Duration(seconds: 6));
+      await settle(t);
+      await reaction('gg');
+      await finishImage(t, McpImageKind.reaction);
+      final file = directory.listSync().single;
+      expect(find.byKey(ValueKey(file.path)), findsOneWidget);
+      expect(discord.uploads, isEmpty);
+      telegram.hear('t-kev', 'newer again');
+      await settle(t);
+      await press(t, send);
+      expect(discord.uploads.single.$1, 'd-kev');
+      expect(discord.uploads.single.$2, [file.path]);
+      expect(discord.uploads.single.$3, 'for Discord');
+      expect(telegram.uploads, isEmpty);
+      await close(t);
+    });
+
+    testWidgets('a voice recording is uploaded once to its starting destination after another app becomes newer', (t) async {
+      discord.uploadsAllowed = true;
+      await open(t);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('ghost_messaging/sms'),
+        (call) async => switch (call.method) {
+          'voiceStart' => {'ok': true, 'seconds': 15},
+          'voiceLevel' => .1,
+          'voiceFinish' => {'path': 'clip.m4a'},
+          _ => null,
+        },
+      );
+      await press(t, find.byKey(const ValueKey('composer-mic')));
+      telegram.hear('t-kev', 'new while recording');
+      await settle(t);
+      await press(t, find.byWidgetPredicate((w) => w is IconTap && w.label == 'Send voice message'));
+      expect(discord.uploads.single.$1, 'd-kev');
+      expect(discord.voiceClips, ['clip.m4a']);
+      expect(telegram.uploads, isEmpty);
+      await close(t);
+    });
+
+    testWidgets('the Vault preview and successful handoff both use the shown linked destination', (t) async {
+      app = chatWithVault();
+      await open(t);
+      await press(t, find.byKey(const ValueKey('composer-vault')));
+      final chat = t.widget<VaultScreen>(find.byType(VaultScreen)).chat!;
+      expect(chat.destination, contains('Discord · @matt'));
+      await chat.send('Shared card');
+      expect(discord.sent, [('d-kev', 'Shared card')]);
+      expect(telegram.sent, isEmpty);
+      await close(t);
+    });
+
+    testWidgets('a refused and a failed reconnect both keep the original draft for a deliberate retry', (t) async {
+      await open(t);
+      await t.enterText(field, 'continue later');
+      discord.online = false;
+      discord.notifyChat('d-kev');
+      await settle(t);
+      for (final error in [false, true]) {
+        discord.tryReconnect = () async {
+          if (error) throw StateError('No network');
+          return false;
+        };
+        await press(t, find.text('Retry on Discord'));
+        expect(find.text('Still offline. Your draft stays here.'), findsOneWidget);
+        expect(words(t), 'continue later');
+        await t.pump(const Duration(seconds: 6));
+        await settle(t);
+      }
+      expect(discord.reconnects, 2);
+      expect(discord.sent, isEmpty);
+      expect(telegram.sent, isEmpty);
+      await close(t);
+    });
+
+    testWidgets('a draft started without service cannot overwrite a parked reply on reconnection', (t) async {
+      await open(t);
+      final box = t.state<InboxComposerState>(find.byType(InboxComposer));
+      final question = merged.messagesOf(person).firstWhere((m) => m.via == 'discord');
+      box.reply(question);
+      await settle(t);
+      await t.enterText(field, 'saved reply');
+      await press(t, pill);
+      await press(t, find.text('Telegram').last);
+      await t.enterText(field, 'typing');
+      await t.enterText(field, '');
+      telegram.online = discord.online = false;
+      discord.notifyChat('d-kev');
+      await settle(t);
+      expect(find.text('Choose an app'), findsOneWidget);
+      await t.enterText(field, 'not addressed yet');
+      discord.online = true;
+      discord.notifyChat('d-kev');
+      await settle(t);
+      box.reply(question);
+      await settle(t);
+      expect(find.text('Choose where to send this draft.'), findsOneWidget);
+      await t.pump(const Duration(seconds: 6));
+      await settle(t);
+      await press(t, pill);
+      expect(find.text('Choose where to send this draft.'), findsOneWidget);
+      await press(t, find.text('Discord').last);
+      expect(find.textContaining('already a draft there'), findsOneWidget);
+      expect(words(t), 'not addressed yet');
+      await t.pump(const Duration(seconds: 6));
+      await settle(t);
+      await t.enterText(field, '');
+      await settle(t);
+      await press(t, pill);
+      await press(t, find.text('Discord').last);
+      expect(words(t), 'saved reply');
+      expect(find.byType(InboxReplyBar), findsOneWidget);
+      expect(discord.sent, isEmpty);
+      expect(discord.replied, isEmpty);
+      await close(t);
+    });
+
+    testWidgets('an open destination menu is stale after account replacement', (t) async {
+      await open(t);
+      await t.enterText(field, 'still for Discord');
+      await press(t, pill);
+      telegram.identity = 'changed';
+      await press(t, find.text('Telegram').last);
+      expect(find.text('The destination changed. Please try again.'), findsOneWidget);
+      expect(words(t), 'still for Discord');
+      expect(find.descendant(of: pill, matching: find.text('Discord')), findsOneWidget);
+      expect(telegram.sent, isEmpty);
+      await close(t);
+    });
+
+    testWidgets('a composer reused in a new conversation releases both the reply and the draft parked elsewhere', (t) async {
+      ListPhone([]).install();
+      final sheet = await loadSheet(t);
+      Future<void> show(InboxNetwork network, String id) => pumpScreen(t, sheet, Align(
+        alignment: Alignment.bottomCenter, child: InboxComposer(network: network, chatId: id, title: 'Kevin'),
+      ), app);
+      await show(merged, person);
+      final box = t.state<InboxComposerState>(find.byType(InboxComposer));
+      await t.enterText(field, 'draft for Discord');
+      box.reply(merged.messagesOf(person).first);
+      await settle(t);
+      await t.enterText(field, 'reply for Telegram');
+      expect(find.byType(InboxReplyBar), findsOneWidget);
+      await show(telegram, 't-jo');
+      expect(t.state<InboxComposerState>(find.byType(InboxComposer)), same(box));
+      expect(words(t), isEmpty);
+      expect(find.byType(InboxReplyBar), findsNothing);
+      await show(merged, person);
+      await press(t, pill);
+      await press(t, find.text('Discord').last);
+      expect(words(t), isEmpty);
+      expect(discord.sent, isEmpty);
+      expect(telegram.sent, isEmpty);
+      await close(t);
     });
 
     testWidgets('a disconnected writer keeps the file and text through reconnect without an automatic send', (t) async {
@@ -754,18 +960,115 @@ void main() {
       expect(telegram.sent, isEmpty);
     });
 
+    testWidgets('a desktop drag quotes the exact highlighted word directly from the secondary menu', (t) async {
+      RightClick.watch();
+      ChatSelection.selectable = true;
+      addTearDown(() => ChatSelection.selectable = null);
+      ListPhone([]).install();
+      await pumpScreen(t, await loadSheet(t), InboxChatScreen(network: merged, chatId: person), app,
+          platform: 'desktop', size: const Size(1000, 800));
+      final line = t.renderObject<RenderParagraph>(
+          find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText() == 'on telegram now'));
+      final rect = line.getBoxesForSelection(const TextSelection(baseOffset: 3, extentOffset: 11)).first.toRect();
+      final drag = await t.startGesture(line.localToGlobal(rect.centerLeft + const Offset(1, 0)), kind: PointerDeviceKind.mouse);
+      await t.pump();
+      await drag.moveTo(line.localToGlobal(rect.centerRight - const Offset(1, 0)));
+      await t.pump();
+      await drag.up();
+      await t.pump();
+      await t.tapAt(line.localToGlobal(rect.center), kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await settle(t);
+      expect(find.byKey(const ValueKey('choice-Copy selection')), findsOneWidget);
+      await press(t, find.byKey(const ValueKey('choice-Reply to selection')));
+      expect(find.byType(LinkedExcerptPage), findsNothing);
+      expect(find.text('> telegram'), findsOneWidget);
+      expect(find.descendant(of: pill, matching: find.text('Telegram')), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('a stale reply action cannot adopt the replacement account', (t) async {
+      await open(t);
+      await t.longPress(find.text('on telegram now'));
+      await settle(t);
+      telegram.identity = 'another';
+      await press(t, find.text('Reply'));
+      expect(find.text('The original conversation changed. Select the message again.'), findsOneWidget);
+      expect(find.byType(InboxReplyBar), findsNothing);
+      await close(t);
+    });
+
+    testWidgets('a proposed answer from a deep link follows the specified message rather than the newest account', (t) async {
+      ListPhone([]).install();
+      final target = merged.messagesOf(person).firstWhere((m) => m.via == 'telegram');
+      await pumpScreen(t, await loadSheet(t), InboxChatScreen(network: merged, chatId: person,
+          showMessage: target.id, response: 'Suggested reply'), app);
+      await settle(t);
+      expect(words(t), 'Suggested reply');
+      expect(find.byType(InboxReplyBar), findsOneWidget);
+      expect(find.descendant(of: pill, matching: find.text('Telegram')), findsOneWidget);
+      await press(t, send);
+      expect(telegram.replied, [('t-kev', '1', 'Suggested reply')]);
+      expect(discord.replied, isEmpty);
+      await close(t);
+    });
+
+    Future<void> selectExcerpt(WidgetTester t) async {
+      await t.longPress(find.text('on telegram now'));
+      await settle(t);
+      await press(t, find.text('Reply to selection'));
+      expect(find.byType(LinkedExcerptPage), findsOneWidget);
+      final editor = t.widget<EditableText>(field);
+      expect(editor.readOnly, isTrue);
+      editor.controller.selection = const TextSelection(baseOffset: 3, extentOffset: 11);
+      await settle(t);
+    }
+
+    testWidgets('editing the selected excerpt keeps the native reply anchored to its original message', (t) async {
+      await open(t);
+      await selectExcerpt(t);
+      await press(t, find.byKey(const ValueKey('linked-quote-selection')));
+      await t.enterText(field, 'Yes');
+      await press(t, find.text('Edit plain-text quote'));
+      expect(words(t), '> telegram\nYes');
+      expect(find.byType(InboxReplyBar), findsOneWidget);
+      await t.enterText(field, '> gram\nYes');
+      await press(t, send);
+      expect(telegram.replied, [('t-kev', '1', '> gram\nYes')]);
+      expect(telegram.sent, isEmpty);
+      expect(discord.sent, isEmpty);
+      await close(t);
+    });
+
+    for (final after in [false, true]) {
+      testWidgets('removing a selected message ${after ? 'after' : 'before'} accepting it blocks the quote', (t) async {
+        await open(t);
+        await selectExcerpt(t);
+        if (after) {
+          await press(t, find.byKey(const ValueKey('linked-quote-selection')));
+          await t.enterText(field, 'not sent');
+        }
+        telegram._messages['t-kev'] = [];
+        if (after) {
+          telegram.notifyChat('t-kev');
+          await settle(t);
+          await press(t, send);
+          expect(words(t), 'not sent');
+        } else {
+          await press(t, find.byKey(const ValueKey('linked-quote-selection')));
+          expect(find.byType(InboxReplyBar), findsNothing);
+        }
+        expect(find.text('This message is unavailable.'), findsOneWidget);
+        expect(telegram.replied, isEmpty);
+        expect(discord.sent, isEmpty);
+        await close(t);
+      });
+    }
+
     for (final native in [true, false]) {
       testWidgets('only the selected words go to the original app (native replies: $native)', (t) async {
         telegram.nativeReplies = native;
         await open(t);
-        await t.longPress(find.text('on telegram now'));
-        await settle(t);
-        await press(t, find.text('Reply to selection'));
-        expect(find.byType(LinkedExcerptPage), findsOneWidget);
-        final editor = t.widget<EditableText>(field);
-        expect(editor.readOnly, isTrue);
-        editor.controller.selection = const TextSelection(baseOffset: 3, extentOffset: 11);
-        await settle(t);
+        await selectExcerpt(t);
         await press(t, find.byKey(const ValueKey('linked-quote-selection')));
         expect(find.text('> telegram'), findsOneWidget);
         await t.enterText(field, 'Yes');
@@ -838,6 +1141,123 @@ void main() {
       expect(discord.sent, isEmpty);
       await t.pumpWidget(const SizedBox());
       await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('an unavailable shared history can be retried and searched without opening any attachments', (t) async {
+      final pending = Completer<void>();
+      var attempts = 0;
+      telegram.loadHistory = () async {
+        if (++attempts == 1) throw StateError('Disconnected');
+        await pending.future;
+        telegram._messages['t-kev'] = [
+          InboxMessage(id: 'today', text: '', date: DateTime.now(), mine: true, media: const [
+            InboxMedia(kind: 'photo', fileId: 1),
+            InboxMedia(kind: 'video', fileId: 2),
+            InboxMedia(kind: 'audio', fileId: 3),
+            InboxMedia(kind: 'file', fileId: 4),
+          ]),
+          InboxMessage(id: 'earlier', text: 'https://example.org/earlier', date: ago(60 * 48), mine: false),
+        ];
+        telegram.notifyChat('t-kev');
+      };
+      ListPhone([]).install();
+      await pumpScreen(t, await loadSheet(t), LinkedSharedPage(person: person), app, size: const Size(900, 850));
+      await settle(t);
+      expect(find.text('No shared files or links here'), findsOneWidget);
+      await press(t, find.text('Couldn’t load some chats. Retry'));
+      expect(attempts, 2);
+      expect(find.text('No shared files or links here'), findsNothing);
+      pending.complete();
+      await settle(t);
+      for (final label in ['Photo', 'Video', 'Audio', 'File', 'https://example.org/earlier']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.textContaining(' · You · '), findsNWidgets(4));
+      await press(t, find.byKey(const ValueKey('linked-shared-date')));
+      await press(t, find.text('Today').last);
+      expect(find.text('https://example.org/earlier'), findsNothing);
+      expect(find.text('Photo'), findsOneWidget);
+      await t.enterText(field, 'missing');
+      await settle(t);
+      expect(find.text('No matches'), findsOneWidget);
+      expect(telegram.opened, isEmpty);
+      await close(t);
+    });
+
+    testWidgets('catch-up from the list captures unread items without marking any conversation read', (t) async {
+      ListPhone([]).install();
+      telegram.hear('t-kev', 'Shall we meet now?');
+      await pumpScreen(t, await loadSheet(t), const Text('Inbox'), app);
+      showMergedMenu(t.element(find.text('Inbox')), person);
+      await settle(t);
+      await press(t, find.text('Since you last read'));
+      expect(find.text('Shall we meet now?'), findsOneWidget);
+      expect(telegram.read, isEmpty);
+      expect(discord.read, isEmpty);
+      await close(t);
+    });
+
+    testWidgets('a shared phone link names its sender and jumps into the linked conversation from the list', (t) async {
+      const number = '+15551238888';
+      const link = 'https://example.org/invite';
+      final conversation = ListPhone.conversation(8, number, link, name: 'Kev Mobile', minutes: 2);
+      ListPhone([conversation])
+        ..messages[8] = [
+          {'id': 42, 'kind': 'sms', 'address': number, 'body': link, 'date': ago(2).millisecondsSinceEpoch, 'outgoing': false},
+        ]
+        ..install();
+      ChatLinks.instance.link(first, 'text:$number');
+      merged.noteTexts([_conversation(conversation)]);
+      await pumpScreen(t, await loadSheet(t), const Text('Inbox'), app, size: const Size(620, 1000));
+      showMergedMenu(t.element(find.text('Inbox')), person);
+      await settle(t);
+      await press(t, find.text('Shared files and links'));
+      expect(find.textContaining('Kev Mobile'), findsOneWidget);
+      await press(t, find.text(link));
+      final screen = t.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+      expect(screen.chatId, person);
+      expect(screen.showMessage, merged.messagesOf(person).singleWhere((m) => m.text == link).id);
+      await close(t);
+    });
+
+    testWidgets('an item removed after search cannot open a replacement chat', (t) async {
+      const link = 'https://example.org/older';
+      discord.hear('d-kev', link);
+      ListPhone([]).install();
+      await pumpScreen(t, await loadSheet(t), const Text('Inbox'), app);
+      showMergedMenu(t.element(find.text('Inbox')), person);
+      await settle(t);
+      await press(t, find.text('Shared files and links'));
+      // The old result is still on screen. Before the next frame the
+      // account has been replaced, including a message with the same id.
+      discord.identity = 'work';
+      await press(t, find.text(link));
+      expect(find.text('This message is unavailable.'), findsOneWidget);
+      expect(find.byType(InboxChatScreen), findsNothing);
+      await close(t);
+    });
+
+    testWidgets('a shared item in a different source reveals its context and keeps the current reply', (t) async {
+      const link = 'https://example.org/discord';
+      discord.hear('d-kev', link);
+      await open(t);
+      final state = t.state<InboxComposerState>(find.byType(InboxComposer));
+      state.reply(merged.messagesOf(person).firstWhere((m) => m.via == 'telegram'));
+      await settle(t);
+      await t.enterText(field, 'for Telegram');
+      await press(t, find.byKey(const ValueKey('linked-source')));
+      await press(t, find.text('Telegram').last);
+      expect(find.text('that game though'), findsNothing);
+      await press(t, find.byKey(const ValueKey('merged-menu')));
+      await press(t, find.text('Shared files and links'));
+      await press(t, find.text(link));
+      expect(find.byKey(const ValueKey('clear-linked-source')), findsNothing);
+      expect(find.text('that game though'), findsOneWidget);
+      expect(words(t), 'for Telegram');
+      await press(t, send);
+      expect(telegram.replied, [('t-kev', '1', 'for Telegram')]);
+      expect(discord.sent, isEmpty);
+      await close(t);
     });
 
     testWidgets('a shared search combines sender, file type and local calendar dates across apps', (t) async {

@@ -65,6 +65,7 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['open plugins from settings'], Lucide.store),
   (['in a linked chat'], Lucide.messageSquare),
   (['share encrypted parts of a file'], Lucide.folder),
   (['the optional torrents plugin'], Lucide.magnet),

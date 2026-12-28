@@ -127,10 +127,9 @@ class NavRail extends StatelessWidget {
 
   /// The circles and workspaces in the person's order with the folders among them, then the places under them; each one taken and
   /// dropped by [_RailEntry].
-  List<Widget> _arranged(BuildContext context, RailOrder order, List<NavItem> rings) {
+  List<Widget> _arranged(BuildContext context, RailOrder order, List<NavItem> rings, List<String> present, List<core.RailSlot> slots) {
     final t = context.tokens;
     final ring = t.len('app-rail-ring');
-    final present = _present;
     late final Map<String, _Thing> byKey;
     List<Choice> choices(String key) => _folderChoices(context, order, present, key, byKey);
     byKey = {
@@ -191,7 +190,7 @@ class NavRail extends StatelessWidget {
     }
 
     final out = <Widget>[];
-    for (final (:folder, :items) in order.arrange(present)) {
+    for (final (:folder, :items) in slots) {
       switch (folder) {
         case null:
           out.add(thing(items.single));
@@ -346,18 +345,21 @@ class NavRail extends StatelessWidget {
                 // In the person's own order, with their folders.
                 child: ListenableBuilder(
                   listenable: order,
-                  builder: (context, _) =>
-                      // Dropped somewhere, a circle goes there and the others make room for it.
-                      GlideScope(
-                        order: [for (final slot in order.arrange(_present)) slot.folder?.id ?? slot.items.single],
-                        child: CustomScrollView(key: const PageStorageKey('rail-circles'), slivers: [
-                          ...head,
-                          SliverPadding(
-                            padding: EdgeInsets.only(bottom: footRoom),
-                            sliver: SliverList.list(children: [...beforeCircles, ..._arranged(context, order, rings)]),
-                          ),
-                        ]),
-                      ),
+                  builder: (context, _) {
+                    // Use one ordering from the core for both the animation and the rows it moves.
+                    final present = _present;
+                    final slots = order.arrange(present);
+                    return GlideScope(
+                      order: [for (final slot in slots) slot.folder?.id ?? slot.items.single],
+                      child: CustomScrollView(key: const PageStorageKey('rail-circles'), slivers: [
+                        ...head,
+                        SliverPadding(
+                          padding: EdgeInsets.only(bottom: footRoom),
+                          sliver: SliverList.list(children: [...beforeCircles, ..._arranged(context, order, rings, present, slots)]),
+                        ),
+                      ]),
+                    );
+                  },
                 ),
               )),
             ),

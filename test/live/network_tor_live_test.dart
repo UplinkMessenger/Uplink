@@ -16,7 +16,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart' show MeError;
@@ -32,6 +31,7 @@ import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/site.dart';
 
 import '../../tool/ci/journey_step.dart';
+import '../support/hub_pair.dart';
 import '../support/listed_friends.dart';
 import 'live_kit.dart';
 
@@ -138,12 +138,21 @@ void main() {
     print(JourneyStep.torLookup.marker);
     t = DateTime.now();
     final nobody = 'nobody${NetCrypto.hex(NetCrypto.randomBytes(5))}';
-    final seat = AppCore();
-    final homes = Homes(signer: KeysSigner(NetKeys.generate()), read: (_) => '', write: (_, _) {}, dial: _tunnelDial, core: seat);
+    // A qualified name is looked up from a connected account. Give it a
+    // non-federating home so only the real lookup goes through the onion.
+    final local = MemoryHub();
+    final home = HubCarrier(url: local.url, signer: KeysSigner(NetKeys.generate()), dial: local.dial);
+    addTearDown(home.dispose);
+    final homes = Homes(signer: home.signer, read: (_) => '', write: (_, _) {}, dial: _tunnelDial, core: home.core)..attach(home);
     addTearDown(homes.dispose);
-    final friends = Buddies(ListedFriends(), seat: seat);
+    unawaited(home.start());
+    await until(() => home.state.value == CarrierState.up, () => 'the local home did not connect');
+    final friends = Buddies(ListedFriends(), seat: home.core);
+    addTearDown(friends.dispose);
     await friends.start();
+    final beforeLookup = _connections.length;
     await expectLater(friends.add('$nobody@$backendHost'), throwsA(isA<MeError>().having((e) => e.message, 'message', startsWith('Nobody has the username'))));
+    expect(_connections.skip(beforeLookup).any((c) => c.host == backendHost && c.onion == onion), isTrue);
     print('a username looked up at the box through Tor in ${DateTime.now().difference(t).inMilliseconds} ms');
     expect(_connections.where((c) => c.host == backendHost).toList().reversed.take(2).map((c) => c.onion), [onion, onion], reason: 'each asked at the onion: $_connections');
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 8)));

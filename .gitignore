@@ -82,3 +82,4 @@ app.*.map.json
 # The core for a browser (native/core/web/build.mjs)
 /web/uplink_core.*
 /test/browser/uplink_core.*
+/test/net/uplink_core.*

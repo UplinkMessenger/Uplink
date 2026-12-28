@@ -93,6 +93,20 @@ test('query the correct workflow, handle pagination, reruns and stale responses'
   assert.equal(paths.length, 8);
 });
 
+test('expired runs preserve the actual result only for the same project and main tip', async () => {
+  const report = summarize(repo, { ...run, conclusion:'failure' }, [job]);
+  const expired = async path => {
+    if (path.includes('/workflows/')) return { workflow_runs:[] };
+    assert.equal(path, 'sdk/git/ref/heads/main');
+    return { object:{ type:'commit', sha:run.head_sha } };
+  };
+  assert.equal(await latest(repo, report, expired), report);
+  for (const old of [undefined, { ...report, repo:'unity' }, { ...report, sha:'b'.repeat(40) }]) {
+    await assert.rejects(latest(repo, old, expired), /No completed push/);
+  }
+  await assert.rejects(latest(repo, report, async () => { throw Error('GitHub HTTP 503'); }), /HTTP 503/);
+});
+
 test('old project links resolve only for renamed repositories', () => {
   assert.equal(projectName('uplink-sdk'), 'sdk');
   for (const key of ['uplink-team-plugins', 'uplink-glacier-flutter', '../sdk', 'constructor', null]) {

@@ -107,14 +107,17 @@ void main() {
           debugPrintSynchronously(JourneyStep.filesSearch.marker);
           await pumpScreen(tester, sheet, FilesSpaceScreen(channel: space, store: recipient), AppState());
           final row = find.byKey(ValueKey('file-${received.id}'));
+          // Opening the screen refreshes the log and asks the core for its
+          // sorted page. The carrier can notify us before either has arrived.
+          await waitForUi(tester, '$name in the Files list', () => row.evaluate().isNotEmpty);
           expect(row, findsOneWidget);
           await tester.tap(find.byKey(const ValueKey('files-search-open')));
           await settle(tester);
           await tester.enterText(find.byType(EditableText).first, 'no-match');
-          await settle(tester);
+          await waitForUi(tester, 'hide $name for an unrelated query', () => row.evaluate().isEmpty);
           expect(row, findsNothing);
           await tester.enterText(find.byType(EditableText).first, name);
-          await settle(tester);
+          await waitForUi(tester, 'find $name by its name', () => row.evaluate().isNotEmpty);
           expect(row, findsOneWidget);
           debugPrintSynchronously(JourneyStep.filesDownload.marker);
           final saved = await networkStep(tester, () => recipient.fetch(space, received));

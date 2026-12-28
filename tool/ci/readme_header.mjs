@@ -23,12 +23,23 @@ export function summarize(manifest, result, run, sha) {
   assert.ok(relays && relays === result.relays.length);
   const key = (file,name) => JSON.stringify([file,name]);
   const results = new Map();
+  const loadFailures = new Set();
   for (const t of result.tests) {
+    // Flutter reports a suite load failure as a synthetic case. Leave its
+    // named cases missing and the report red, without publishing log text.
+    if (t.outcome === 'failed' && Object.hasOwn(manifest,t.file) && t.name === 'loading ' + t.file) {
+      assert.ok(!loadFailures.has(t.file) && !Object.hasOwn(result.deferred,t.file), 'Invalid suite load failure');
+      loadFailures.add(t.file);
+      continue;
+    }
     const id = key(t.file,t.name);
     assert.ok(!results.has(id) && !t.hidden, 'Duplicate or hidden live case');
     results.set(id,t.outcome === 'passed' ? 'passed' : t.outcome === 'failed' ? 'failed' : 'missing');
   }
   const deferred = new Map(Object.entries(result.deferred));
+  for (const file of loadFailures) {
+    assert.ok(!manifest[file].some(name => results.has(key(file,name))), 'Cases ran in a failed suite');
+  }
   const rows = Object.entries(manifest).map(([file,names]) => {
     const label = labels[file.split('/').pop().replace(/(_live)?_test\.dart$/,'')];
     assert.ok(label && names.length && names.length === new Set(names).size, 'Check the test inventory and labels');
