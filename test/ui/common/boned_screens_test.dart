@@ -9,6 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/plugins/embeds.dart';
 import 'package:ghost_messaging/chat/stickers.dart';
+import 'package:ghost_messaging/ui/common/avatar.dart' show Avatar;
 import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/people/contacts.dart';
 import 'package:ghost_messaging/ui/people/profile_card.dart' show FaceToProfile;
@@ -208,16 +209,22 @@ void main() {
             ..install();
           final state = AppState()..set('contacts_view', view);
           await pumpScreen(tester, sheet, const ContactsScreen(), state, size: size, platform: platform, direction: way);
-          final faces = find.byType(FaceToProfile);
-          final first = tester.getRect(faces.first);
-          final columns = faces.evaluate().takeWhile((e) => tester.getRect(find.byWidget(e.widget)).top == first.top).length;
+          // Only loaded contacts have a profile action. Measure the avatar in both states.
+          final loading = find.byWidgetPredicate((w) => w is Boned && w.label == 'Reading your contacts…');
+          final placeholders = find.descendant(of: loading, matching: find.byType(Avatar));
+          expect(placeholders, findsWidgets);
+          expect(find.descendant(of: loading, matching: find.byType(FaceToProfile)), findsNothing);
+          final first = tester.getRect(placeholders.first);
+          final columns = placeholders.evaluate().takeWhile((e) => tester.getRect(find.byWidget(e.widget)).top == first.top).length;
           final name = 'contacts-$view-$platform-${way.name}';
-          final before = [for (var i = 0; i < columns * 2; i++) tester.getRect(faces.at(i))];
+          final before = [for (var i = 0; i < columns * 2; i++) tester.getRect(placeholders.at(i))];
           await shot('$name-bones');
           phone.release();
           await settle(tester);
           await shot('$name-real');
           expect(find.bySemanticsLabel('Reading your contacts…'), findsNothing);
+          expect(loading, findsNothing);
+          final faces = find.descendant(of: find.byType(FaceToProfile), matching: find.byType(Avatar));
           for (var i = 0; i < before.length; i++) {
             expect(tester.getRect(faces.at(i)), rectMoreOrLessEquals(before[i], epsilon: .01), reason: '$name, contact $i');
           }

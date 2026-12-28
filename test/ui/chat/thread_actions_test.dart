@@ -1053,6 +1053,21 @@ void main() {
     });
   }
 
+  testWidgets('a voice message identifies its sender by address when the thread has no contacts', (t) async {
+    phone = _Phone()
+      ..messages.add({
+        ..._line('', mine: false, kind: 'mms'),
+        'parts': [
+          {'id': 20, 'type': 'audio/aac', 'name': 'audio.aac'},
+        ],
+      })
+      ..install();
+    await pumpScreen(t, await loadSheet(t), const ThreadScreen(thread: 9, people: []), AppState());
+    final bubble = t.widget<VoiceBubble>(find.byType(VoiceBubble));
+    expect(bubble.speaker?.address, _mayaAddress);
+    await close(t);
+  });
+
   testWidgets('a transcript presents incoming and sent media in order, with the phone reaction attribution', (t) async {
     await open(
       t,
