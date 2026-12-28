@@ -172,7 +172,7 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
     was._claimed = false;
     all.add(f);
     addTearDown(f.stop);
-    await f._start(claim: false, chats: await was.chats.oldForm());
+    await f._start(claim: false, chats: was._closedChats);
     return f;
   }
 
@@ -259,8 +259,16 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
     await until(() => hub.state.value == CarrierState.up, () => '${relay.code}: never came back: ${hub.problem}', within: const Duration(seconds: 30));
   }
 
+  // The fixture uses an in-memory store. Disposing the hub ends its core,
+  // so a later export would read a fresh, empty store.
+  Uint8List? _closedChats;
+
   /// The app closed: everything stops, its username kept for the same install opened again ([reopen]).
-  Future<void> close() => stop(release: false);
+  Future<void> close() async {
+    if (_stopped) return;
+    _closedChats = await chats.oldForm();
+    await stop(release: false);
+  }
 
   /// Stops everything; gives the username up first unless [release] is false.
   Future<void> stop({bool release = true}) async {

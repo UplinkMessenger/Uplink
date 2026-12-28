@@ -231,12 +231,12 @@ void main() {
     await close(t);
   });
 
-  for (final destination in ['account', 'network', 'original']) {
+  for (final destination in ['account', 'network', 'linked account', 'original']) {
     testWidgets('A refused plain message respects the current $destination destination', (t) async {
       final app = AppState();
       MergedChats? merged;
       String? linkedId;
-      if (destination == 'network') {
+      if (destination == 'network' || destination == 'linked account') {
         ChatLinks.reset(app);
         MergedChats.reset();
         final other = FakeNetwork('discord', 'Discord', [
@@ -260,8 +260,8 @@ void main() {
       await tap(t, key('send'));
       expect(network.sent, [('chat', 'Personal draft')]);
       expect(t.widget<EditableText>(field).controller.text, isEmpty);
-      if (destination == 'account') network.identity = 'replaced';
-      if (merged != null) {
+      if (destination == 'account' || destination == 'linked account') network.identity = 'replaced';
+      if (merged != null && destination == 'network') {
         merged.choose(linkedId!, 'discord:office');
         await settle(t);
         expect(merged.target(linkedId), 'discord:office');

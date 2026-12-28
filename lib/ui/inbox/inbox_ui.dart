@@ -4118,9 +4118,13 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       final delivered = e is LinkedCaptionFailed;
       failure = delivered ? core.NoWay.captionLeft : core.NoWay.refused;
       if (!mounted || composer != (_n, widget.chatId, widget.thread)) return;
-      // A more recent arrival is not a choice to abandon a failed draft.
-      // An explicit switch, on the other hand, must never refill the new box.
-      final same = merged != null ? choice == ChatLinks.instance.chosen(widget.chatId) && (_held == null || _held == to)
+      // Replies belong to their original source even if the default changes.
+      // Re-resolve the captured account and link before restoring anything.
+      // A deliberate composer switch bumps the revision checked below.
+      final same = merged != null
+          ? to != null && (_held == null || _held == to) &&
+              (replying != null || choice == ChatLinks.instance.chosen(widget.chatId)) &&
+              merged.destination(widget.chatId, address: to.endpoint.address, source: replying) == to
           : target == null ? sentTo == _mediaDestination
           : _source(target) == bound && identity != null && core.draftSame(identity, _accountOf(bound)!);
       final back = core.draftReturn(written: text, left: _text.text, outcome: (

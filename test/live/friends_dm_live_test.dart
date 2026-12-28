@@ -303,10 +303,13 @@ void main() {
     await until(() => b.buddyNamed(a.username)?.name == 'Ada Live', () => 'the new name never reached Sydney: ${b.buddyNamed(a.username)?.name}');
     // A vouches that B is who they say (GMFB-33): B's app counts it.
     await a.buddies.vouch(a.buddies.friends.single);
-    expect(a.buddies.vouchRunsOut(a.buddies.friends.single), isNotNull);
+    // Reading the profile starts the Rust subscription. Its first result
+    // arrives after the vouch command has completed.
+    await until(() => a.buddies.vouchRunsOut(a.buddies.friends.single) != null, () => 'the vouch never showed an expiry in London');
     await until(() => b.buddies.vouchersOf(null).any((v) => v.id == a.id), () => 'the vouch never counted in Sydney: ${b.buddies.vouchersOf(null).map((v) => v.username)}');
     // And taken back.
     await a.buddies.vouch(a.buddies.friends.single, on: false);
+    await until(() => a.buddies.vouchRunsOut(a.buddies.friends.single) == null, () => 'the withdrawal never cleared the expiry in London');
     await until(() => b.buddies.vouchersOf(null).isEmpty, () => 'the vouch taken back never reached Sydney');
   }, skip: unlessLive, timeout: _three);
 }
