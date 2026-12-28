@@ -183,6 +183,11 @@ test('only trusted main workflow code can publish project graphics', () => {
   const job = workflow.jobs.publish;
   assert.match(job.if, /github\.repository == 'UplinkMessenger\/Uplink' && github\.ref == 'refs\/heads\/main'/);
   assert.equal(job.steps[0].with['persist-credentials'], false);
+  const artwork = job.steps.find(step => step.with?.repository === 'UplinkMessenger/website');
+  assert.equal(artwork.with.ref, 'main');
+  assert.equal(artwork.with.path, 'website');
+  assert.equal(artwork.with['persist-credentials'], false);
+  assert.equal(artwork.with['sparse-checkout'], '/public/tests/');
   assert.equal(job.steps.at(-1).run, 'bash tool/ci/publish_projects.sh');
   assert.match(read('tool/ci/publish_projects.sh'), /push origin HEAD:refs\/heads\/project-status/);
 });

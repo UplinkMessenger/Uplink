@@ -179,8 +179,14 @@ void main() {
       await pumpScreen(tester, sheet, const ConversationsScreen(), classicListState()..setFlag('plugin_spam', false));
       // No section of a plugin's: the toggle has Messages and Voice alone (Voice is always a tab since 2026-11-15).
       expect(tester.widget<SectionTabs>(find.byType(SectionTabs)).sections, isEmpty);
-      expect(find.byType(FilterButton), findsNothing);
+      // Hidden chats uses the same menu even when all plugin filters are off.
+      final filter = find.byType(FilterButton);
+      expect(tester.widget<FilterButton>(filter).hidden, 0);
       expect(find.byType(ConversationRow), findsNWidgets(6));
+      await tester.tap(filter);
+      await settle(tester);
+      expect(find.text('Hidden chats'), findsOneWidget);
+      expect(find.text('Spam'), findsNothing);
       expect(listed.asked, isEmpty);
     });
 
