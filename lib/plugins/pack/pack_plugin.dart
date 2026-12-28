@@ -9,6 +9,7 @@ import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../art/app_icon.dart';
 import '../../sms.dart';
 import '../plugin.dart';
+import '../torrents.dart';
 import '../registry.dart';
 import 'call_media.dart';
 import 'format.dart';
@@ -101,7 +102,9 @@ class PackPlugin extends UplinkPlugin {
         Slots.messageMenu.fill((place, prefs) => _offered('conversation.message.menu', place.facts, place.tags, prefs, hasSection: false)),
     ]);
     _incoming = List.unmodifiable(<IncomingRule>[if (_layout.incoming) _incomingRule]);
-    _settings = List.unmodifiable([for (final (i, s) in pack.settings.indexed) _setting(i, s)]);
+    _settings = pack.core == CoreFeature.torrents && source == PluginSource.reviewed && approval != null
+        ? TorrentsPlugin.settings
+        : List.unmodifiable([for (final (i, s) in pack.settings.indexed) _setting(i, s)]);
     _adds = List.unmodifiable(packAdds(pack));
     _reaches = List.unmodifiable(packReaches(pack));
   }

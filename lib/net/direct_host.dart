@@ -65,13 +65,7 @@ mixin DirectHost implements rust.Host {
   @override
   void directNetwork() => localNode?.node.networkChanged();
   @override
-  void directAllow(String node, bool allow) {
-    if (allow) {
-      localNode?.node.allow(node, const {P2pChannel.packets});
-    } else {
-      localNode?.node.disallow(node);
-    }
-  }
+  void directAllow(String node, bool allow) => localNode?.files.admit(node, allow);
 
   @override
   Future<int> directDial({required int generation, required String node, String? hint, required int within}) async {

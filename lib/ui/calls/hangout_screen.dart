@@ -45,6 +45,7 @@ import 'call_float.dart' show CallPageMark;
 import '../common/boned.dart';
 import '../spaces/held_space.dart';
 import '../common/common.dart';
+import '../plugins_page/torrent_actions.dart';
 import '../chat/followed_topics.dart';
 import '../chat/synced_draft.dart';
 import '../spaces/automod_screens.dart';
@@ -2228,6 +2229,7 @@ class _Message extends StatelessWidget {
           if (offers(core.MessageAction.thread)) Choice('Reply in thread', Lucide.messageSquare, () => onThread != null ? onThread!() : openThread(context, room, m)),
           if (offers(core.MessageAction.edit)) Choice('Edit', Lucide.penLine, () => onEdit!.call()),
           if (offers(core.MessageAction.copy)) Choice('Copy', Lucide.copy, () => Clipboard.setData(ClipboardData(text: m.text))),
+          if (offers(core.MessageAction.copy)) ?torrentMessageChoice(context, m.text),
         ],
         [
           // Beside the reactions, a Stardust tip (GMFB-161).

@@ -11,6 +11,7 @@ import '../../platform_info.dart';
 import '../../sms.dart';
 import '../../store_build.dart' show appStoreBuild;
 import '../plugin.dart';
+import '../torrents.dart';
 
 export 'checked.dart';
 
@@ -80,6 +81,7 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
       if (has('spaces.quiet')) const PluginReach(Lucide.bell, 'Mute notifications for channels you choose'),
     ];
   }
+  if (has('core torrents')) return TorrentsPlugin.reaches;
   if (has('core drop')) {
     return const [
       PluginReach(Lucide.clipboardPaste, 'Transfers you choose', 'Uplink reads clipboard text on request. You can allow one request from another signed-in device while Drop stays open.'),
@@ -183,6 +185,7 @@ List<String> packAdds(PluginPack pack, {String? here}) {
     for (final (:name, :value) in PackProgram.of(pack).disclosures(at).adds)
       ...switch (name) {
         'spaces' => ['Workspace sidebar · $value'],
+        'core torrents' => TorrentsPlugin.adds,
         'core drop' => const ['Drop in Plugin settings', 'Drop in the friend attachment menu', 'Receive Drop keyboard shortcut'],
         'core sharelocation' => const ['Share Location pin in the friend chatbar', 'Recent pins in Plugin settings'],
         'pictures' => const ['Image service account in Plugin settings', 'Create images, stickers and reaction pictures in supported chats'],

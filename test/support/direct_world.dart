@@ -558,7 +558,8 @@ class HandEnd {
 
 /// A second installation on the same in-memory hub and mesh, using the running core's route.
 class CoreInstall implements PeerBook {
-  CoreInstall(this.world, this.account);
+  CoreInstall(this.world, this.account, {P2pNode? node}) : _node = node;
+  final P2pNode? _node;
   final World world;
   final Account account;
   final device = NetCrypto.hex(NetCrypto.randomBytes(16));
@@ -599,7 +600,7 @@ class CoreInstall implements PeerBook {
       now: world.clock.now,
       dial: (url) async => _DeviceLink(await world.memory.dial(url), device),
     );
-    direct = DirectNode(node: world.mesh.node(), signer: signer, device: device, secrets: secrets, plain: plain, computer: true);
+    direct = DirectNode(node: _node ?? world.mesh.node(), signer: signer, device: device, secrets: secrets, plain: plain, computer: true);
     board = Switchboard(me: account.id, peers: this, carriers: [hub, direct.carrier], device: device, secrets: secrets, core: core);
     _received = board.received.listen(got.add);
     await contacts();

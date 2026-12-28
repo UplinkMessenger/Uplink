@@ -85,6 +85,15 @@ jobs:
         run: |
           if (!(Test-Path build/windows/x64/runner/Release/uplink_core.dll -PathType Leaf)) { throw 'The app is without its core' }
 
+      - name: Bundle the desktop torrent worker
+        working-directory: native/torrents
+        shell: pwsh
+        run: |
+          cargo build --release --locked --target-dir target
+          if ($LASTEXITCODE -ne 0) { throw "the torrent worker did not build" }
+          Copy-Item target\release\uplink-torrents.exe ..\..\build\windows\x64\runner\Release\
+          Copy-Item LICENSE-rqbit ..\..\build\windows\x64\runner\Release\uplink-torrents-LICENSE.txt
+
       # The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), from nothing but
       # what its Cargo.lock names, with the Rust its rust-toolchain.toml names (rustup, on the runner, installs it):
       # beside the app as ghost_p2p.dll, where the app looks for it, so in the installer and signed with the rest. Left

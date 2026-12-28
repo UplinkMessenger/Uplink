@@ -9,13 +9,31 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
+import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/sms.dart' show Conversation;
 import 'package:ghost_messaging/ui/chat/conversations.dart';
 import 'package:ghost_messaging/ui/chat/flat_line.dart';
+import 'package:ghost_messaging/ui/chat/merged_chat_ui.dart';
+import 'package:ghost_messaging/ui/chat/paste_images.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/people/me.dart' show NetworkMark;
 
 import '../support/list_harness.dart';
+
+/// Only the rows a linked helper handed us. No sign-in, storage or transport.
+class _SignalRows extends Signal {
+  _SignalRows(this.history);
+  final List<InboxMessage> history;
+
+  @override
+  InboxState get state => InboxState.ready;
+  @override
+  List<InboxChat> get chats => [InboxChat(network: id, id: 's-kev', title: 'Kevin', date: history.last.date, unread: 1)];
+  @override
+  bool holds(String chatId) => true;
+  @override
+  List<InboxMessage> messagesOf(String chatId) => history;
+}
 
 /// A network signed in, held in memory, keeping what was asked of it.
 class _Net extends InboxNetwork {
@@ -30,21 +48,48 @@ class _Net extends InboxNetwork {
   final read = <String>[];
   final reacted = <(String, String, String)>[];
   final replied = <(String, String, String)>[];
+  final edited = <(String, String, String)>[];
+  final uploads = <(String, List<String>, String)>[];
+  final opened = <int>[];
+  String identity = '@matt';
+  bool online = true, nativeReplies = true, uploadsAllowed = false, editsAllowed = false;
+  int reconnects = 0;
   final archivedHere = <(String, bool)>[];
   String? watched;
 
   @override
-  InboxState get state => InboxState.ready;
+  InboxState get state => online ? InboxState.ready : InboxState.unavailable;
+  @override
+  Future<bool> reconnect() async {
+    reconnects++;
+    online = true;
+    notifyListeners();
+    return true;
+  }
   @override
   String? get error => null;
   @override
-  String? get account => '@matt';
+  String? get account => identity;
   @override
   List<InboxChat> get chats => _chats;
   @override
   bool get canReact => true;
   @override
-  bool get canReply => true;
+  bool get canReply => nativeReplies;
+  @override
+  bool get canSendFiles => uploadsAllowed;
+  @override
+  Future<void> sendFiles(String chatId, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async =>
+      uploads.add((chatId, [...paths], caption));
+  @override
+  bool canEdit(String chatId, InboxMessage m) => editsAllowed && m.mine;
+  @override
+  Future<void> editMessage(String chatId, String messageId, String text) async => edited.add((chatId, messageId, text));
+  @override
+  Future<String?> fileOf(int fileId) async {
+    opened.add(fileId);
+    return '$identity/$fileId';
+  }
   @override
   List<InboxMessage> messagesOf(String chatId) => _messages[chatId] ?? const [];
   @override
@@ -441,6 +486,418 @@ void main() {
       }
       expect(path(), isNotNull, reason: 'drawn once it is on this device');
       expect(read, [987650055]);
+    });
+  });
+
+  group('destination-bound drafts', () {
+    const first = 'telegram:t-kev', second = 'discord:d-kev';
+    final pill = find.byKey(const ValueKey('send-on'));
+    final field = find.byType(EditableText);
+    final send = find.byKey(const ValueKey('composer-send'));
+    late String person;
+    late MergedChats merged;
+
+    setUp(() {
+      person = ChatLinks.instance.link(first, second);
+      merged = MergedChats.instance;
+    });
+
+    Future<void> open(WidgetTester t, {bool wide = false}) async {
+      ListPhone([]).install();
+      if (wide) {
+        app.set('look', 'orbit');
+        app.set('theme', 'dark');
+        t.platformDispatcher.textScaleFactorTestValue = 1.5;
+        addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+      await pumpScreen(t, await loadSheet(t), InboxChatScreen(network: merged, chatId: person), app,
+          size: wide ? const Size(1120, 920) : const Size(412, 892), theme: wide ? 'dark' : 'light',
+          direction: wide ? TextDirection.rtl : TextDirection.ltr);
+      await settle(t);
+    }
+
+    Future<void> press(WidgetTester t, Finder finder) async {
+      await t.tap(finder);
+      await settle(t);
+    }
+
+    String words(WidgetTester t) => t.widget<EditableText>(field).controller.text;
+
+    test('a private row counts for unread but cannot expose a prior question, and a lasting file alone does not allow its caption', () {
+      final signal = _SignalRows([
+        InboxMessage(id: '1', text: 'Old question?', date: ago(20), mine: false, stays: true),
+        InboxMessage(id: '2', text: 'Unconfirmed caption?', date: ago(10), mine: false, durableMedia: true,
+            media: const [InboxMedia(kind: 'file', fileId: 1, name: 'stage.pdf')]),
+        InboxMessage(id: '3', text: 'View once?', date: ago(5), mine: false,
+            media: const [InboxMedia(kind: 'photo', fileId: 2, name: 'temporary.jpg')]),
+      ])..listStore = app;
+      Inbox.instance = Inbox.of([telegram, discord, signal]);
+      ChatLinks.instance.link(first, 'signal:s-kev');
+      final reading = merged.reading(person);
+      final rows = merged.sharedRows(person, reading.accounts).where((m) => m.via == 'signal').toList();
+      expect(rows, hasLength(2));
+      expect(rows.where(reading.includes), isEmpty);
+      expect(merged.sharedWords(rows.first), 'Old question?');
+      expect(rows.last.media.single.name, 'stage.pdf');
+      expect(merged.sharedWords(rows.last), isEmpty);
+      expect(merged.canQuote(person, rows.last), isFalse);
+      final temporary = merged.messagesOf(person).singleWhere((m) => m.text == 'View once?');
+      expect(reading.includes(temporary), isTrue);
+      expect(merged.canQuote(person, temporary), isFalse);
+    });
+
+    test('a file handle and the shared view do not follow a replacement account', () async {
+      telegram._messages['t-kev'] = [
+        InboxMessage(id: '1', text: 'Plan', date: ago(40), mine: false,
+            media: const [InboxMedia(kind: 'file', fileId: 5, name: 'stage.pdf')]),
+      ];
+      final account = merged.destination(person, address: first)!;
+      final old = merged.sharedRows(person, {account}).single.media.single.fileId;
+      expect(await merged.fileOf(old), '@matt/5');
+      telegram.identity = 'work';
+      expect(await merged.fileOf(old), isNull);
+      expect(merged.sharedRows(person, {account}), isEmpty);
+      expect(telegram.opened, [5]);
+      final current = merged.destination(person, address: first)!;
+      final fresh = merged.sharedRows(person, {current}).single.media.single.fileId;
+      expect(fresh, isNot(old));
+      expect(await merged.fileOf(fresh), 'work/5');
+    });
+
+    test('a removed source cannot be quoted from a stale menu', () {
+      final message = merged.messagesOf(person).first;
+      final source = merged.destination(person, source: message)!;
+      telegram._messages['t-kev'] = [];
+      telegram.notifyChat('t-kev');
+      expect(() => merged.check(source, source: message), throwsStateError);
+      expect(telegram.replied, isEmpty);
+    });
+
+    test('a scheduled message keeps the exact chat and account until it goes', () async {
+      final to = merged.destination(person)!;
+      final target = merged.scheduledChat(to);
+      telegram.hear('t-kev', 'a newer message');
+      expect(merged.target(person), first);
+      await merged.send(target, 'for Discord');
+      expect(discord.sent, [('d-kev', 'for Discord')]);
+      discord.identity = 'another account';
+      await expectLater(merged.send(target, 'private'), throwsStateError);
+      discord.identity = '@matt';
+      ChatLinks.instance.unlink(second);
+      await expectLater(merged.send(target, 'private'), throwsStateError);
+      expect(discord.sent, hasLength(1));
+      expect(telegram.sent, isEmpty);
+    });
+
+    testWidgets('an arrival changes the next suggestion but never a draft in progress', (t) async {
+      await open(t);
+      await t.enterText(field, 'for Discord');
+      telegram.hear('t-kev', 'newer');
+      await settle(t);
+      expect(merged.target(person), first);
+      expect(find.descendant(of: pill, matching: find.text('Discord')), findsOneWidget);
+      await press(t, send);
+      expect(discord.sent, [('d-kev', 'for Discord')]);
+      expect(telegram.sent, isEmpty);
+    });
+
+    testWidgets('a disconnected writer keeps the file and text through reconnect without an automatic send', (t) async {
+      discord.uploadsAllowed = true;
+      await open(t);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('ghost_messaging/sms'),
+        (call) async => call.method == 'cacheCopy' ? 'plan.pdf' : null,
+      );
+      t.widget<PasteImages>(find.byType(PasteImages)).onImage('content:plan');
+      await settle(t);
+      await t.enterText(field, 'floor plan');
+      discord.online = false;
+      discord.notifyChat('d-kev');
+      await settle(t);
+      await press(t, send);
+      expect(find.text('Offline. Your draft stays here.'), findsOneWidget);
+      expect(find.text('plan.pdf'), findsOneWidget);
+      expect(words(t), 'floor plan');
+      expect(telegram.sent, isEmpty);
+      await press(t, find.text('Retry on Discord'));
+      expect(discord.reconnects, 1);
+      expect(discord.uploads, isEmpty);
+      expect(find.text('Offline. Your draft stays here.'), findsNothing);
+      expect(send.hitTestable(), findsOneWidget);
+      await press(t, send);
+      expect(discord.uploads.single.$1, 'd-kev');
+      expect(discord.uploads.single.$2, ['plan.pdf']);
+      expect(discord.uploads.single.$3, 'floor plan');
+      expect(telegram.uploads, isEmpty);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('switching apps parks a reply separately from text and queued files', (t) async {
+      discord.uploadsAllowed = true;
+      await open(t, wide: true);
+      expect(t.getCenter(pill).dx, lessThan(t.getCenter(find.text('Send on')).dx));
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('ghost_messaging/sms'),
+        (call) async => call.method == 'cacheCopy' ? 'private.pdf' : null,
+      );
+      await t.enterText(field, 'Discord caption');
+      t.widget<PasteImages>(find.byType(PasteImages)).onImage('content:plan');
+      await settle(t);
+      final state = t.state<InboxComposerState>(find.byType(InboxComposer));
+      state.reply(merged.messagesOf(person).first);
+      await settle(t);
+      expect(words(t), isEmpty);
+      expect(find.text('private.pdf'), findsNothing);
+      await t.enterText(field, 'Telegram reply');
+      await press(t, pill);
+      expect(find.textContaining('Nothing is copied.'), findsOneWidget);
+      await press(t, find.text('Discord').last);
+      expect(words(t), 'Discord caption');
+      expect(find.text('private.pdf'), findsOneWidget);
+      expect(find.byType(InboxReplyBar), findsNothing);
+      await press(t, send);
+      expect(discord.uploads.single.$2, ['private.pdf']);
+      expect(discord.uploads.single.$3, 'Discord caption');
+      await press(t, pill);
+      await press(t, find.text('Telegram').last);
+      expect(find.byType(InboxReplyBar), findsOneWidget);
+      expect(words(t), 'Telegram reply');
+      discord.hear('d-kev', 'new arrival');
+      await settle(t);
+      await press(t, send);
+      expect(telegram.replied, [('t-kev', '1', 'Telegram reply')]);
+      expect(discord.replied, isEmpty);
+    });
+
+    for (final edit in [false, true]) {
+      testWidgets('a changed account cannot receive a ${edit ? 'message edit' : 'reply'} even with matching IDs', (t) async {
+        telegram.editsAllowed = true;
+        telegram._messages['t-kev'] = [InboxMessage(id: '1', text: 'original', date: ago(30), mine: edit)];
+        await open(t);
+        final state = t.state<InboxComposerState>(find.byType(InboxComposer));
+        final source = merged.messagesOf(person).firstWhere((m) => m.via == 'telegram');
+        if (edit) {
+          state.edit(source);
+        } else {
+          state.reply(source);
+        }
+        await settle(t);
+        await t.enterText(field, 'private');
+        telegram.identity = 'different';
+        telegram.notifyChat('t-kev');
+        await settle(t);
+        expect(merged.destination(person, source: source), isNull);
+        await press(t, send);
+        expect(find.text('Account changed. Your draft stays with the original account.'), findsOneWidget);
+        expect(words(t), 'private');
+        expect(telegram.edited, isEmpty);
+        expect(telegram.replied, isEmpty);
+        expect(discord.sent, isEmpty);
+        telegram.identity = '@matt';
+        telegram.notifyChat('t-kev');
+        await settle(t);
+        expect(find.text('Account changed. Your draft stays with the original account.'), findsNothing);
+        expect(send.hitTestable(), findsOneWidget);
+        await press(t, send);
+        expect(edit ? telegram.edited : telegram.replied, [('t-kev', '1', 'private')]);
+        await t.pumpWidget(const SizedBox());
+        await t.pump(const Duration(seconds: 6));
+      });
+    }
+
+    testWidgets('a service without native replies previews the exact plain-text quote and lets it be edited', (t) async {
+      telegram.nativeReplies = false;
+      await open(t);
+      await t.longPress(find.text('on telegram now'));
+      await settle(t);
+      await press(t, find.text('Reply'));
+      expect(find.text('> on telegram now'), findsOneWidget);
+      await t.enterText(field, 'Yes');
+      await press(t, find.text('Edit plain-text quote'));
+      expect(words(t), '> on telegram now\nYes');
+      await t.enterText(field, '> telegram now\nYes');
+      await press(t, send);
+      expect(telegram.sent, [('t-kev', '> telegram now\nYes')]);
+      expect(telegram.replied, isEmpty);
+      expect(discord.sent, isEmpty);
+    });
+
+    testWidgets('reading one source neither retargets a draft nor acknowledges arrivals elsewhere', (t) async {
+      await open(t);
+      await t.enterText(field, 'Discord draft');
+      await press(t, find.byKey(const ValueKey('linked-source')));
+      await press(t, find.text('Telegram').last);
+      expect(find.text('on telegram now'), findsOneWidget);
+      expect(find.text('that game though'), findsNothing);
+      expect(telegram.watched, 't-kev');
+      expect(discord.watched, isNull);
+      final receipts = discord.read.length;
+      discord.hear('d-kev', 'new and hidden');
+      await settle(t);
+      expect(find.text('new and hidden'), findsNothing);
+      expect(discord.read, hasLength(receipts));
+      telegram.identity = 'another';
+      telegram.hear('t-kev', 'replacement account');
+      await settle(t);
+      expect(find.text('replacement account'), findsNothing);
+      expect(telegram.watched, isNull);
+      expect(words(t), 'Discord draft');
+      expect(find.descendant(of: pill, matching: find.text('Discord')), findsOneWidget);
+      telegram.identity = '@matt';
+      await press(t, find.byKey(const ValueKey('clear-linked-source')));
+      expect(discord.watched, 'd-kev');
+      expect(discord.read.length, greaterThan(receipts));
+      expect(find.text('new and hidden'), findsOneWidget);
+      await press(t, send);
+      expect(discord.sent, [('d-kev', 'Discord draft')]);
+      expect(telegram.sent, isEmpty);
+    });
+
+    for (final native in [true, false]) {
+      testWidgets('only the selected words go to the original app (native replies: $native)', (t) async {
+        telegram.nativeReplies = native;
+        await open(t);
+        await t.longPress(find.text('on telegram now'));
+        await settle(t);
+        await press(t, find.text('Reply to selection'));
+        expect(find.byType(LinkedExcerptPage), findsOneWidget);
+        final editor = t.widget<EditableText>(field);
+        expect(editor.readOnly, isTrue);
+        editor.controller.selection = const TextSelection(baseOffset: 3, extentOffset: 11);
+        await settle(t);
+        await press(t, find.byKey(const ValueKey('linked-quote-selection')));
+        expect(find.text('> telegram'), findsOneWidget);
+        await t.enterText(field, 'Yes');
+        discord.hear('d-kev', 'Newer');
+        await settle(t);
+        await press(t, send);
+        if (native) {
+          expect(telegram.replied, [('t-kev', '1', '> telegram\nYes')]);
+          expect(telegram.sent, isEmpty);
+        } else {
+          expect(telegram.sent, [('t-kev', '> telegram\nYes')]);
+          expect(telegram.replied, isEmpty);
+        }
+        expect(discord.replied, isEmpty);
+        expect(discord.sent, isEmpty);
+      });
+    }
+
+    testWidgets('the selection sheet drops its text when the original message disappears', (t) async {
+      await open(t);
+      await t.longPress(find.text('on telegram now'));
+      await settle(t);
+      await press(t, find.text('Reply to selection'));
+      expect(words(t), 'on telegram now');
+      telegram._messages['t-kev'] = [];
+      telegram.notifyChat('t-kev');
+      await settle(t);
+      expect(find.text('This message is unavailable.'), findsOneWidget);
+      expect(field, findsNothing);
+      expect(find.byKey(const ValueKey('linked-quote-selection')), findsNothing);
+    });
+
+    testWidgets('catch-up keeps the opening unread window per app and can dismiss, undo and jump privately', (t) async {
+      telegram._messages['t-kev'] = [
+        InboxMessage(id: 'old', text: 'Stale question?', date: ago(40), mine: false),
+        InboxMessage(id: '1', text: 'Meet at 8?', date: ago(30), mine: false),
+      ];
+      discord._messages['d-kev'] = [
+        InboxMessage(id: '1', text: 'Agreed on Friday.', date: ago(20), mine: false),
+        InboxMessage(id: '2', text: '', date: ago(10), mine: false,
+            media: const [InboxMedia(kind: 'file', fileId: 5, name: 'stage.pdf')]),
+      ];
+      await open(t, wide: true);
+      final question = merged.messagesOf(person).firstWhere((m) => m.text == 'Meet at 8?');
+      expect(telegram.read, contains('t-kev'));
+      expect(discord.read, contains('d-kev'));
+      telegram._chats[0] = telegram._chats.first.copyWith(unread: 0);
+      discord._chats[0] = discord._chats.first.copyWith(unread: 0);
+      discord.hear('d-kev', 'New question?');
+      await t.enterText(field, 'kept draft');
+      await press(t, find.byKey(const ValueKey('merged-menu')));
+      await press(t, find.text('Since you last read'));
+      expect(find.text('Stale question?'), findsNothing);
+      expect(find.text('New question?'), findsNothing);
+      expect(find.text('Question'), findsOneWidget);
+      expect(find.text('Decision'), findsOneWidget);
+      expect(find.text('stage.pdf'), findsOneWidget);
+      await press(t, find.byKey(const ValueKey('linked-shared-filter')));
+      await press(t, find.text('Telegram').last);
+      expect(find.text('Meet at 8?'), findsOneWidget);
+      expect(find.text('Agreed on Friday.'), findsNothing);
+      expect(find.text('stage.pdf'), findsNothing);
+      await press(t, find.byKey(ValueKey('dismiss-${question.id}')));
+      expect(find.text('No unread questions, decisions or files here'), findsOneWidget);
+      await press(t, find.text('Undo'));
+      await press(t, find.byKey(ValueKey('highlight-${question.id}')));
+      expect(find.byType(LinkedSharedPage), findsNothing);
+      expect(words(t), 'kept draft');
+      expect(telegram.sent, isEmpty);
+      expect(discord.sent, isEmpty);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a shared search combines sender, file type and local calendar dates across apps', (t) async {
+      telegram._messages['t-kev'] = [
+        InboxMessage(id: '1', text: '', date: DateTime(2026, 1, 2, 23), mine: false, sender: 'Maya',
+            media: const [InboxMedia(kind: 'file', fileId: 5, name: 'floor.pdf')]),
+        InboxMessage(id: '2', text: '', date: DateTime(2026, 1, 3), mine: false, sender: 'Maya',
+            media: const [InboxMedia(kind: 'file', fileId: 6, name: 'next.pdf')]),
+      ];
+      discord._messages['d-kev'] = [
+        InboxMessage(id: '1', text: 'https://example.org/schedule', date: DateTime(2026, 1, 2), mine: false, sender: 'Maya'),
+        InboxMessage(id: '2', text: '', date: DateTime(2026, 1, 2), mine: false, sender: 'Jo',
+            media: const [InboxMedia(kind: 'file', fileId: 5, name: 'notes.pdf')]),
+      ];
+      await open(t, wide: true);
+      await press(t, find.byKey(const ValueKey('merged-menu')));
+      await press(t, find.text('Shared files and links'));
+      await press(t, find.byKey(const ValueKey('linked-shared-type')));
+      await press(t, find.text('PDF').last);
+      expect(find.text('https://example.org/schedule'), findsNothing);
+      expect(find.text('notes.pdf'), findsOneWidget);
+      await press(t, find.byKey(const ValueKey('linked-shared-sender')));
+      await press(t, find.text('Maya').last);
+      expect(find.text('notes.pdf'), findsNothing);
+      expect(find.text('next.pdf'), findsOneWidget);
+      await t.enterText(field, 'before:2026-01-03');
+      await settle(t);
+      expect(find.text('floor.pdf'), findsOneWidget);
+      expect(find.text('next.pdf'), findsNothing);
+      await t.enterText(field, 'on:2026-01-03');
+      await settle(t);
+      expect(find.text('floor.pdf'), findsNothing);
+      expect(find.text('next.pdf'), findsOneWidget);
+    });
+
+    testWidgets('shared files and links filter by source and jump to a row without changing an active draft', (t) async {
+      telegram._messages['t-kev'] = [
+        InboxMessage(id: '1', text: 'Plan', date: ago(40), mine: false, sender: 'Kevin',
+            media: const [InboxMedia(kind: 'file', fileId: 5, name: 'stage.pdf')]),
+      ];
+      discord.hear('d-kev', 'Take a look https://example.org/kit');
+      await open(t);
+      await t.enterText(field, 'kept draft');
+      await press(t, find.byKey(const ValueKey('merged-menu')));
+      await press(t, find.text('Shared files and links'));
+      expect(find.byType(LinkedSharedPage), findsOneWidget);
+      expect(find.text('stage.pdf'), findsOneWidget);
+      expect(find.text('https://example.org/kit'), findsOneWidget);
+      await t.enterText(field, 'STAGE');
+      await settle(t);
+      expect(find.text('https://example.org/kit'), findsNothing);
+      await t.enterText(field, '');
+      await press(t, find.byKey(const ValueKey('linked-shared-filter')));
+      await press(t, find.text('Telegram').last);
+      expect(find.text('https://example.org/kit'), findsNothing);
+      await press(t, find.text('stage.pdf'));
+      expect(find.byType(LinkedSharedPage), findsNothing);
+      expect(words(t), 'kept draft');
+      expect(telegram.sent, isEmpty);
+      expect(discord.sent, isEmpty);
     });
   });
 

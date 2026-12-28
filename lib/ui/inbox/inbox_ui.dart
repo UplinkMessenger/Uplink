@@ -11,7 +11,7 @@ import '../command_palette/command_palette.dart' show ChatSearch;
 import '../chat/media_menu.dart';
 import '../../files/file_kinds.dart' show FileKind;
 import '../../files/file_platform.dart' show FilePlatform;
-import '../../friends/friend_files.dart' show friendDestination;
+import '../../inbox/chat_links.dart' show ChatLinks;
 import '../people/blocking.dart';
 import '../../chat/composer_handoff.dart';
 import '../../analytics/analytics.dart';
@@ -120,6 +120,7 @@ import '../workspace/workspace_screen.dart' show WorkspaceFace;
 import '../workspace/workspace_pages.dart' show WorkspaceProfilePage, WorkspaceButton, openWorkspacePage, workspaceMessageChoices, workspaceChatActions, WorkspaceChatBar, workspaceCanWrite, showWorkspaceChannelMenu;
 import '../../kit/semantic_colors.dart';
 import '../../kit/message_menu.dart';
+import '../plugins_page/torrent_actions.dart';
 import '../dialup/bevel.dart' show DialupColors, isDialup;
 import '../chat/message_line.dart';
 import '../chat/translated_card.dart';
@@ -302,7 +303,11 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   int? get _epoch => _n is AccountHelper ? (_n as AccountHelper).accessEpoch : null;
 
   void _watch() {
-    _opened.network.watching = _opened.chat;
+    if (_opened.network case final MergedChats merged) {
+      merged.watchSource(_opened.chat, _readingFrom);
+    } else {
+      _opened.network.watching = _opened.chat;
+    }
     InboxAlerts.showing = '${_opened.network.id}:${_opened.chat}';
   }
 
@@ -325,9 +330,58 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// Unread as the chat was opened, and the message the New messages divider stands above (a group's): found once,
   /// the first time its messages are there, and kept while the chat is open.
   int _unreadAtOpen = 0;
+  MergedReading? _linkedReading;
+  LinkedDestination? _readingFrom;
   String? _firstNewId;
   bool _newFound = false;
 
+  // Keep the reading filter local to this open page. A saved reply, a
+  // pending upload and a send destination are independent of these choices.
+  void _pickSource() {
+    final merged = _n as MergedChats;
+    chooseLinkedSource(context, [
+      for (final m in merged.membersOf(widget.chatId)) ?merged.destination(widget.chatId, address: m.address),
+    ], _readingFrom, _setSource);
+  }
+
+  void _setSource(LinkedDestination? source) {
+    if (!mounted || _openChats.lastOrNull != this || source == _readingFrom) return;
+    setState(() {
+      _readingFrom = source;
+      _seen = null;
+      _focusMessage = null;
+    });
+    _watch();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _active) _changed();
+    });
+  }
+
+  List<InboxMessage> _visibleRows(List<InboxMessage> rows) {
+    final source = _readingFrom;
+    if (source == null) return rows;
+    final merged = _n as MergedChats;
+    return [for (final row in rows) if (merged.originOf(row) == source) row];
+  }
+
+  Widget _linkedView(Widget child) {
+    final source = _readingFrom;
+    if (source == null) return child;
+    final t = context.tokens;
+    return Column(children: [
+      Padding(
+        padding: EdgeInsetsDirectional.only(start: t.space(4), end: t.space(2)),
+        child: Row(children: [
+          viaMark(context, source.endpoint.place.network),
+          Expanded(child: Text(linkedDestinationName(source), maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: pageText(t, t.fontSize('sm'), weight: 'medium'))),
+          IconTap(key: const ValueKey('clear-linked-source'), icon: Lucide.x, label: 'All apps'.t,
+              onPressed: () => _setSource(null)),
+        ]),
+      ),
+      Expanded(child: child),
+    ]);
+  }
   /// The [_unreadAtOpen]th newest message from someone else, in [list] (newest first).
   String? _findFirstNew(List<InboxMessage> list) {
     if (_unreadAtOpen <= 0) return null;
@@ -341,6 +395,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     final previous = _openChats.lastOrNull;
     if (previous != null && previous._opened.network != _n) previous._opened.network.watching = null;
     _openChats.add(this);
+    if (_n case final MergedChats merged) _linkedReading = merged.reading(widget.chatId);
     _watch();
     _prepareRows();
     // How many were unread as it was opened, before they are marked read: where the New messages divider goes.
@@ -385,7 +440,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
 
 
   /// [body] under the workspace channel's topic, where this is one; [body] alone elsewhere.
-  Widget _withTopic(Widget body) => workspacesOf(_n)?.workspaceOf(widget.chatId) == null
+  Widget _withTopic(Widget body) => _readingFrom != null ? _linkedView(body) : workspacesOf(_n)?.workspaceOf(widget.chatId) == null
       ? (_n.filtersIn(widget.chatId).isEmpty
           ? body
           // The network's ways to narrow the chat over it (the Claude chat's tasks by where they stand).
@@ -406,6 +461,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         // a reply already in one (shown here because its thread's first message is not held) into the thread it is in.
         onThread: _n.threadsIn(widget.chatId) ? () => _openThread(_rootOf(m), write: true) : null,
         onReply: () => _startReply(m),
+        onSelection: _n is MergedChats ? (words) => _composer.currentState?._startReply(m, excerpt: words) : null,
         onCreateReaction: _reactionImage(m),
         onEdit: () => _composer.currentState?.edit(m),
         onDelete: (forEveryone) => setState(() => _poofing[m.id] = forEveryone),
@@ -462,10 +518,14 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
 
   (int, String?)? _seen;
   Future<void> _markRead(List<InboxMessage> messages) async {
-    final seen = (messages.length, messages.lastOrNull?.id);
+    if (_n case final MergedChats merged) _linkedReading?.capture(merged, messages);
+    final visible = _visibleRows(messages);
+    final seen = (visible.length, visible.lastOrNull?.id);
     _seen = seen;
     try {
-      if (_n case final AccountHelper helper when helper.id == 'slack') {
+      if (_n case final MergedChats merged) {
+        await merged.markSourceRead(widget.chatId, _readingFrom);
+      } else if (_n case final AccountHelper helper when helper.id == 'slack') {
         await helper.markSlackTimelineRead(widget.chatId);
       } else {
         await _n.markRead(widget.chatId);
@@ -494,7 +554,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     if (!_asked || !_active || !AppSeen.inFront) return;
     final messages = _n.messagesOf(widget.chatId);
     final n = _n;
-    if (_seen != (messages.length, messages.lastOrNull?.id) || (n is AccountHelper && n.slackTimelineNeedsRead(widget.chatId))) {
+    final visible = _visibleRows(messages);
+    if (_seen != (visible.length, visible.lastOrNull?.id) || (n is AccountHelper && n.slackTimelineNeedsRead(widget.chatId))) {
       _markRead(messages);
     }
   }
@@ -599,6 +660,13 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
       if (mounted) toast(context, 'This message is unavailable.');
       return;
     }
+    // A result in another source reveals its original context, even when
+    // the filter previously left the list empty (no scroll position).
+    if (_readingFrom != null && n is MergedChats && n.originOf(m) != _readingFrom) {
+      _setSource(null);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!_active || epoch != _epoch || find() == null) return;
+    }
     if (m.thread != null || (response != null && n.id == 'slack')) {
       _openThread(_rootOf(m), target: id, write: response != null, draft: response);
       return;
@@ -607,11 +675,11 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
       final box = _composer.currentState;
       if (box != null && box._text.text.isEmpty) {
         box.reply(m);
-        box._text.text = response;
+        if (box._replying == m && box._text.text.isEmpty) box._text.text = response;
       }
     }
     if (!_scroll.hasClients) return;
-    final rows = InboxThreads.of(n.shownMessages(chat)).timeline;
+    final rows = InboxThreads.of(_visibleRows(n.shownMessages(chat))).timeline;
     final index = rows.indexWhere((m) => m.id == id);
     if (index < 0) return;
     setState(() => _focusMessage = id);
@@ -640,7 +708,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     final actions = [
       if (chat != null) ?ChatSearch.inbox(context, _n, chat, jump: _jump),
       ?jumpToLatest(_scroll),
-      if (merged) Choice('Linked chats…', Lucide.link, () => showMergedMenu(context, widget.chatId, title: chat?.title))
+      if (merged) Choice('Linked chats…', Lucide.link, () => showMergedMenu(context, widget.chatId, title: chat?.title, jump: _jump, reading: _linkedReading))
       else if (group) ...[
         Choice('Group details', Lucide.info, () => showGroupDrawer(context, _n, widget.chatId)),
         if (_n.listsGroupMembers) Choice('Members', Lucide.users, () => showGroupMembers(context, _n, widget.chatId, title: chat?.title ?? _n.name, photo: chat?.avatar)),
@@ -674,7 +742,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         _n is ClaudeNetwork ? TaskLayout.of(_n as ClaudeNetwork) : null,
         merged ? MergedChats.instance.target(widget.chatId) : null,
         merged ? [for (final m in MergedChats.instance.membersOf(widget.chatId)) m.address].join('\x00') : null,
-        merged ? _composer.currentState?._replying == null : null,
+        merged ? _composer.currentState?._held : null,
       ),
     );
   }
@@ -713,7 +781,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         final VoidCallback? titleMenu = merged
             ? () {
                 HapticFeedback.mediumImpact();
-                showMergedMenu(context, widget.chatId, title: chat?.title);
+                showMergedMenu(context, widget.chatId, title: chat?.title, jump: _jump, reading: _linkedReading);
               }
             : chat?.group == true
             ? () {
@@ -757,9 +825,11 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
             if (group && !merged && _n.listsGroupMembers)
               IconTap(key: const ValueKey('group-members'), icon: Lucide.users, label: 'Members', onPressed: () => showGroupMembers(context, _n, widget.chatId, title: chat?.title ?? _n.name, photo: chat?.avatar)),
             // Linking this chat to the same person's elsewhere, or the linked chats of a merged one.
-            if (merged)
-              IconTap(key: const ValueKey('merged-menu'), icon: Lucide.link, label: 'Linked chats', onPressed: () => showMergedMenu(context, widget.chatId, title: chat?.title))
-            else if (chat != null && linkable(chat))
+            if (merged) ...[
+              IconTap(key: const ValueKey('linked-source'), icon: Lucide.listFilter, label: 'Filter by app'.t, onPressed: _pickSource),
+              IconTap(key: const ValueKey('merged-menu'), icon: Lucide.link, label: 'Linked chats', onPressed: () =>
+                  showMergedMenu(context, widget.chatId, title: chat?.title, jump: _jump, reading: _linkedReading)),
+            ] else if (chat != null && linkable(chat))
               IconTap(key: const ValueKey('combine-chat'), icon: Lucide.link, label: 'Same person as…', onPressed: () => showCombinePicker(context, chatAddressOf(_n, chat), chat.title)),
           ],
           // Laid out as a conversation of texts' header is (lib/ui/chat/thread.dart): the face, the name, a line under it;
@@ -783,7 +853,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                 final title = Text(chat?.title ?? _n.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold'));
                 final label = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 if (merged)
-                  Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: title), ?mergedBadge(context, widget.chatId)])
+                  Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: title),
+                    ?mergedBadge(context, widget.chatId, held: _composer.currentState?._editAt ?? _composer.currentState?._held)])
                 else
                   title,
                 // One to one: whether they are on now, or when they were, where the network says (Telegram does).
@@ -821,8 +892,6 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     final chat=h.chatById(parent.$1);
                     if(chat!=null) openInboxChat(context,h,chat,message:parent.$2);
                   },child:const Text('Back to original'))),
-              // Which of the person's chats the next message goes to, chosen here (lib/ui/chat/merged_chat_ui.dart).
-              if (merged && _composer.currentState?._replying == null) SendOnBar(person: widget.chatId),
               // Who is at work on an answer here (Claude, on its tasks).
               InboxBusyLine(network: _n, chatId: widget.chatId),
               if (workspaceCanWrite(_n, widget.chatId)) InboxComposer(key: _composer, jump: _jump, network: _n, chatId: widget.chatId, title: chat?.title ?? _n.name,
@@ -839,7 +908,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               final flat = _n.id != 'sms';
               // The chat's own messages, newest first: a thread's replies are in its thread, with a line under the message
               // it hangs from (lib/inbox/threads.dart). Every message, where the network keeps no threads.
-              final view = _timeline = InboxTimeline(_n.shownMessages(widget.chatId), previous: _timeline);
+              final visible = _visibleRows(_n.shownMessages(widget.chatId));
+              final view = _timeline = InboxTimeline(visible, previous: _timeline);
               final threads = view.threads;
               final list = view.newest;
               // A prepend shifts every visible index. Match by message ID so a
@@ -900,7 +970,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   child: isDialup(context)
               // Dial-Up's transcript has no thread lines yet: every message is written in it, a thread's replies
               // among them quoting what they answer, so nothing said is out of sight.
-              ? _transcript(chat, threads.any ? _n.shownMessages(widget.chatId).reversed.toList() : list)
+              ? _transcript(chat, threads.any ? visible.reversed.toList() : list)
               // The chat's map in the gutter at its right (lib/ui/chat/chat_rail.dart).
               : ChatRail(
                   controller: _scroll,
@@ -933,14 +1003,17 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     final asLine = flat && m.via != 'sms';
                     final older = i + 1 < list.length ? list[i + 1] : null;
                     final newer = i > 0 ? list[i - 1] : null;
+                    final from = merged ? MergedChats.instance.originOf(m) : null;
+                    bool differentSource(InboxMessage other) => other.via != m.via ||
+                        from != null && MergedChats.instance.originOf(other) != from;
                     // Something that happened (a join, a pin) ends a run of bubbles, as a day's turn does.
                     // In a merged chat a run ends where the next came on another network, so each run says where.
-                    final firstOfRun = older == null || older.event || older.mine != m.mine || older.sender != m.sender || older.via != m.via || m.date.difference(older.date).inMinutes > 10;
-                    final lastOfRun = newer == null || newer.event || newer.mine != m.mine || newer.sender != m.sender || newer.via != m.via || newer.date.difference(m.date).inMinutes > 10;
+                    final firstOfRun = older == null || older.event || older.mine != m.mine || older.sender != m.sender || differentSource(older) || m.date.difference(older.date).inMinutes > 10;
+                    final lastOfRun = newer == null || newer.event || newer.mine != m.mine || newer.sender != m.sender || differentSource(newer) || newer.date.difference(m.date).inMinutes > 10;
                     final newDay = older == null || older.date.day != m.date.day || older.date.month != m.date.month || older.date.year != m.date.year;
                     // Flat lines start a new run on: someone else, another day, something that happened, a pause of five
                     // minutes or the New messages line, and the face, name and time are shown again.
-                    final newRun = newDay || older.event || older.via != m.via || _whoOf(older) != _whoOf(m) || FlatLine.apart(older.date, m.date) || m.id == newAt;
+                    final newRun = newDay || older.event || differentSource(older) || _whoOf(older) != _whoOf(m) || FlatLine.apart(older.date, m.date) || m.id == newAt;
                     // The oldest day held may go on in what the network has not given yet.
                     final talk = !newDay || (older == null && _hasOlder) ? null : DayTalk.of(i, (k) => list[k].date.millisecondsSinceEpoch, quiet: (k) => list[k].event);
                     final focused = _focusMessage == m.id;
@@ -952,6 +1025,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     final newest = i == 0;
                     final of = <Object?>[
                       _n, widget.chatId, app, InboxSaid(m, stamp), flat, asLine, group, chat?.title, t,
+                      ?from,
                       _n.account, _n.canReact, _n.anyReaction, _n.canReply, _n.replyIsThread, _n.hasProfiles,
                       menu,
                       newDay,
@@ -1198,7 +1272,7 @@ core.MessageFacts _inboxMessageFacts(InboxNetwork network, String chatId, InboxM
     facts: [
       if (!writable) core.MessageFact.readOnly,
       if (network.canReact) core.MessageFact.react,
-      if (network.canReply && reply) core.MessageFact.reply,
+      if (reply && (network is MergedChats || network.canReply)) core.MessageFact.reply,
       if (network.replyIsThread) core.MessageFact.replyIsThread,
       if (thread) core.MessageFact.thread,
       if (m.shownText.isNotEmpty) core.MessageFact.visible,
@@ -1218,6 +1292,7 @@ void showInboxMessageMenu(
   VoidCallback? onThread,
   VoidCallback? onCreateReaction,
   VoidCallback? onReply,
+  ValueChanged<String>? onSelection,
   VoidCallback? onEdit,
   required ValueChanged<bool> onDelete,
 }) {
@@ -1229,6 +1304,9 @@ void showInboxMessageMenu(
     reply: onReply != null, thread: onThread != null, edit: onEdit != null,
   ));
   final offers = actions.contains;
+  final selectable = onSelection != null && network is MergedChats && offers(core.MessageAction.reply) && network.canQuote(chatId, m);
+  final selection = RightClick.selected;
+  final excerpt = selectable && selection != null ? core.linkedExcerpt(m.shownText, selection) : null;
   showMessageChoices(context, header: offers(core.MessageAction.react)
       ? InboxReactionRow(
           choices: choices,
@@ -1248,8 +1326,13 @@ void showInboxMessageMenu(
     [
       // A reply and a thread are one thing on some networks (Slack), which then offer the thread alone.
       if (offers(core.MessageAction.reply)) Choice('Reply', LucideMore.reply, onReply!),
+      if (selectable) Choice('Reply to selection'.t, LucideMore.reply, () async {
+        final words = excerpt ?? await push<String>(context, (_) => LinkedExcerptPage(person: chatId, message: m));
+        if (words != null && context.mounted) onSelection(words);
+      }),
       if (offers(core.MessageAction.thread) && onThread != null) Choice('Reply in thread', Lucide.messageSquare, onThread),
       if (offers(core.MessageAction.copy)) copyChoice('Copy', m.shownText),
+      if (offers(core.MessageAction.copy)) ?torrentMessageChoice(context, m.shownText),
       if (offers(core.MessageAction.follow)) ?followInboxChoice(context, network, chatId, m),
       if (offers(core.MessageAction.edit)) Choice('Edit', Lucide.penLine, onEdit!),
     ],
@@ -1497,6 +1580,7 @@ class InboxLine extends StatelessWidget {
     final going = _lineOf(m).stage == core.Stage.sending, failed = _lineOf(m).stage == core.Stage.failed;
     final react = network.canReact && inboxMessageSent(m);
     final name = _nameIn(m, unnamed: unnamed);
+    final from = network is MergedChats ? (network as MergedChats).originOf(m) : null;
     // A card where the network says something of its people (InboxNetwork.hasProfiles); elsewhere a press does nothing.
     final who = _lineOf(m).profile && network.hasProfiles ? ProfileSubject.on(network, id: m.senderId, name: name) : null;
     return FlatLine(
@@ -1505,8 +1589,16 @@ class InboxLine extends StatelessWidget {
       at: m.date,
       first: first,
       face: (size) => InboxFace(network: network, chat: chatId, id: m.mine ? myId : m.senderId, name: name, mine: m.mine, size: size),
-      badge: m.via == null ? null : (_) => KeyedSubtree(
-        key: ValueKey('via-${m.id}'), child: viaMark(context, m.via!, size: 16)),
+      badgeFlex: from == null ? 0 : 2,
+      badge: m.via == null ? null : (_) {
+        final mark = KeyedSubtree(key: ValueKey('via-${m.id}'), child: viaMark(context, m.via!, size: 16));
+        if (from == null) return mark;
+        return Row(mainAxisSize: MainAxisSize.min, children: [
+          mark,
+          Flexible(child: Text(linkedDestinationName(from), maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
+        ]);
+      },
       mentionsMe: _mentionsMe,
       onMenu: onMenu,
       onPerson: who == null ? null : () => showProfile(context, who),
@@ -3069,8 +3161,151 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   late final EmojiShortcodeSuggester _shortcodes;
   late final _focus = FocusNode(onKeyEvent: (node, e) => mentionKey(e,count:_people.length,chosen:_choice,
     choose:(i)=>setState(()=>_choice=i),pick:()=>_pick(_people[_choice]),close:()=>setState(()=>_people=const [])) ?? _shortcodes.key(e) ?? KeyEventResult.ignored);
-  final _field = GlobalKey<EditableTextState>();
+  var _field = GlobalKey<EditableTextState>();
   String? _starterPrefix;
+
+  MergedChats? get _merged => _n is MergedChats ? _n as MergedChats : null;
+  LinkedDestination? _held, _displayed, _editAt;
+  LinkedDestination? get _writingAt => _editAt ?? _held ?? _displayed;
+  bool _unaddressed = false;
+  bool _plainQuote = false;
+  String? _excerpt;
+  bool get _hasDraft => _text.text.isNotEmpty || _files.isNotEmpty || _replying != null;
+  final _drafts = <LinkedDestination, ({
+    TextEditingValue value, List<String> files, InboxMessage? reply, bool plain, String? excerpt, bool notify,
+    (InboxNetwork, String, String)? bound, core.DraftPlace? identity, String? destination,
+  })>{};
+
+  // The destination the person saw, even if an update arrived between the
+  // last frame and the first keystroke. An offline start needs an explicit
+  // choice. Never resolve it silently on the next network notification.
+  void _hold() {
+    if (_merged == null || _editing != null || _held != null) return;
+    _held = _displayed;
+    _unaddressed = _held == null;
+  }
+
+  void _releaseEmpty() {
+    if (_editing == null && !_hasDraft && !_sendingFiles && _recording == null) {
+      _held = null;
+      _unaddressed = false;
+    }
+  }
+
+  void _forgetDrafts() {
+    for (final draft in _drafts.values) {
+      _discardGenerated(draft.files);
+    }
+    _drafts.clear();
+  }
+
+  void _writeAt(LinkedDestination next) {
+    if (_held == next) return;
+    final was = _held;
+    if (was != null && _hasDraft) {
+      _drafts[was] = (
+        value: _text.value.copyWith(composing: TextRange.empty), files: List.of(_files),
+        reply: _replying, plain: _plainQuote, excerpt: _excerpt, notify: _notify,
+        bound: _bound, identity: _identity, destination: _replyDestination,
+      );
+    }
+    final saved = _drafts.remove(next);
+    final unaddressed = _unaddressed;
+    _held = _displayed = next;
+    _unaddressed = false;
+    _draftRevision++;
+    // Keep system undo and IME composition inside the old conversation too.
+    _field = GlobalKey<EditableTextState>();
+    _files..clear()..addAll(saved?.files ?? const []);
+    _replying = saved?.reply;
+    _plainQuote = saved?.plain ?? false;
+    _excerpt = saved?.excerpt;
+    _notify = saved?.notify ?? false;
+    _bound = saved?.bound;
+    _identity = saved?.identity;
+    _replyDestination = saved?.destination;
+    if (!unaddressed) _text.value = saved?.value ?? TextEditingValue.empty;
+    _held = next;
+  }
+
+  bool _choose(LinkedDestination to) {
+    if (!mounted || _sendingFiles || _editing != null || _recording != null || _merged == null) return false;
+    final merged = _merged!;
+    if (_unaddressed && _drafts.containsKey(to)) {
+      toast(context, 'There’s already a draft there. Clear this text to resume it.'.t);
+      return false;
+    }
+    if (to.endpoint.person != widget.chatId || merged.destination(widget.chatId, address: to.endpoint.address) != to) {
+      toast(context, 'The destination changed. Please try again.', tone: GlacierToastTone.danger);
+      return false;
+    }
+    setState(() => _writeAt(to));
+    merged.choose(widget.chatId, to.endpoint.address);
+    return true;
+  }
+
+  LinkedDestination? _sourceOf(InboxMessage m) {
+    final to = _merged!.destination(widget.chatId, source: m);
+    if (to == null) toast(context, 'The original conversation changed. Select the message again.', tone: GlacierToastTone.danger);
+    return to;
+  }
+
+  InboxNetwork? get _route {
+    if (_replying != null && !_plainQuote) return _bound?.$1;
+    return _writingAt?.network ?? _n;
+  }
+
+  bool get _filesAllowed {
+    if (_merged != null && _writingAt?.network == null) return _writingAt != null;
+    return _route?.canSendFiles ?? false;
+  }
+
+  core.LinkedDelivery? get _delivery {
+    final merged = _merged;
+    if (merged == null) return null;
+    final to = _writingAt;
+    if (to == null) return core.LinkedDelivery.offline;
+    final delivery = merged.delivery(to, source: _editing ?? _replying, editing: _editing != null);
+    if (delivery == core.LinkedDelivery.reply && _plainQuote ||
+        delivery == core.LinkedDelivery.quote && !_plainQuote) {
+      return core.LinkedDelivery.changed;
+    }
+    return delivery;
+  }
+
+  bool _canDispatch() {
+    if (_merged == null) return true;
+    if (_editing == null && _excerpt != null && _replying != null && !_merged!.canQuote(widget.chatId, _replying!)) {
+      toast(context, 'This message is unavailable.'.t);
+      return false;
+    }
+    final state = _delivery;
+    if (state == core.LinkedDelivery.offline || state == core.LinkedDelivery.changed) {
+      // SendOnBar keeps the error and retry action next to this draft. A
+      // second, floating warning would cover Send even after reconnection.
+      setState(() {});
+      return false;
+    }
+    return true;
+  }
+
+  bool _retrying = false;
+  Future<void> _retryConnection() async {
+    final old = _writingAt, service = old?.network;
+    if (_retrying || old == null || service == null || !identical(Inbox.instance.named(service.id), service)) return;
+    setState(() => _retrying = true);
+    try {
+      // Retry the connection only. Returning online never schedules a send.
+      await service.reconnect();
+      if (mounted && old == _writingAt && _delivery == core.LinkedDelivery.offline) {
+        toast(context, 'Still offline. Your draft stays here.'.t);
+      }
+    } catch (_) {
+      if (mounted && old == _writingAt) toast(context, 'Still offline. Your draft stays here.'.t);
+    } finally {
+      if (mounted) setState(() => _retrying = false);
+    }
+  }
 
   void _startTask(UplinkStarter starter) {
     if (!mounted || _n is! ClaudeNetwork || widget.thread != null || _replying != null || _editing != null) return;
@@ -3101,6 +3336,19 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       // A reused composer must never show the previous conversation’s files.
       _discardGenerated(_files);
       _files.clear();
+      if (oldWidget.network is MergedChats || _merged != null) {
+        _forgetDrafts();
+        _held = _displayed = _editAt = null;
+        _replying = _editing = _draftReply = null;
+        _draft = null;
+        _plainQuote = _unaddressed = false;
+        _excerpt = null;
+        _bound = null;
+        _identity = null;
+        _replyDestination = null;
+        _field = GlobalKey<EditableTextState>();
+        _text.clear();
+      }
     }
   }
 
@@ -3119,6 +3367,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     }
     // Seed the field before installing the listeners. A draft isn't typing
     // and the shortcode listener needs an initialized inherited context.
+    _displayed = _merged?.destination(widget.chatId);
+    if (_hasDraft) _hold();
     _drawn = _holds;
     _text.addListener(_typed);
     _shortcodes = EmojiShortcodeSuggester(_text, app: () => mounted ? AppState.maybeOf(context) : null);
@@ -3135,6 +3385,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _debounce?.cancel();
     if (_recording != null) Sms.instance.cancelVoice().catchError((_) {});
     _discardGenerated(_files);
+    _forgetDrafts();
     _text.removeListener(_typed);
     _undo.dispose();
     _shortcodes.dispose();
@@ -3157,7 +3408,13 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   /// Puts this account's own message [m] in the box to change (where the network can: Slack's,
   /// [InboxNetwork.canEdit]).
   void edit(InboxMessage m) {
-    if (_sendingFiles) return;
+    if (_sendingFiles || _recording != null || _savingEdit) return;
+    if (_merged != null) {
+      final to = _sourceOf(m);
+      if (to == null || !_n.canEdit(widget.chatId, m)) return;
+      _editAt = to;
+      _field = GlobalKey<EditableTextState>();
+    }
     if (_draft==null) {
       _draftTags=_text.mentions;
       _draftScope=_scope;
@@ -3208,11 +3465,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   }
 
   bool get _canCreate {
-    final route = _replying == null ? _n : _bound?.$1;
+    final route = _route;
     if (route == null) return false;
     return core.inboxCanCreate((
       sending: _sendingFiles, editing: _editing != null, recording: _recording != null, files: _files.length,
-      assistant: route is ClaudeNetwork, upload: route.canSendFiles, emoji: route.canSendEmoji,
+      assistant: route is ClaudeNetwork, upload: _filesAllowed, emoji: route.canSendEmoji,
       thread: widget.thread != null, threadFiles: _n.canSendFilesInThreads, replying: _replying != null,
       workspace: route is AccountHelper && route.workspaceMessaging, writable: workspaceCanWrite(_n, widget.chatId),
     ));
@@ -3238,9 +3495,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     await attachMcpImage(context, initial: initial, attach: (path, kind) {
       if (!mounted || destination != _mediaDestination || !_canCreate) return false;
       if (reaction != null && core.inboxAttachAsReply(eligible: quote, reaction: kind == McpImageKind.reaction, files: _files.length)) {
+        if (_merged != null && _sourceOf(reaction) != _writingAt) return false;
         _startReply(reaction);
       }
       setState(() {
+        _hold();
         _files.add(path);
         _generated[path] = (kind: kind, destination: _mediaDestination);
       });
@@ -3257,20 +3516,36 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final network = _n;
     final chat = widget.chatId;
     final target = _replying?.id ?? widget.thread;
-    final merged = network is MergedChats ? network : null;
-    final address = merged?.target(chat);
-    final member = merged?.membersOf(chat).where((m) => m.address == address).firstOrNull;
-    final source = target != null ? _source(target) : (member?.network ?? network, member?.chatId ?? chat, address ?? '');
-    final friend = member != null && member.network == null && member.chatId.startsWith('@')
-        ? friendDestination(member.chatId) : null;
-    return (network, chat, target, source, _accountOf(source), friend);
+    if (network is MergedChats) {
+      final at = _writingAt;
+      final current = network.destination(chat, address: (_editAt ?? _held)?.endpoint.address);
+      return (network, chat, target, at, current);
+    }
+    final source = target != null ? _source(target) : (network, chat, '');
+    return (network, chat, target, source, _accountOf(source));
   }
 
   bool _sameMediaDestination(Object destination) {
     if (!mounted) return false;
-    if (destination == _mediaDestination) return true;
+    if (destination == _mediaDestination) return _canDispatch();
     toast(context, 'The destination changed. Please try again.', tone: GlacierToastTone.danger);
     return false;
+  }
+
+  Future<void> _sendMedia(String path, {bool sticker = false, bool voice = false}) {
+    final network = _n, chat = widget.chatId, to = _writingAt;
+    return _submit(() => network is MergedChats
+        ? network.sendFilesAt(to!, [path], sticker: sticker, voice: voice)
+        : network.sendFiles(chat, [path], sticker: sticker, voice: voice),
+        files: 1, kind: sticker ? 'sticker' : 'voice');
+  }
+
+  void _queueFile(String path) {
+    if (!core.inboxAttachmentRoom(_files.length)) return;
+    setState(() {
+      _hold();
+      _files.add(path);
+    });
   }
 
   /// A sticker, sent as the picture it is: the app's own sticker, copied out and sent as a file, as Telegram and
@@ -3289,7 +3564,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       final file = File('${dir.path}/${asset.split('/').last}');
       await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
       if (!_sameMediaDestination(destination) || _replying != null) return;
-      await _submit(() => _n.sendFiles(widget.chatId, [file.path], sticker: true), files: 1, kind: 'sticker');
+      await _sendMedia(file.path, sticker: true);
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the sticker: $e', tone: GlacierToastTone.danger);
     }
@@ -3300,7 +3575,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final destination = _mediaDestination;
     try {
       final kept = await Sms.instance.cacheCopy(path);
-      if (_sameMediaDestination(destination) && core.inboxAttachmentRoom(_files.length)) setState(() => _files.add(kept));
+      if (_sameMediaDestination(destination)) _queueFile(kept);
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t add that picture: $e', tone: GlacierToastTone.danger);
     }
@@ -3321,7 +3596,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       try {
         final path = await Sms.instance.cacheCopy(p);
         if (!_sameMediaDestination(destination)) return;
-        if (core.inboxAttachmentRoom(_files.length)) setState(() => _files.add(path));
+        _queueFile(path);
       } catch (e) {
         if (mounted) toast(context, 'Couldn\'t add that file: $e', tone: GlacierToastTone.danger);
       }
@@ -3347,7 +3622,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         return;
       }
       HapticFeedback.lightImpact();
-      setState(() => _recording = (seconds: limit, destination: destination));
+      setState(() {
+        _hold();
+        _recording = (seconds: limit, destination: destination);
+      });
     } catch (e) {
       if (mounted) toast(context, voiceProblem(e), tone: GlacierToastTone.danger);
     } finally {
@@ -3369,20 +3647,30 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       if (changing && mounted) toast(context, 'Changing your voice…');
       final path = await VoiceChanger.instance.forSending(await Sms.instance.finishVoice());
       if (!_sameMediaDestination(recording.destination)) return;
-      await _submit(() => _n.sendFiles(widget.chatId, [path], voice: true), files: 1, kind: 'voice');
+      await _sendMedia(path, voice: true);
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the voice message: ${voiceProblem(e)}', tone: GlacierToastTone.danger);
+    } finally {
+      if (mounted && _merged != null) setState(_releaseEmpty);
     }
   }
 
   void _discardVoice() {
     Sms.instance.cancelVoice().catchError((_) {});
-    setState(() => _recording = null);
+    setState(() {
+      _recording = null;
+      _releaseEmpty();
+    });
   }
   // A newer draft may already have been sent or erased when a failure arrives.
   int _draftRevision = 0;
   void _typed() {
     if (_text.text.isNotEmpty) _draftRevision++;
+    if (_text.text.isNotEmpty) {
+      _hold();
+    } else {
+      _releaseEmpty();
+    }
     _suggest();
     final typing = _text.text.isNotEmpty;
     if (!typing) _starterPrefix = null;
@@ -3421,7 +3709,12 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   }
 
   void _endReply() {
-    setState(() => _replying = null);
+    setState(() {
+      _replying = null;
+      _plainQuote = false;
+      _excerpt = null;
+      _releaseEmpty();
+    });
     if (_n is MergedChats) _n.notifyChat(widget.chatId);
   }
 
@@ -3430,8 +3723,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   TextEditingValue? _draft;
 
   void _finishEdit() {
+    if (_editAt != null) _field = GlobalKey<EditableTextState>();
     setState(() {
       _editing = null;
+      _editAt = null;
       _replying = _draftReply;
       _draftReply = null;
       _scope = _draftScope;
@@ -3441,16 +3736,45 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _look();
     _draftTags=const [];
     _draft = null;
+    _releaseEmpty();
   }
 
-  void _startReply(InboxMessage m) {
+  void _startReply(InboxMessage m, {String? excerpt}) {
     if (_editing != null) _finishEdit();
     if (_sendingFiles || _recording != null) return;
+    final merged = _merged;
+    if (merged != null) {
+      if (_unaddressed) {
+        toast(context, 'Choose where to send this draft.'.t);
+        return;
+      }
+      final to = _sourceOf(m);
+      if (to == null) return;
+      if (excerpt != null && (!merged.canQuote(widget.chatId, m) || core.linkedExcerpt(m.shownText, excerpt) != excerpt)) {
+        toast(context, 'This message is unavailable.'.t);
+        return;
+      }
+      _writeAt(to);
+      _plainQuote = to.network?.canReply != true;
+      _excerpt = excerpt;
+    }
     _draftRevision++;
     _notify=false;
     _bind(m.id);
     setState(() => _replying = m);
     _focus.requestFocus();
+  }
+
+  void _editQuote() {
+    if ((!_plainQuote && _excerpt == null) || _replying == null || _sendingFiles || !_canDispatch()) return;
+    final body = _excerpt == null ? core.answerText(_replying!.shownText, _text.text) : core.linkedQuotedText(_excerpt!, _text.text);
+    _text.value = TextEditingValue(text: body, selection: TextSelection.collapsed(offset: body.length));
+    if (_plainQuote) {
+      _endReply();
+    } else {
+      setState(() => _excerpt = null);
+    }
+    _keys();
   }
 
   Future<void> _submit(Future<void> Function() send, {int files = 0, String? kind, bool reply = false, bool thread = false}) =>
@@ -3471,19 +3795,18 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final chat = widget.chatId;
     // Linked chats may switch destinations automatically on an incoming message.
     final merged = network is MergedChats ? network : null;
-    final target = merged?.target(chat);
-    final member = merged?.membersOf(chat).where((m) => m.address == target).firstOrNull;
-    if (network is ClaudeNetwork || member?.network is ClaudeNetwork || (merged != null && member == null)) return;
-    final account = (member?.network ?? network).account;
+    final to = _writingAt, place = _mediaDestination;
+    if (network is ClaudeNetwork || to?.network is ClaudeNetwork || !_canDispatch()) return;
+    final label = to == null ? network.name : linkedDestinationName(to);
     await openVault(context, chat: (
-      destination: '${widget.title} (${network.name})',
+      destination: '${widget.title} ($label)',
       unencrypted: false,
       send: (value) async {
         if (!mounted || !identical(_n, network) || widget.chatId != chat ||
-            widget.thread != null || _replying != null || _sendingFiles || merged?.target(chat) != target ||
-            (member?.network ?? network).account != account) {
+            widget.thread != null || _replying != null || _sendingFiles || _mediaDestination != place) {
           throw StateError('Chat changed');
         }
+        if (merged != null) return merged.sendAt(to!, value);
         await network.send(chat, value);
       },
     ));
@@ -3495,15 +3818,15 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     kind: widget.thread == null ? core.ChatKind.network : core.ChatKind.thread,
     to: const [], files: _files.length,
     facts: [
-      if (!workspaceCanWrite(_n, widget.chatId)) core.ChatFact.readOnly,
+      if (!workspaceCanWrite(route ?? _n, _writingAt?.endpoint.place.chat ?? widget.chatId)) core.ChatFact.readOnly,
       if (_editing != null) core.ChatFact.editing,
-      if (_replying != null) core.ChatFact.replying,
-      if (route?.canSendFiles == true) core.ChatFact.files,
+      if (_replying != null && !_plainQuote) core.ChatFact.replying,
+      if (_filesAllowed) core.ChatFact.files,
       if (_n.canSendFilesInThreads) core.ChatFact.threadFiles,
       if (route is AccountHelper) core.ChatFact.accountHelper,
       if (route is AccountHelper && route.workspaceMessaging) core.ChatFact.workspace,
-      if (_n.canSendVoice && Sms.canRecordVoice) core.ChatFact.voice,
-      if (_n.canSendStickers) core.ChatFact.stickers,
+      if ((_merged == null ? _n.canSendVoice : _writingAt?.network?.canSendVoice ?? _filesAllowed) && Sms.canRecordVoice) core.ChatFact.voice,
+      if (_merged == null ? _n.canSendStickers : _writingAt?.network?.canSendStickers ?? _filesAllowed) core.ChatFact.stickers,
       if (_n is ClaudeNetwork) core.ChatFact.assistant,
       if (_sendingFiles) core.ChatFact.sending,
       if (_text.mentions.isNotEmpty) core.ChatFact.hasMentions,
@@ -3550,7 +3873,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   /// Sends what is waiting: the files with the words as their caption, else the words, as a reply where one is being
   /// written.
   Future<void> _send() async {
-    if (_sendingFiles || _checkingDraft || _savingEdit) return;
+    if (_sendingFiles || _checkingDraft || _savingEdit || !_canDispatch()) return;
     _shortcodes.finishFaces();
     final text = _text.text;
     if (widget.validateDraft case final check?) {
@@ -3575,11 +3898,15 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     }
     final replying = _replying;
     final editing = _editing;
+    final merged = _merged, to = _writingAt;
+    final plain = _plainQuote && replying != null && editing == null;
+    final excerpt = replying != null && editing == null ? _excerpt : null;
+    final outbound = excerpt != null ? core.linkedQuotedText(excerpt, text) : plain ? core.answerText(replying.shownText, text) : text;
     core.DraftPlan prepare(InboxNetwork? route) => core.draftSend(
-      chat: _facts(route), from: core.Sender.own, text: text, quote: null, effect: null,
+      chat: _facts(route), from: core.Sender.own, text: outbound, quote: null, effect: null,
       named: Mention.names(_text.mentions),
     );
-    final initial = prepare(replying == null ? _n : _bound?.$1);
+    final initial = prepare(_route);
     final groups = initial.groups;
     if (groups.isNotEmpty) {
       if (_checkingDraft) return;
@@ -3611,7 +3938,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       }
       _savingEdit = true;
       try {
-        if (_helper case final h?) {
+        if (merged != null) {
+          merged.check(to!, source: editing, editing: true);
+          if (!merged.canEdit(widget.chatId, editing)) throw StateError('The original chat is unavailable');
+          await merged.editMessage(widget.chatId, editing.id, words);
+        } else if (_helper case final h?) {
           await h.editMessage(widget.chatId, editing.id, words, entities: entities);
         } else {
           await _n.editMessage(widget.chatId, editing.id, words);
@@ -3630,13 +3961,14 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       }
       return;
     }
-    final target = replying?.id ?? widget.thread;
+    final target = plain ? null : replying?.id ?? widget.thread;
     final bound = _bound;
     final identity = _identity;
     final destination = _replyDestination;
     void verify() {
+      if (merged != null) merged.check(to!, source: replying);
+      if (target == null) return;
       if (!mounted ||
-          target == null ||
           bound == null ||
           _source(target) != bound ||
           identity == null || !core.draftSame(identity, _accountOf(bound)!) ||
@@ -3659,7 +3991,9 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
 
     // Capture the outgoing draft once. The next keystroke belongs to a new
     // message, even when it happens to have exactly the same text.
-    final (network, chat, _) = target == null ? (_n, widget.chatId, '') : bound!;
+    final (network, chat, _) = target == null
+        ? (to?.network ?? _n, to?.endpoint.place.chat ?? widget.chatId, '')
+        : bound!;
     final plan = groups.isEmpty && widget.thread == null ? initial : prepare(network);
     if (plan.going.why case final why?) {
       if (why != core.NoWay.empty) {
@@ -3674,6 +4008,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final revision = _draftRevision;
     final composer = (_n, widget.chatId, widget.thread);
     final sentTo = _mediaDestination;
+    final choice = merged == null ? null : ChatLinks.instance.chosen(widget.chatId);
     final uploads = core.inboxUploads(
       files: [
         for (final path in files)
@@ -3708,8 +4043,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     try {
       await _submit(
         () async {
+          if (merged != null) merged.check(to!, source: replying);
+          if (excerpt != null && !merged!.canQuote(composer.$2, replying!)) throw StateError('This message is unavailable.');
           switch (plan.dispatch!) {
             case core.LinkedDispatch.direct:
+              if (merged != null) return merged.sendAt(to!, plan.body);
               return network.send(chat, plan.body);
             case core.LinkedDispatch.reply:
               return network.reply(chat, original!, plan.body);
@@ -3719,6 +4057,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
               return (network as AccountHelper).compose(chat, plan.body, target: original, entities: entities,
                   notify: uploads.notify, broadcast: broadcast);
             case core.LinkedDispatch.files:
+              if (merged != null) return merged.sendFilesAt(to!, files, caption: plan.body, sticker: sticker);
               return network.sendFiles(chat, files, caption: plan.body, sticker: sticker);
             case core.LinkedDispatch.threadFiles:
               return network.sendFilesInThread(chat, original!, files, caption: plan.body);
@@ -3731,7 +4070,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                 entities: entities,
                 notify: uploads.notify,
                 target: original,
-                verify: target == null ? null : verify,
+                verify: target == null && merged == null ? null : verify,
                 acceptedFile: () => done++,
               );
           }
@@ -3746,7 +4085,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       final delivered = e is LinkedCaptionFailed;
       failure = delivered ? core.NoWay.captionLeft : core.NoWay.refused;
       if (!mounted || composer != (_n, widget.chatId, widget.thread)) return;
-      final same = target == null ? sentTo == _mediaDestination
+      // A more recent arrival is not a choice to abandon a failed draft.
+      // An explicit switch, on the other hand, must never refill the new box.
+      final same = merged != null ? choice == ChatLinks.instance.chosen(widget.chatId) && (_held == null || _held == to)
+          : target == null ? sentTo == _mediaDestination
           : _source(target) == bound && identity != null && core.draftSame(identity, _accountOf(bound)!);
       final back = core.draftReturn(written: text, left: _text.text, outcome: (
         clear: plan.clear, why: failure, files: files.length, accepted: done, linked: true, samePlace: same,
@@ -3759,6 +4101,9 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       if (restore) {
         setState(() {
           if (!trackFiles && back == core.GiveBack.all) _files.addAll(files);
+          _held = to;
+          _plainQuote = plain;
+          _excerpt = excerpt;
           _replying = replying;
           _notify = notify;
           _broadcast = broadcast;
@@ -3784,13 +4129,14 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
             // Keep failed files for retry only at their original destination.
             final remove = core.draftReturn(written: text, left: _text.text, outcome: (
               clear: plan.clear, why: failure, files: files.length, accepted: done, linked: true,
-              samePlace: sentTo == _mediaDestination, untouched: false,
+              samePlace: merged == null ? sentTo == _mediaDestination : _held == to, untouched: false,
             )).dropFiles;
             for (final path in files.take(remove)) {
               _files.remove(path);
             }
           }
           _sendingFiles = false;
+          _releaseEmpty();
         });
       }
       _uploading.removeAll(files);
@@ -3805,7 +4151,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     return Told<Object>(
       listenable: _n.changesFor(widget.chatId),
       of: () {
-        final route = _replying == null ? _n : _bound?.$1;
+        final route = _route;
         final h = _helper;
         final picks = _n.picksIn(widget.chatId, thread: widget.thread);
         final scope = _currentScope;
@@ -3813,6 +4159,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           (
             _n.name,
             _n.state,
+            _merged?.destination(widget.chatId),
+            _delivery,
             route?.canSendFiles,
             route?.canSendEmoji,
             _n.canSendFilesInThreads,
@@ -3845,21 +4193,37 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         // it says so
         // (InboxNetwork.canSendFilesInThreads, the Claude chat's): what it can't send is greyed out there, as it is
         // wherever a network can't send it. Stickers and voice messages go to the chat itself alone.
-        final route = _replying == null ? _n : _bound?.$1;
+        final merged = _merged;
+        final suggested = _unaddressed ? null : _held ?? merged?.destination(widget.chatId);
+        // An automatic suggestion must never shadow a parked draft. Resume
+        // that draft only when this member is deliberately chosen again.
+        if (!_drafts.containsKey(suggested)) {
+          if (_displayed != suggested && _held == null && !_hasDraft && _editAt == null) {
+            _field = GlobalKey<EditableTextState>();
+          }
+          _displayed = suggested;
+        }
+        final to = _writingAt;
+        final delivery = _delivery;
+        final available = delivery != core.LinkedDelivery.offline && delivery != core.LinkedDelivery.changed;
+        final route = _route;
         final offers = _controls(_facts(route)).buttons.contains;
-        final files = offers(core.ChatButton.attach);
+        final files = available && offers(core.ChatButton.attach);
         final availability = core.inboxComposer(
           text: _text.text, editing: _editing != null, files: _files.isNotEmpty, sending: _sendingFiles, later: offers(core.ChatButton.later),
         );
         final canSend = availability.enabled;
         // The phone's microphone, or a computer's own (GMFB-32).
-        final voice = offers(core.ChatButton.voice);
+        final voice = available && _replying == null && offers(core.ChatButton.voice);
         if (_recording != null) {
           return VoiceRoom(recorder: VoiceRecorder(limit: _recording!.seconds, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false), child: const SizedBox());
         }
         // The same buttons in the same places as every other conversation (lib/ui/chat/composer_box.dart), each
         // greyed out where this network can't do it.
-        final ScheduleTarget schedule = (kind: 'inbox', target: '${_n.id}:${widget.chatId}', who: widget.title);
+        final ScheduleTarget conversation = (kind: 'inbox', target: '${_n.id}:${widget.chatId}', who: widget.title);
+        final ScheduleTarget schedule = merged == null || to == null ? conversation : (
+          kind: 'inbox', target: '${_n.id}:${merged.scheduledChat(to)}', who: '${widget.title} · ${linkedDestinationName(to)}',
+        );
         Future<void> emoji() async {
           await showEmojiPicker(context, onPick: (e) => insertEmoji(_text, e));
           if (mounted) _focus.requestFocus();
@@ -3867,11 +4231,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         final create = files && _canCreate && mcpImagesEnabled(context);
         final buttons = composerButtons(
           t,
-          onVault: offers(core.ChatButton.vault) ? _shareVault : null,
+          onVault: available && _replying == null && offers(core.ChatButton.vault) ? _shareVault : null,
           hasSomething: _text.text.isNotEmpty || _files.isNotEmpty,
           onAttach: files ? (create ? _attachmentMenu : _attach) : null,
           attachmentMenu: create,
-          onSticker: offers(core.ChatButton.sticker) ? _sticker : null,
+          onSticker: available && _replying == null && offers(core.ChatButton.sticker) ? _sticker : null,
           onRecord: voice ? _record : null,
           onSend: canSend ? _send : null,
           // A chat that reads words alone (the Claude chat's) has no emoji, stickers or voice to offer at all.
@@ -3895,14 +4259,21 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           onEmoji: emoji,
           // Send later (lib/ui/chat/schedule_ui.dart): words alone, as a new message in this chat.
           // To the chat itself only: a message kept for later is sent as one of the chat's, in no thread.
-          onSendMenu: !availability.schedule ? null : () {
+          onSendMenu: !available || !availability.schedule || _replying != null ? null : () {
+            if (!_canDispatch() || _writingAt != to) return;
+            final revision = _draftRevision;
             openSendMenu(context, to: schedule, text: _text.text, onScheduled: () {
+              if (!mounted || _writingAt != to || _draftRevision != revision) return;
               _text.clear();
               setState(() => _replying = null);
             });
           },
         );
         return VoiceRoom(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (merged != null) SendOnBar(
+            person: widget.chatId, to: to, delivery: delivery, saved: _drafts.keys, hasDraft: _hasDraft,
+            onChoose: _editing != null || _sendingFiles ? null : _choose, onRetry: _retrying ? null : _retryConnection,
+          ),
           if (_editing == null && _replying == null && workspacesOf(_n) != null)
             WorkspaceForms(network: _n, chat: widget.chatId, root: widget.thread,
               current: () => mounted ? WorkspaceRef.capture(_n, widget.chatId, root: widget.thread) : null,
@@ -3928,10 +4299,14 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                 jump: widget.jump == null ? null : () => widget.jump!(_replying!.id),
                 child: InboxReplyBar(
                 to: [if (_replying!.mine) 'yourself' else if (_replying!.sender.isNotEmpty) _replying!.sender else widget.title,
-                  if (_bound != null && (_n is MergedChats || _helper!=null)) _bound!.$1.name].join(' · '),
-                text: _replying!.text.isNotEmpty ? _replying!.text : (_replying!.media.isNotEmpty ? 'A picture or file' : ''),
+                  if (to != null) linkedService(to) else if (_bound != null && _helper != null) _bound!.$1.name].join(' · '),
+                text: _excerpt != null ? core.linkedQuotedText(_excerpt!, '').trimRight() : _plainQuote ? '> ${core.answerQuote(_replying!.shownText)}'
+                    : _replying!.text.isNotEmpty ? _replying!.text : (_replying!.media.isNotEmpty ? 'A picture or file' : ''),
                 onClose: _endReply,
               )) : null),
+          if (_replying != null && (_plainQuote || _excerpt != null))
+            Align(alignment: AlignmentDirectional.centerStart, child: WorkspaceButton(small: true, onPressed: _editQuote,
+                child: Text('Edit plain-text quote'.t))),
           if (_replying!=null && _bound?.$1 is AccountHelper && _bound?.$1.id=='discord' &&
              (_bound!.$1 as AccountHelper).conversationV2 && !_replying!.mine)
             Align(alignment:Alignment.centerLeft,child:WorkspaceButton(small:true,filled:_notify,
@@ -3954,7 +4329,9 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           Unfold(child: _editing != null || _files.isEmpty ? null : _FilesStrip(files: [..._files], onRemove: (f) => setState(() {
             _files.remove(f);
             _discardGenerated([f], kept: _files);
+            _releaseEmpty();
           }))),
+          if (widget.thread == null && schedule != conversation) ScheduledStrip(to: conversation),
           if (widget.thread == null) ScheduledStrip(to: schedule),
           ComposerBox(
           draft: (_text, _focus),
@@ -3984,7 +4361,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                     if (_text.text.isEmpty)
                       IgnorePointer(child: Text(widget.thread != null ? 'Reply in thread'.t : _n is ClaudeNetwork
                           ? (_n as ClaudeNetwork).assistant.isLocal ? 'Ask a local model'.t : (_n as ClaudeNetwork).assistant.isCodex ? 'Give Codex a task'.t : 'Give Claude a task'.t
-                          : 'Message on ${_n.name}', style: style.copyWith(color: composerTokens(t).color('app-ink-3')), strutStyle: strut, textHeightBehavior: composerLeading)),
+                          : 'Message on ${to == null ? _n.name : linkedService(to)}', style: style.copyWith(color: composerTokens(t).color('app-ink-3')), strutStyle: strut, textHeightBehavior: composerLeading)),
                     // A picture pasted on a computer goes with the message, as one added with + does
                     // (lib/ui/chat/paste_images.dart).
                     PasteImages(

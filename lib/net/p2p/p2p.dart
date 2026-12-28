@@ -13,6 +13,8 @@ import 'card.dart';
 import 'node.dart';
 import 'p2p_carrier.dart';
 
+part 'file_links.dart';
+
 /// What a relay hosted on this device and the Routes page can see.
 abstract class P2p extends ChangeNotifier {
   static const kind = 'p2p',
@@ -63,6 +65,10 @@ class DirectNode extends P2p {
       _plain = plain {
     carrier = P2pCarrier(this);
     _opened = node.opened.listen((s) {
+      if (s.channel == P2pChannel.files || s.channel == P2pChannel.spaceFiles) {
+        files._incoming(s);
+        return;
+      }
       switch (rust.directIncoming(s.channel, _attached)) {
         case rust.DirectIncoming.ignore:
           return;
@@ -82,6 +88,7 @@ class DirectNode extends P2p {
   @override
   final P2pNode node;
   final NetSigner signer;
+  late final files = DirectFileLinks._(this);
   final String device;
   final bool computer;
   final FsStore _secrets, _plain;
@@ -162,6 +169,7 @@ class DirectNode extends P2p {
 
   Future<void>? _stopped;
   void stopNode() {
+    files._reset();
     for (final line in streams.keys.toList()) {
       closeLine(line);
     }
@@ -183,6 +191,7 @@ class DirectNode extends P2p {
       if (_gone) return;
       final was = _now;
       _now = v;
+      files._changed();
       carrier.restate();
       if (rust.directRedraw(was, v)) notifyListeners();
     });
@@ -254,6 +263,8 @@ class DirectNode extends P2p {
 
   void _apply({String? mode, bool? away, bool? wanted}) {
     _mode = rust.directMode(previous: _mode, wanted: wanted, mode: mode, away: away);
+    if (!_mode.wanted) files._finish();
+    if (_mode.invisible) files._leaveRooms();
     if (_attached) _core.directSet(wanted: _mode.wanted, invisible: _mode.invisible, away: _mode.away).ignore();
   }
 
@@ -301,6 +312,7 @@ class DirectNode extends P2p {
 
   Future<void> shutdown() async {
     if (_gone) return;
+    files._finish();
     _gone = true;
     _now = null;
     carrier.finish();

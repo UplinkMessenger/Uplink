@@ -201,7 +201,7 @@ void main() {
   }
 
   test('native submission previews preserve the checked declaration and canonical bytes', () {
-    for (final id in ['vault', 'drop', 'sharelocation']) {
+    for (final id in ['vault', 'drop', 'sharelocation', 'torrents']) {
       final bytes = coreBytes(id);
       final checked = parsePack(bytes, appVersion: appVersion, submission: true);
       expect(checked.ok, isTrue, reason: id);
@@ -214,7 +214,7 @@ void main() {
     expect(relay.asked, isEmpty);
   });
 
-  for (final id in ['vault', 'drop', 'sharelocation']) {
+  for (final id in ['vault', 'drop', 'sharelocation', 'torrents']) {
   testWidgets('$id submission retains the exact canonical bytes for the matching account', (tester) async {
     final bytes = coreBytes(id);
     await named(tester, 'matt');

@@ -9,12 +9,14 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart';
+import '../../app_state.dart';
 import '../../appearance/backgrounds.dart' show strongFill;
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart' show pageText;
 import '../../l10n/words.dart';
 import '../../plugins/watch_together.dart';
 import '../../ui/common/common.dart';
+import '../../ui/plugins_page/torrents.dart' show openTorrents, torrentsEnabled;
 import '../../ui/dialup/bevel.dart';
 import '../../ui/dialup/retro_button.dart';
 import '../../voice/channels.dart';
@@ -26,6 +28,7 @@ import '../file_platform.dart';
 import '../files_store.dart';
 import 'deal_room.dart';
 import 'send_to_chat.dart';
+import 'transfer_actions.dart';
 
 /// Who added a file, in words: "You", their name, or someone.
 String fileWho(SpaceFile f) {
@@ -46,6 +49,8 @@ void showFileMenu(BuildContext context, VoiceChannel c, SpaceFile f, {required F
   ));
   if (!context.mounted || menu == null) return;
   final actions = menu.actions;
+  final app = AppState.maybeOf(context);
+  final torrents = app != null && torrentsEnabled(app) && !store.browser && actions.contains('link');
   showChoices(context, title: '${f.name}\n${fileSize(f.size)} · ${fileWho(f)} · ${listWhen(f.when)}', choices: [
     if (actions.contains('open') && onOpen != null) Choice('Open', Lucide.eye, onOpen),
     // From an account's own drive into a chat (GMFB-37): the file is sent there as any file picked on this device is.
@@ -59,6 +64,45 @@ void showFileMenu(BuildContext context, VoiceChannel c, SpaceFile f, {required F
       }),
     // A link anyone can open in a browser, which runs out or is turned off (lib/files/ui/deal_room.dart).
     if (actions.contains('link')) Choice('Share as a link', Lucide.link, () => shareAsLink(context, c, [f], store: store, title: f.name)),
+    if (store.canFetchFromMembers(c, f))
+      Choice('Download from members', Lucide.download, () {
+        showChoices(context, title: 'Ask members for encrypted parts first. Peers may see your IP address. The relay can see you join a temporary room.'.t, choices: [
+          Choice('Download', Lucide.download, () => fileAction(context, c, f, store, (_) async {
+            if (context.mounted) toast(context, 'File downloaded.'.t);
+            return null;
+          }, fromMembers: true), hint: 'Use the relay for missing parts.'),
+        ]);
+      }),
+    if (store.sharingWithMembers(c, f))
+      Choice('Stop sharing with members', Lucide.x, () {
+        store.stopDirect(c, f);
+        toast(context, 'Sharing stopped. Copies already saved stay on those devices.'.t);
+      })
+    else if (store.sharingDirect(c, f))
+      Choice('Stop sharing with my devices', Lucide.x, () {
+        store.stopDirect(c, f);
+        toast(context, 'Sharing stopped. Copies already saved stay on your devices.'.t);
+      })
+    else if (store.canKeepDirect(c, f))
+      Choice('Keep available on this device', Lucide.laptop, () => offerDirectFile(context, c, f, store),
+        hint: 'Share encrypted parts with your other devices.'),
+    if (!store.sharingDirect(c, f) && store.canKeepForMembers(c, f))
+      Choice('Share with space members', Lucide.users, () => offerDirectFile(context, c, f, store, includeMembers: true),
+        hint: 'Help friends and other members download this file over Iroh.'),
+    if (torrents && core.torrentMetadataFile(f.name))
+      Choice('Add torrent', Lucide.magnet, () => fileAction(context, c, f, store, (path) async {
+        if (context.mounted && identical(store, FilesStore.instance)) {
+          await openTorrents(context, torrentPath: path, space: c, folder: here);
+        }
+        return null;
+      })),
+    if (torrents)
+      Choice('Create torrent', Lucide.magnet, () => fileAction(context, c, f, store, (path) async {
+        if (context.mounted && identical(store, FilesStore.instance)) {
+          await openTorrents(context, sourcePath: path, sourceName: f.name);
+        }
+        return null;
+      })),
     if (actions.contains('reveal')) if (store.cached(f) case final String path) Choice('Reveal in folder', Lucide.folder, () => FilePlatform.reveal(path)),
     if (actions.contains('save')) Choice(saveFileLabel, LucideMore.download, () => fileAction(context, c, f, store, (path) => FilePlatform.save(path, f.name, f.mime), doneWords: true)),
     if (actions.contains('share')) Choice('Share', Lucide.share2, () => fileAction(context, c, f, store, (path) => FilePlatform.share(path, f.name, f.mime))),
@@ -105,11 +149,11 @@ void _moveTo(BuildContext context, VoiceChannel c, SpaceFile f, FilesStore store
 }
 
 /// Brings [f] down where it isn't here yet, then does [then] with its path, saying what went wrong where it did.
-Future<void> fileAction(BuildContext context, VoiceChannel c, SpaceFile f, FilesStore store, Future<Object?> Function(String path) then, {bool doneWords = false}) async {
+Future<void> fileAction(BuildContext context, VoiceChannel c, SpaceFile f, FilesStore store, Future<Object?> Function(String path) then, {bool doneWords = false, bool fromMembers = false}) async {
   final toastOf = GlacierToast.of(context);
   if (store.cached(f) == null) toastOf.toast(message: Text('Getting ${f.name}…'));
   try {
-    final path = await store.fetch(c, f);
+    final path = await (fromMembers ? store.fetchFromMembers(c, f) : store.fetch(c, f));
     final said = await then(path);
     if (doneWords && said is String) toastOf.toast(message: Text(said), tone: GlacierToastTone.success);
   } on FilesError catch (e) {

@@ -85,6 +85,7 @@ import 'chat_settings.dart';
 import '../circles/blend_invite.dart' show BlendLinkCard, blendLinkLabel, openBlendInvite;
 import '../command_palette/command_palette.dart' show ChatSearch;
 import '../common/common.dart';
+import '../plugins_page/torrent_actions.dart';
 import 'composer_box.dart';
 import 'composer_effects.dart';
 import 'conversations.dart' show ConversationsScreen;
@@ -1635,6 +1636,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (!pointer) ?tip,
       if (offers(core.MessageAction.copy))
         Choice('Copy text', Lucide.copy, () => copyWithFeedback(context, visible, 'Copied')),
+      if (offers(core.MessageAction.copy)) ?torrentMessageChoice(context, visible),
       if (offers(core.MessageAction.edit) || offers(core.MessageAction.editAndRetry)) Choice(offers(core.MessageAction.editAndRetry) ? 'Edit and send again' : 'Edit', Lucide.pencil, () => _startEdit(m)),
       if (offers(core.MessageAction.original)) Choice('Show original', Lucide.clock, () => _showOriginal(m)),
       if (offers(core.MessageAction.retry)) Choice('Send again', Lucide.rotateCcw, () => _retry(m)),

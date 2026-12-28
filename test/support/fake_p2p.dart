@@ -128,6 +128,9 @@ class FakeP2pMesh {
   /// How many frames have crossed.
   int frames = 0;
 
+  /// Inspect a delivered frame or simulate a faulty peer before the listener reads its copy.
+  void Function(FakeP2pNode from, int channel, Uint8List copy)? onFrame;
+
   final Set<FakeP2pNode> _unreachable = {}, _natted = {}, _deaf = {};
   final Map<FakeP2pNode, Duration> _slow = {};
   final Set<String> _cut = {};
@@ -631,7 +634,9 @@ class _FakeStream implements P2pStream {
     if (frame.length > P2pNode.maxFrame) throw P2pError('a frame is at most ${P2pNode.maxFrame} bytes');
     _owner.mesh.frames++;
     // The other end's own copy, whole, after those sent before it.
-    _other!._in.add(Uint8List.fromList(frame));
+    final copy = Uint8List.fromList(frame);
+    _other!._in.add(copy);
+    _owner.mesh.onFrame?.call(_owner, channel, copy);
   }
 
   @override

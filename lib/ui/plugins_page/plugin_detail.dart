@@ -16,6 +16,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
+import 'torrents.dart' show openTorrents, torrentsEnabled, torrentsSupported, TorrentSettingsRow;
 import '../assistant/mcp_image_panel.dart';
 import '../chat/skeleton.dart' show SkeletonPicture;
 import '../../analytics/analytics.dart';
@@ -237,6 +238,8 @@ class PluginDetail extends StatelessWidget {
     final listing = p?.kind == PackKind.listing;
     final builtInSwitch = compact && p == null && added && !network;
     final buttons = <Widget>[
+      if (controls.tools && pk?.core == CoreFeature.torrents && torrentsEnabled(AppState.of(context)))
+        MarketButton(label: 'Open transfers', icon: Lucide.magnet, onPress: () => openTorrents(context), large: true),
       if (controls.tools && pk?.core == CoreFeature.drop && transferPlugin(AppState.of(context)) != null)
         MarketButton(label: 'Open Drop', icon: Lucide.send, onPress: () => openTransfer(context), large: true),
       if (controls.tools && pk?.core == CoreFeature.sharelocation && transferPlugin(AppState.of(context), location: true) != null)
@@ -300,6 +303,8 @@ class PluginDetail extends StatelessWidget {
           notice('Paused: it was slowing the app down.', key: const ValueKey('plugins-detail-paused'), icon: Lucide.pause, then: MarketButton(key: ValueKey('market-unpause-${plugin.id}'), label: 'Turn it back on', look: MarketButtonLook.ring, onPress: p.onUnpause)),
         if (p != null && p.nohere) notice('This plugin sorts texts, which this computer doesn\'t have.', key: const ValueKey('plugins-detail-nohere'), icon: Lucide.info),
         if (p?.takenFrom != null) notice(p!.takenFrom!.isEmpty ? 'This is now by @${plugin.developer}. Adding it removes your copy of it here, and your choices for it.' : 'This is now by @${plugin.developer}. Adding it removes your copy by @${p.takenFrom}, and your choices for it.', key: const ValueKey('market-developer-changed'), icon: Lucide.info),
+        if (pk?.core == CoreFeature.torrents && p?.kind == PackKind.store && added && !torrentsSupported)
+          const TorrentSettingsRow(),
         if (buttons.isNotEmpty) ...[
           SizedBox(height: gap),
           Wrap(spacing: t.space(2), runSpacing: t.space(2), crossAxisAlignment: WrapCrossAlignment.center, children: buttons),

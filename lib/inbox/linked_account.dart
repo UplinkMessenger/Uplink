@@ -585,6 +585,7 @@ abstract class LinkedAccount extends InboxNetwork {
       cards: [for (final c in m.cards) _Drawn._cardOf(c)],
       cardsOnly: m.cardsOnly,
       stays: m.stays,
+      durableMedia: m.durableMedia,
       unsends: m.unsends,
     );
   }

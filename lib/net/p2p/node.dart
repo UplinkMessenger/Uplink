@@ -53,7 +53,13 @@ abstract final class P2pChannel {
   /// A relay talking to a relay (services/relay/lib/federation.dart).
   static const relays = 2;
 
-  static const all = {packets, hub, relays};
+  /// Sealed Files ranges on a proved account link, subject to a live offer.
+  static const files = 3;
+
+  /// A file-specific signed introduction grants only this channel.
+  static const spaceFiles = 4;
+
+  static const all = {packets, hub, relays, files, spaceFiles};
 }
 
 /// Where a device can be found now: what it tells its account's devices and its friends', and what they dial with.

@@ -19,7 +19,10 @@ import '../inbox/kept_writer.dart';
 import '../me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/file_seal.dart';
-import '../net/hub_carrier.dart' show NetSigner;
+import '../net/hub_carrier.dart' show NetSigner, RoomEvent;
+import '../net/net.dart' show Net;
+import '../net/p2p/node.dart' show P2pStream;
+import '../net/p2p/p2p.dart' show DirectFileLinks, DirectNode;
 import '../net/official_relays.dart' show sharedHubHere;
 import '../voice/channels.dart';
 import '../voice/roles.dart';
@@ -49,6 +52,7 @@ export 'file_sink.dart' show HeldFiles;
 
 part 'uploads_host.dart';
 part 'downloads_host.dart';
+part 'direct_files.dart';
 
 /// A Files space's files on this device: the list each space's log makes, files going up and coming down with their
 /// progress, and what is kept between runs.
@@ -79,6 +83,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     required FilesRules Function(VoiceChannel c) rules,
     required Roster? Function(VoiceChannel c) roster,
     required String Function() myName,
+    required DirectNode? Function() direct,
     void Function(VoiceChannel c, String words)? announce,
     this.thumbnails = true,
     int? piece,
@@ -98,6 +103,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         _rules = rules,
         _roster = roster,
         _myName = myName,
+        _direct = direct,
         _announce = announce;
 
   /// The app's: the relay the spaces' rooms are on, this install's hub key, the space's roster.
@@ -123,6 +129,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         },
         roster: (c) => Voice.instance.hangoutFor(c)?.roster,
         myName: _myNameOf,
+        direct: () => Net.instance.p2p,
         announce: (c, words) {
           final room = Voice.instance.hangoutFor(c);
           if (room != null && room.opened && room.can(Perm.chat)) room.send(words);
@@ -141,6 +148,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     FilesRules Function(VoiceChannel c)? rules,
     Roster? Function(VoiceChannel c)? roster,
     String name = 'Tester',
+    DirectNode? direct,
     int? piece,
     Duration? poll,
     void Function(VoiceChannel c, String words)? announce,
@@ -157,6 +165,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         rules: rules ?? (c) => roster?.call(c) == null ? OwnerRules(_ownerId(c)) : RosterRules(roster!(c)!),
         roster: roster ?? (_) => null,
         myName: () => name,
+        direct: () => direct,
         announce: announce,
         thumbnails: false,
         piece: piece,
@@ -174,6 +183,28 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   final FilesRules Function(VoiceChannel c) _rules;
   final Roster? Function(VoiceChannel c) _roster;
   final String Function() _myName;
+  final DirectNode? Function() _direct;
+  late final _offers = _DirectOffers(this);
+
+  /// Paired devices are the default. Proved friends and named space
+  /// members also need the file key and explicit per-file opt-in.
+  bool get canShareDirect => _offers.node != null;
+  bool canKeepDirect(VoiceChannel c, SpaceFile f) => _offers.mayOffer(c, f);
+  bool canKeepForMembers(VoiceChannel c, SpaceFile f) =>
+      _offers.mayOffer(c, f) && _offers.node!.files.mayMeet &&
+      (_offers.members(c).isNotEmpty && _offers.meetingRoute != null || _offers.members(c, friends: true).isNotEmpty);
+  bool canFetchFromMembers(VoiceChannel c, SpaceFile f) =>
+      canKeepForMembers(c, f) && downloading(f) == null && cachedSeen(f) == null;
+  bool sharingDirect(VoiceChannel c, SpaceFile f) => _offers.sharing(c, f);
+  bool sharingWithMembers(VoiceChannel c, SpaceFile f) => _offers.sharing(c, f, members: true);
+
+  Future<void> keepDirect(VoiceChannel c, SpaceFile f, {
+    Duration? forHowLong,
+    int? bytesPerSecond,
+    bool includeMembers = false,
+  }) => _offers.keep(c, f, forHowLong, bytesPerSecond, includeMembers);
+
+  void stopDirect(VoiceChannel c, SpaceFile f) => _offers.stop(c, f);
   final void Function(VoiceChannel c, String words)? _announce;
 
   /// A page in a browser (docs/network/open-network.md, part 6): the same lists, rules, sealing and queue, with the bytes
@@ -292,7 +323,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     busy: _cacheInUse,
   );
 
-  bool _cacheInUse(String id) => core.filesCacheBusy(
+  bool _cacheInUse(String id) => _offers.keeps(id) || core.filesCacheBusy(
     id: id, downloading: _downloads.containsKey(id), streaming: _streams.containsKey(id),
     transfers: [
       for (final t in transfers) (up: t.up, state: core.UploadState.values[t.state.index], blob: t.blob, path: t.path),
@@ -351,6 +382,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// isolate has it: lib/inbox/kept_writer.dart) has landed.
   @visibleForTesting
   Future<void> clear() async {
+    _offers.clear();
     _notifySoon?.cancel();
     _notifySoon = null;
     final stopped = diskCache.stop();
@@ -441,6 +473,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// ([wipe]). (The audit of 2026-12-12: none of this was done, so a device taken off went on listing My files and
   /// sending what waited.)
   Future<void> leaveDrives() async {
+    _offers.clear();
     _leaving++;
     core.FileDriveSeen seen(VoiceChannel c) => (seed: c.seed, drive: Drive.isDrive(c));
     final exit = core.filesExit([for (final s in _spaces.values) seen(s.channel)], [for (final t in transfers) seen(t.space)]);
@@ -556,6 +589,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// Voice changed (the relay came, a roster moved): open spaces listen and read again, and uploads that waited for
   /// the relay go back on the queue.
   void _voiceChanged() {
+    _offers.authorityChanged();
     if (_base() == null) return;
     unawaited(_relayChanged());
     final spaces = _spaces.values.toList();
@@ -614,6 +648,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   @override
   void notifyListeners() {
+    _offers.prune();
     _seen.clear();
     _untold = false;
     super.notifyListeners();
@@ -1099,6 +1134,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   /// Deletes all this device keeps of [f]: the file that came down, a part of one, and what a stream kept of it.
   void _forgetCached(SpaceFile f) {
+    _offers.forget(f.id);
     if (browser) {
       final url = _held.remove(f.id);
       if (url != null) HeldFiles.release(url);
@@ -1159,7 +1195,13 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   Transfer? downloading(SpaceFile f) => _downloads[f.id];
 
   /// [f] on this device: there already, or brought down (its progress in [transfers]). Its path.
-  Future<String> fetch(VoiceChannel c, SpaceFile f) {
+  Future<String> fetch(VoiceChannel c, SpaceFile f) => _fetch(c, f, false);
+
+  /// Permit a file-only room introduction for this one download. The normal
+  /// fetch path never discloses the device's location to a non-friend.
+  Future<String> fetchFromMembers(VoiceChannel c, SpaceFile f) => _fetch(c, f, true);
+
+  Future<String> _fetch(VoiceChannel c, SpaceFile f, bool includeMembers) {
     final have = cached(f), going = _downloads[f.id];
     core.FilesFetchPath route(FileStream? player) => core.filesFetchPath(
       cached: have != null, pending: going != null, playing: player != null, closed: player?.closed ?? false,
@@ -1187,10 +1229,11 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       return t._done!.future;
     }
     final api = _api(c);
-    if (api == null) {
+    final links = _offers.readFrom(c, f, includeMembers);
+    if (api == null && links == null) {
       _endDownload(t, error: FilesError.issue(core.FileIssue.missing));
     } else {
-      t._download = DownloadHost(this, _fileSeat, t, api);
+      t._download = DownloadHost(this, _fileSeat, t, api, links, includeMembers);
     }
     return t._done!.future;
   }

@@ -694,10 +694,12 @@ void main() {
           thread: of(now, 'thread', '0'), replyCount: of(now, 'replyCount', 2), replyUsers: of(now, 'replyUsers', ['U3']), lastReply: of(now, 'lastReply', at),
           broadcast: of(now, 'broadcast', false), mentioned: of(now, 'mentioned', false), unreadReply: of(now, 'unreadReply', false), pinned: of(now, 'pinned', false),
           cards: of(now, 'cards', [card()]), cardsOnly: of(now, 'cardsOnly', false), stays: of(now, 'stays', false), unsends: of(now, 'unsends', false),
+          durableMedia: of(now, 'durableMedia', false),
         );
 
     for (final (type, make, others) in <(String, InboxMessage Function(Map<String, Object?> now), Map<String, Object?>)>[
       ('InboxMessage', message, {
+        'durableMedia': true,
         'id': '2', 'localId': null, 'via': null, 'text': 'Hello!', 'date': later, 'mine': true, 'sender': 'Ana Ruiz', 'senderId': 'U9', 'state': 'failed', 'event': true, 'edited': true,
         'versions': <String>[], 'mentions': <InboxMention>[], 'media': <InboxMedia>[], 'reactions': <InboxReaction>[], 'replyTo': null, 'replyText': 'Hey', 'replySender': 'Bo Li', 'replyAuthor': null,
         'thread': null, 'replyCount': 3, 'replyUsers': ['U3', 'U4'], 'lastReply': later, 'broadcast': true, 'mentioned': true, 'unreadReply': true, 'pinned': true, 'cards': <InboxCard>[], 'cardsOnly': true, 'stays': true, 'unsends': true,
@@ -867,7 +869,10 @@ void main() {
       expect(later, findsNothing);
       await _then(tester, () => box.edit(h.n.messagesOf(h.id).last));
       expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, _words(5));
-      await tester.tap(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Stop editing'));
+      await ui.settle(tester);
+      final stop = find.byWidgetPredicate((w) => w is IconTap && w.label == 'Stop editing').hitTestable();
+      expect(stop, findsOneWidget);
+      await tester.tap(stop);
       await tester.pump(const Duration(milliseconds: 16));
       expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, 'Ask @Maya Chen ');
       expect(later, findsNothing);

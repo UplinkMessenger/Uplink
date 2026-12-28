@@ -204,6 +204,13 @@ mkdirSync(OUT, { recursive: true });
 const app = join(OUT, APP);
 run('ditto', [built, app]);
 
+// Ship the built-in desktop plugin's worker with the other signed helpers.
+// The app starts it only for a signed-in account with the plugin enabled.
+run('sh', [join(ROOT, 'tool/build/build-torrents.sh'), 'mac'], { cwd: ROOT });
+mkdirSync(join(app, 'Contents/Helpers'), { recursive: true });
+run('ditto', [join(ROOT, 'build/torrents/mac/uplink-torrents'), join(app, 'Contents/Helpers/uplink-torrents')]);
+run('ditto', [join(ROOT, 'native/torrents/LICENSE-rqbit'), join(app, 'Contents/Resources/uplink-torrents-LICENSE.txt')]);
+
 // The Google Messages sidecar (native/bridges/gmessages, AGPL-3.0), in Contents/Helpers: only once its source is public
 // (native/bridges/gmessages/SOURCE_URL names where), since the AGPL asks that of every copy given out.
 const sidecarSource = join(ROOT, 'native/bridges/gmessages/SOURCE_URL');

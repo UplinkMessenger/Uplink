@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -16,10 +17,51 @@ import '../voice/voice.dart' show VoiceChannel;
 import '../friends/friends.dart';
 import '../sms.dart';
 import '../chat/sending.dart';
+import 'account_helper.dart' show AccountHelper;
 import 'chat_links.dart';
 import 'inbox.dart';
+import 'linked_account.dart' show LinkedAccount;
+import 'office_flutter.dart' show GoogleChatConnection, TeamsConnection;
 
 typedef MergedChatMember = ({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text});
+
+/// A snapshot, never a lookup by the latest message. Keep the adapter handle
+/// too, in case the inbox is replaced with an identically named account.
+typedef LinkedDestination = ({core.LinkedEndpoint endpoint, InboxNetwork? network, String? label});
+
+/// An opening of a linked chat. Counts come from before the services receive
+/// read receipts. Once loaded, retain just qualified ids, never preview text.
+/// Dismissals last for this opening and never touch a synced preference.
+class MergedReading {
+  MergedReading._(this._sources);
+
+  final Map<LinkedDestination, core.LinkedUnreadSource> _sources;
+  Set<LinkedDestination> get accounts => _sources.keys.toSet();
+  final _dismissed = <String>{};
+  Set<String>? _ids;
+
+  void capture(MergedChats merged, List<InboxMessage> messages) {
+    if (_ids != null) return;
+    if (!_sources.values.any((source) => source.unread > 0)) {
+      _ids = {};
+      return;
+    }
+    final incoming = [
+      for (final message in messages)
+        if (!message.mine && !message.event && _sources.containsKey(merged.originOf(message))) message,
+    ];
+    final indexes = core.linkedUnread([
+      for (final message in incoming) (
+        address: merged.originOf(message)!.endpoint.address, at: message.date.millisecondsSinceEpoch, mine: message.mine,
+      ),
+    ], _sources.values.toList());
+    _ids = {for (final i in indexes) incoming[i].id};
+  }
+
+  void dismiss(String id) => _dismissed.add(id);
+  void restore(String id) => _dismissed.remove(id);
+  bool includes(InboxMessage message) => (_ids?.contains(message.id) ?? false) && !_dismissed.contains(message.id);
+}
 
 /// A linked chat sent a file card, but the separate caption was refused.
 /// Retrying the file card as well would deliver duplicate attachments.
@@ -262,6 +304,126 @@ class MergedChats extends InboxNetwork {
   /// in another since; else the one with the newest message.
   String? target(String person) => _choice(person).target;
 
+  LinkedDestination _snapshot(String person, MergedChatMember member) {
+    final n = member.network, chat = member.chatId;
+    final helper = n is AccountHelper ? n : null;
+    final team = helper?.workspaceOf(chat);
+    final user = switch (n) {
+      LinkedAccount service => service.portableAccountId,
+      TeamsConnection service => service.portableAccountId,
+      GoogleChatConnection service => service.portableAccountId,
+      _ => null,
+    };
+    final via = n?.id ?? viaOf(member.address);
+    final friend = via == 'uplink' ? friendDestination(chat) : null;
+    return (
+      network: n,
+      label: team?.name ?? n?.account ?? chat,
+      endpoint: (
+        person: person,
+        address: member.address,
+        place: (
+          network: via,
+          chat: chat,
+          account: jsonEncode([n?.account, user, helper?.selfFor(chat), friend?.sender, friend?.recipient]),
+          epoch: helper?.accessEpoch ?? 0,
+          target: member.text?.id.toString(),
+          destination: team?.id,
+        ),
+      ),
+    );
+  }
+
+  LinkedDestination? destination(String person, {String? address, InboxMessage? source}) {
+    final key = core.linkedDraftAddress(
+      held: address, newest: address == null && source == null ? target(person) : null, source: source?.id,
+    );
+    if (key == null || ChatLinks.instance.personOf(key) != person) return null;
+    final member = _member(key);
+    if (member == null) return null;
+    final now = _snapshot(person, member);
+    // A menu on screen can outlive a change of account. A service may reuse
+    // the exact same chat and message numbers in the new account.
+    if (source != null && (_origins[source] != now || source.via != now.endpoint.place.network)) return null;
+    return now;
+  }
+
+  LinkedDestination? originOf(InboxMessage message) => _origins[message];
+
+  MergedReading reading(String person) {
+    final members = membersOf(person);
+    final reading = MergedReading._({
+      for (final m in members) _snapshot(person, m): (
+        address: m.address,
+        unread: m.chat?.unread ?? (m.text!.unread ? 1 : 0),
+        through: _dateOf(m).millisecondsSinceEpoch,
+      ),
+    });
+    if (hasSharedHistory(person)) reading.capture(this, shownMessages(person));
+    return reading;
+  }
+
+  /// Only durable visible messages from the accounts that opened this view.
+  /// Linked services carrying timed or protected content must explicitly say
+  /// a message can stay. No preview fetch or private search index is needed.
+  List<InboxMessage> sharedRows(String person, Set<LinkedDestination> accounts) {
+    return shownMessages(person).where((m) {
+      final from = originOf(m);
+      if (m.event || m.state == 'failed' || m.state == 'sending' || from == null || !accounts.contains(from)) return false;
+      return _wordsStay(m, from) || (m.durableMedia && m.media.isNotEmpty);
+    }).toList(growable: false);
+  }
+
+  // A helper can confirm that the attachment stays without making any
+  // promise about the caption, its links, or words quoted in it.
+  bool _wordsStay(InboxMessage m, LinkedDestination from) {
+    final n = from.network;
+    return n is! LinkedAccount || n is AccountHelper && n.workspaceMessaging || m.stays;
+  }
+
+  String sharedWords(InboxMessage message) {
+    final from = originOf(message);
+    return from != null && _wordsStay(message, from) ? message.shownText : '';
+  }
+
+  /// A selection dialog can survive edits, deletion, link changes or even
+  /// sign-out. Recheck the exact qualified row before inserting or sending.
+  bool canQuote(String person, InboxMessage message) {
+    final from = destination(person, source: message);
+    if (from == null || sharedWords(message).trim().isEmpty) return false;
+    return sharedRows(person, {from}).any((m) => m.id == message.id && sharedWords(m) == message.shownText);
+  }
+
+  bool hasSharedHistory(String person) => membersOf(person).every((m) =>
+      m.network?.holds(m.chatId) ?? _textRaw.containsKey(m.address));
+
+  core.LinkedDelivery delivery(LinkedDestination held, {InboxMessage? source, bool editing = false}) {
+    final end = held.endpoint, n = held.network;
+    final live = destination(end.person, address: end.address);
+    if (live != null && (!identical(n, live.network) || source != null && _origins[source] != held)) {
+      return core.LinkedDelivery.changed;
+    }
+    final connected = n is! AccountHelper || n.workspaceOf(end.place.chat)?.connected != false;
+    return core.linkedDelivery(
+      held: end, current: connected ? live?.endpoint : null, source: source?.id,
+      editing: editing, native: n?.canReply ?? false,
+    );
+  }
+
+  void check(LinkedDestination held, {InboxMessage? source, bool editing = false}) {
+    if (source != null && !shownMessages(held.endpoint.person).any((m) => m.id == source.id && _origins[m] == held)) {
+      throw StateError('The original chat is unavailable');
+    }
+    switch (delivery(held, source: source, editing: editing)) {
+      case core.LinkedDelivery.offline:
+        throw StateError('The original chat is unavailable');
+      case core.LinkedDelivery.changed:
+        throw StateError('The original conversation changed. Select the message again.');
+      default:
+        return;
+    }
+  }
+
   core.MergedChoice _choice(String person, [String? selecting]) {
     final chosen = ChatLinks.instance.chosen(person);
     return core.mergedChoice(
@@ -298,6 +460,9 @@ class MergedChats extends InboxNetwork {
   void notifyListeners() {
     // The name the composer says follows the target, which follows what is newest.
     if (_writing != null) writing = _writing;
+    // An account change can make a visible member disappear or return.
+    // Release its watch as soon as it is no longer the filtered account.
+    if (_watchFilter case final source?) _syncWatches(source.endpoint.person, source);
     super.notifyListeners();
   }
 
@@ -347,18 +512,19 @@ class MergedChats extends InboxNetwork {
       (address, caption, paths) => Sms.instance.send([address], caption, attachments: paths);
 
   /// The files of every member's messages by a number of their own here, and back: two networks may each have a file 7.
-  final Map<(String, int), int> _fileIds = {};
-  final Map<int, (String, int)> _files = {};
+  final Map<(String, int, LinkedDestination?), int> _fileIds = {};
+  final Map<int, (String, int, LinkedDestination?)> _files = {};
   int _nextFile = 1;
-  int _fileOf(String address, int id) => _fileIds[(address, id)] ??= () {
+  int _fileOf(String address, int id, [LinkedDestination? origin]) => _fileIds[(address, id, origin)] ??= () {
         final n = _nextFile++;
-        _files[n] = (address, id);
+        _files[n] = (address, id, origin);
         return n;
       }();
 
   /// The messages as last put together, and what they were put together from.
-  final Map<String, (String, List<InboxMessage>)> _made = {};
+  final Map<String, (String, List<InboxMessage>, List<LinkedDestination>)> _made = {};
   final Map<String, InboxMessage> _originals = {};
+  final _origins = Expando<LinkedDestination>();
 
   @override
   List<InboxMessage> messagesOf(String chatId) {
@@ -369,6 +535,7 @@ class MergedChats extends InboxNetwork {
     // ([_listIn]), and the list of those left out here, as by another device's word. Two chats of one network go by the
     // whole of it, as they did: it may not hold both, and each asking would then make both anew.
     final shared = core.mergedSharedSources([for (final m in members) m.address]);
+    final destinations = [for (final member in members) _snapshot(chatId, member)];
     final key = [
       for (final (index, m) in members.indexed)
         '${m.address}@${switch (m.network) {
@@ -378,7 +545,7 @@ class MergedChats extends InboxNetwork {
         }}',
     ].join('|');
     final had = _made[chatId];
-    if (had != null && had.$1 == key) return had.$2;
+    if (had != null && had.$1 == key && listEquals(had.$3, destinations)) return had.$2;
     final originals = [
       for (final m in members) m.network?.shownMessages(m.chatId) ?? _textMessages[m.address] ?? const <InboxMessage>[],
     ];
@@ -392,15 +559,17 @@ class MergedChats extends InboxNetwork {
     ]);
     final sorted = <InboxMessage>[];
     for (final e in order) {
-      final x = originals[e.source][e.index], m = members[e.source];
+      final x = originals[e.source][e.index];
       _originals[e.id] = x;
       assert(() {
         copies++;
         return true;
       }());
-      sorted.add(_as(x, e, m.address));
+      final row = _as(x, e, destinations[e.source]);
+      _origins[row] = destinations[e.source];
+      sorted.add(row);
     }
-    _made[chatId] = (key, sorted);
+    _made[chatId] = (key, sorted, destinations);
     return sorted;
   }
 
@@ -424,7 +593,7 @@ class MergedChats extends InboxNetwork {
     return now.isEmpty ? 0 : identityHashCode(now);
   }
 
-  InboxMessage _as(InboxMessage x, core.MergedEntry entry, String address) => InboxMessage(
+  InboxMessage _as(InboxMessage x, core.MergedEntry entry, LinkedDestination from) => InboxMessage(
         id: entry.id,
         localId: entry.local,
         text: x.text,
@@ -436,7 +605,7 @@ class MergedChats extends InboxNetwork {
           for (final f in x.media)
             InboxMedia(
                 kind: f.kind,
-                fileId: entry.renumber ? _fileOf(address, f.fileId) : f.fileId,
+                fileId: entry.renumber ? _fileOf(from.endpoint.address, f.fileId, from) : f.fileId,
                 mime: f.mime,
                 path: f.path,
                 name: f.name,
@@ -444,7 +613,7 @@ class MergedChats extends InboxNetwork {
                 width: f.width,
                 height: f.height,
                 duration: f.duration,
-                thumbId: f.thumbId == null || !entry.renumber ? f.thumbId : _fileOf(address, f.thumbId!),
+                thumbId: f.thumbId == null || !entry.renumber ? f.thumbId : _fileOf(from.endpoint.address, f.thumbId!, from),
                 thumbPath: f.thumbPath),
         ],
         reactions: x.reactions,
@@ -459,6 +628,9 @@ class MergedChats extends InboxNetwork {
         cards: x.cards,
         cardsOnly: x.cardsOnly,
         via: entry.via,
+        stays: x.stays,
+        durableMedia: x.durableMedia,
+        unsends: x.unsends,
       );
 
   /// A text of [address]'s conversation as a message of a network's is: its pictures and files as media, a friend's
@@ -587,31 +759,76 @@ class MergedChats extends InboxNetwork {
   }
 
   @override
-  Future<void> markRead(String chatId) async {
+  Future<void> markRead(String chatId) => markSourceRead(chatId, null);
+
+  /// Narrowing the timeline must not acknowledge arrivals in a hidden chat.
+  Future<void> markSourceRead(String chatId, LinkedDestination? source) async {
     await Future.wait([for (final m in _apply(chatId, .read))
-      m.network?.markRead(m.chatId) ?? Sms.instance.markRead(m.text!.id)]);
+      if (source == null || _snapshot(chatId, m) == source)
+        m.network?.markRead(m.chatId) ?? Sms.instance.markRead(m.text!.id)]);
   }
 
-  /// The person whose chat is open, whose members were told they are watched.
-  String? _watched;
+  var _watched = <InboxNetwork, String>{};
+  LinkedDestination? _watchFilter;
 
   @override
-  set watching(String? chatId) {
-    final was = _watched;
-    _watched = chatId;
+  set watching(String? chatId) => watchSource(chatId, null);
+
+  /// Keep writing independent of the reading filter. Release exactly the
+  /// watches we opened, including a source that was unlinked in the meantime.
+  void watchSource(String? chatId, LinkedDestination? source) {
     writing = chatId;
-    for (final m in membersOf(chatId ?? was ?? '')) {
-      if (m.network != null) m.network!.watching = chatId == null ? null : m.chatId;
+    _watchFilter = source;
+    _syncWatches(chatId, source);
+  }
+
+  void _syncWatches(String? chatId, LinkedDestination? source) {
+    final next = {
+      if (chatId != null)
+        for (final m in membersOf(chatId))
+          if (m.network != null && (source == null || _snapshot(chatId, m) == source))
+            m.network!: m.chatId,
+    };
+    final previous = _watched;
+    _watched = next;
+    for (final n in previous.keys) {
+      if (!next.containsKey(n)) n.watching = null;
     }
+    for (final e in next.entries) {
+      if (previous[e.key] != e.value) e.key.watching = e.value;
+    }
+  }
+
+  /// A scheduled message outlives the composer. The scheduler treats the chat
+  /// part as opaque. A missing or changed endpoint must fail the job instead
+  /// of asking the merged conversation which writer to use when it is due.
+  static const _scheduled = 'draft-v1:';
+  String scheduledChat(LinkedDestination to) {
+    final e = to.endpoint, p = e.place;
+    return _scheduled + jsonEncode([e.person, e.address, p.network, p.chat, p.account, p.epoch, p.target, p.destination]);
+  }
+
+  LinkedDestination? _scheduledDestination(String chatId) {
+    final key = jsonDecode(chatId.substring(_scheduled.length));
+    if (key case [String person, String address, ...]) {
+      final to = destination(person, address: address);
+      if (to != null && scheduledChat(to) == chatId) return to;
+    }
+    return null;
   }
 
   @override
   Future<void> send(String chatId, String text) async {
-    final t = target(chatId);
-    final m = t == null ? null : _member(t);
-    if (m == null) throw StateError('None of these chats is signed in');
-    if (m.network != null) return m.network!.send(m.chatId, text);
-    await sendWords(m.chatId, text);
+    final to = chatId.startsWith(_scheduled) ? _scheduledDestination(chatId) : destination(chatId);
+    if (to == null) throw StateError('None of these chats is signed in');
+    await sendAt(to, text);
+  }
+
+  Future<void> sendAt(LinkedDestination to, String text) async {
+    check(to);
+    final chat = to.endpoint.place.chat;
+    if (to.network != null) return to.network!.send(chat, text);
+    await sendWords(chat, text);
   }
 
   /// Files go everywhere a chat's own page sends them: a network's where it can, an Uplink friend's as a card, a number's
@@ -628,8 +845,14 @@ class MergedChats extends InboxNetwork {
 
   @override
   Future<void> sendFiles(String chatId, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async {
-    final t = target(chatId);
-    final m = t == null ? null : _member(t);
+    final to = destination(chatId);
+    if (to == null) throw StateError('None of these chats is signed in');
+    await sendFilesAt(to, paths, caption: caption, voice: voice, sticker: sticker);
+  }
+
+  Future<void> sendFilesAt(LinkedDestination to, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async {
+    check(to);
+    final m = _member(to.endpoint.address);
     if (m == null) throw StateError('None of these chats is signed in');
     final n = m.network;
     if (n != null) return n.sendFiles(m.chatId, paths, caption: caption, voice: voice, sticker: sticker);
@@ -649,7 +872,7 @@ class MergedChats extends InboxNetwork {
           throw const LinkedCaptionFailed();
         case .send:
           try {
-            await sendWords(m.chatId, caption);
+            await sendAt(to, caption);
           } catch (_) {
             throw const LinkedCaptionFailed();
           }
@@ -670,12 +893,22 @@ class MergedChats extends InboxNetwork {
     return m?.network == null ? null : (m!.network!, m.chatId, message);
   }
 
+  /// File numbers are local to a signed-in account. A card already on screen
+  /// must not open a replacement account's same-numbered document.
+  (InboxNetwork, int)? _fileSource(int id) {
+    final file = _files[id], from = file?.$3;
+    if (file == null || from == null || from.network == null) return null;
+    if (destination(from.endpoint.person, address: file.$1) != from) return null;
+    return (from.network!, file.$2);
+  }
+
   @override
   Future<String?> fileOf(int fileId) async {
     if (_textFiles.containsKey(fileId)) return _textFile(fileId);
-    final f = _files[fileId];
+    final f = _fileSource(fileId);
     if (f == null) return null;
-    return _member(f.$1)?.network?.fileOf(f.$2);
+    final path = await f.$1.fileOf(f.$2);
+    return _fileSource(fileId) == f ? path : null;
   }
 
   @override
@@ -684,15 +917,16 @@ class MergedChats extends InboxNetwork {
       if (!_textPaths.containsKey(fileId)) unawaited(_bringText(fileId));
       return;
     }
-    final f = _files[fileId];
-    if (f != null) _member(f.$1)?.network?.wantFile(f.$2);
+    final f = _fileSource(fileId);
+    if (f != null) f.$1.wantFile(f.$2);
   }
 
   @override
   Future<String?>? bring(int fileId) {
     if (_textFiles.containsKey(fileId)) return _bringText(fileId);
-    final f = _files[fileId];
-    return f == null ? null : _member(f.$1)?.network?.bring(f.$2);
+    final f = _fileSource(fileId);
+    if (f == null) return null;
+    return f.$1.bring(f.$2)?.then((path) => _fileSource(fileId) == f ? path : null);
   }
 
   @override
@@ -736,14 +970,14 @@ class MergedChats extends InboxNetwork {
 
   @override
   bool canEdit(String chatId, InboxMessage m) {
-    final on = _on(m.id);
+    final on = replySource(chatId, m.id);
     final x = _originals[m.id];
-    return on != null && x != null && on.$1.canEdit(on.$2, x);
+    return on != null && x != null && on.$1.canEdit(on.$2, x) && destination(chatId, source: m) != null;
   }
 
   @override
   Future<void> editMessage(String chatId, String messageId, String text) {
-    final on = _on(messageId);
+    final on = replySource(chatId, messageId);
     if (on == null) return Future.error(UnsupportedError('This message can\'t be changed from here'));
     return on.$1.editMessage(on.$2, on.$3, text);
   }

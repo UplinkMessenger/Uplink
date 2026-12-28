@@ -65,6 +65,9 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['in a linked chat'], Lucide.messageSquare),
+  (['share encrypted parts of a file'], Lucide.folder),
+  (['the optional torrents plugin'], Lucide.magnet),
   (['work apps now sync api keys'], Lucide.shieldCheck),
   (['add or change a key for sentry'], Lucide.refreshCw),
   (['circle invites and several settings pages'], Lucide.gauge),

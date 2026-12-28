@@ -4,7 +4,9 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/app_version.dart' show appVersion;
 import 'package:ghost_messaging/appearance/custom_theme.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
@@ -288,9 +290,14 @@ void main() {
     await close(t);
   });
 
-  for (final (id, label) in [('drop', 'Open Drop'), ('sharelocation', 'Share Location'), ('vault', 'Open Vault')]) {
+  for (final (id, label) in [('drop', 'Open Drop'), ('sharelocation', 'Share Location'), ('vault', 'Open Vault'), ('torrents', 'Open transfers')]) {
     testWidgets('Installed $id detail opens the corresponding local control', (t) async {
-      final source = parsePack(coreBytes(id), appVersion: '0.14.6', submission: true).pack!;
+      if (id == 'torrents') {
+        final previous = NativeClient.overrideForTest;
+        addTearDown(() => NativeClient.overrideForTest = previous);
+        NativeClient.overrideForTest = NativeClient.desktop;
+      }
+      final source = parsePack(coreBytes(id), appVersion: appVersion, submission: true).pack!;
       final approval = await t.runAsync(() => approvalOf(source));
       final plugin = PackPlugin(source, source: PluginSource.reviewed, approval: approval!);
       final original = PluginRegistry.instance;
@@ -308,7 +315,9 @@ void main() {
         ),
       );
       await tap(t, find.text(label).last);
-      if (id == 'vault') {
+      if (id == 'torrents') {
+        expect(find.text('Sign in on this computer to manage torrents.'), findsOneWidget);
+      } else if (id == 'vault') {
         expect(find.byType(VaultScreen), findsOneWidget);
       } else {
         expect(find.text('Sign in and enable the plugin on this device.'), findsOneWidget);

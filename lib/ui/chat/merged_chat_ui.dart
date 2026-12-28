@@ -13,6 +13,8 @@ import '../../l10n/words.dart';
 import '../../me/me.dart' as me;
 import '../../sms.dart';
 import '../common/common.dart';
+import '../account/computers.dart' show PairButton;
+import 'text_select_gestures.dart';
 import 'conversations.dart' show ConversationRow;
 import '../inbox/inbox_ui.dart';
 import '../people/me.dart' show NetworkMark;
@@ -62,7 +64,10 @@ Widget viaMark(BuildContext context, String via, {double size = 18, double gap =
 }
 
 /// The active send destination beside a linked person's name.
-Widget? mergedBadge(BuildContext context, String person) {
+Widget? mergedBadge(BuildContext context, String person, {LinkedDestination? held}) {
+  if (held != null) {
+    return viaMark(context, held.endpoint.place.network, label: 'Send on {place}'.tf({'place': linkedDestinationName(held)}));
+  }
   final target = MergedChats.instance.target(person);
   return target == null ? null : viaMark(context, MergedChats.viaOf(target), label: 'Send on {place}'.tf({'place': MergedChats.placeName(target)}));
 }
@@ -177,27 +182,62 @@ class _CombinePickerState extends State<CombinePicker> {
   }
 }
 
-/// Over the composer of [person]'s chat: where the next message goes, and a press to choose another of their chats.
+String linkedService(LinkedDestination to) => switch (to.endpoint.place.network) {
+  'sms' => 'Text message'.t,
+  'uplink' => 'Uplink'.t,
+  final id => to.network?.name ?? id,
+};
+
+String linkedDestinationName(LinkedDestination to) =>
+    [linkedService(to), if (to.label?.isNotEmpty == true) to.label!].join(' · ');
+
+void chooseLinkedSource(BuildContext context, Iterable<LinkedDestination> accounts, LinkedDestination? source,
+    ValueChanged<LinkedDestination?> choose) {
+  showChoices(context, title: 'Filter by app'.t, choices: [
+    Choice('All apps'.t, Lucide.listFilter, () => choose(null), selected: source == null),
+    for (final account in accounts)
+      Choice(linkedService(account), Lucide.messageSquare, () => choose(account),
+          selected: source == account, hint: account.label,
+          mark: viaMark(context, account.endpoint.place.network, gap: 0)),
+  ]);
+}
+
+/// The live draft owns this choice. In particular an offline address stays
+/// visible even after its service disappears from the list of candidates.
 class SendOnBar extends StatelessWidget {
-  const SendOnBar({super.key, required this.person});
+  const SendOnBar({
+    super.key, required this.person, required this.to, required this.delivery,
+    required this.saved, this.onChoose, this.onRetry, this.hasDraft = false,
+  });
   final String person;
+  final LinkedDestination? to;
+  final core.LinkedDelivery? delivery;
+  final Iterable<LinkedDestination> saved;
+  final ValueChanged<LinkedDestination>? onChoose;
+  final VoidCallback? onRetry;
+  final bool hasDraft;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final merged = MergedChats.instance;
-    final target = merged.target(person);
-    if (target == null) return const SizedBox.shrink();
+    final target = to;
+    final offline = delivery == core.LinkedDelivery.offline, changed = delivery == core.LinkedDelivery.changed;
+    final name = target == null ? 'Choose an app'.t : linkedService(target);
+    final label = target?.label;
+    final explanation = changed ? 'Account changed. Your draft stays with the original account.'.t
+        : offline ? 'Offline. Your draft stays here.'.t : null;
     final ink = t.color('app-ink-2');
     return Padding(
       padding: EdgeInsetsDirectional.only(start: t.space(1), bottom: t.space(1)),
-      child: Row(children: [
-        Text('Send on'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Row(children: [
+        Text(delivery == core.LinkedDelivery.edit ? 'Editing on'.t : 'Send on'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
         SizedBox(width: t.space(1)),
-        GlacierPressable(
+        Flexible(child: GlacierPressable(
           key: const ValueKey('send-on'),
-          semanticLabel: 'Send on {place}'.tf({'place': MergedChats.placeName(target)}),
-          onPressed: () => showSendOn(context, person),
+          semanticLabel: 'Send on {place}'.tf({'place': target == null ? name : linkedDestinationName(target)}),
+          onPressed: onChoose == null ? null : () => showSendOn(context, person, to: target,
+              saved: saved, onChoose: onChoose!, hasDraft: hasDraft),
           builder: (context, state) => Container(
             padding: EdgeInsetsDirectional.fromSTEB(t.space(2), 3, t.space(1) + 2, 3),
             decoration: BoxDecoration(
@@ -205,31 +245,56 @@ class SendOnBar extends StatelessWidget {
               borderRadius: BorderRadius.circular(999),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              viaMark(context, MergedChats.viaOf(target)),
-              const SizedBox(width: 2),
-              Text(MergedChats.placeName(target).t, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: ink)),
-              SizedBox(width: t.space(1)),
-              AppIcon(Lucide.chevronDown, size: 12, wash: false, color: ink),
+              if (target != null) viaMark(context, target.endpoint.place.network),
+              Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: ink))),
+              if (onChoose != null) ...[
+                SizedBox(width: t.space(1)),
+                AppIcon(Lucide.chevronDown, size: 12, wash: false, color: ink),
+              ],
             ]),
           ),
-        ),
+        )),
+        if (label != null && label.isNotEmpty) ...[
+          SizedBox(width: t.space(1)),
+          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: ink))),
+        ],
+      ]),
+      if (explanation != null) Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: t.space(2), children: [
+        Text(explanation, style: pageText(t, t.fontSize('xs'), color: ink)),
+        if (offline && target?.network != null && onRetry != null)
+          GlacierPressable(
+            onPressed: onRetry, semanticLabel: 'Retry on {place}'.tf({'place': name}),
+            builder: (_, _) => Text('Retry on {place}'.tf({'place': name}),
+                style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-accent'))),
+          ),
+      ]),
       ]),
     );
   }
 }
 
 /// The choice of where [person]'s next messages go: each of their chats, with its mark and its name there.
-Future<void> showSendOn(BuildContext context, String person) {
+Future<void> showSendOn(BuildContext context, String person, {
+  required LinkedDestination? to, required Iterable<LinkedDestination> saved,
+  required ValueChanged<LinkedDestination> onChoose, required bool hasDraft,
+}) {
   final merged = MergedChats.instance;
-  final target = merged.target(person);
-  return showChoices(context, title: 'Send on', choices: [
+  final t = context.tokens;
+  return showChoices(context, title: 'Send on', header: !hasDraft ? null : Text(
+    to == null ? 'Choose where to send this draft.'.t
+        : 'Text, replies and files stay on {place}. Nothing is copied.'.tf({'place': linkedDestinationName(to)}),
+    style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')),
+  ), choices: [
     for (final m in merged.membersOf(person))
+      if (merged.destination(person, address: m.address) case final next?)
       Choice(
-        MergedChats.placeName(m.address),
+        linkedService(next),
         Lucide.messageSquare,
-        () => merged.choose(person, m.address),
+        () => onChoose(next),
         mark: viaMark(context, MergedChats.viaOf(m.address), size: 20, gap: 0),
-        hint: m.address == target ? '${m.text?.title ?? m.chat!.title} · ${'Now'.t}' : (m.text?.title ?? m.chat!.title),
+        selected: to == next,
+        hint: [m.text?.title ?? m.chat!.title, if (next.label?.isNotEmpty == true) next.label!,
+          if (to == next) 'Now'.t else if (saved.contains(next)) 'Resume draft'.t else if (hasDraft) 'Start empty'.t].join(' · '),
       ),
   ]);
 }
@@ -248,11 +313,31 @@ void openMember(BuildContext context, String address) {
 }
 
 /// The merged chat's menu, from its name or its row: each chat on its own, another linked, one let go, all let go.
-Future<void> showMergedMenu(BuildContext context, String person, {String? title}) {
+Future<void> showMergedMenu(BuildContext context, String person, {
+  String? title, ValueChanged<String>? jump, MergedReading? reading,
+}) {
   final merged = MergedChats.instance;
   final members = merged.membersOf(person);
   final name = title ?? merged.chatOf(person)?.title ?? '';
+  Future<void> browse({bool unread = false}) async {
+    final since = unread ? reading ?? merged.reading(person) : null;
+    final message = await push<InboxMessage>(context, (_) => LinkedSharedPage(person: person, reading: since));
+    if (!context.mounted || message == null) return;
+    final from = merged.originOf(message);
+    if (from == null || !merged.sharedRows(person, {from}).any((m) => m.id == message.id)) {
+      toast(context, 'This message is unavailable.'.t);
+      return;
+    }
+    if (jump != null) {
+      jump(message.id);
+    } else if (merged.chatOf(person) case final chat?) {
+      openInboxChat(context, merged, chat, message: message.id);
+    }
+  }
+
   return showChoices(context, title: name, choices: [
+    Choice('Shared files and links'.t, Lucide.folder, browse),
+    Choice('Since you last read'.t, Lucide.bookOpen, () => browse(unread: true)),
     for (final m in members)
       Choice('Open on {place}'.tf({'place': MergedChats.placeName(m.address)}), Lucide.messageSquare, () => openMember(context, m.address),
           mark: viaMark(context, MergedChats.viaOf(m.address), size: 20, gap: 0), hint: m.text?.title ?? m.chat!.title),
@@ -267,4 +352,335 @@ Future<void> showMergedMenu(BuildContext context, String person, {String? title}
       toast(context, 'Their chats are apart again'.t);
     }, danger: true),
   ]);
+}
+
+/// On touch the normal long press belongs to the message menu. Make the
+/// service's own text selectable in a read-only field, never a translation.
+class LinkedExcerptPage extends StatefulWidget {
+  const LinkedExcerptPage({super.key, required this.person, required this.message});
+  final String person;
+  final InboxMessage message;
+
+  @override
+  State<LinkedExcerptPage> createState() => _LinkedExcerptPageState();
+}
+
+class _LinkedExcerptPageState extends State<LinkedExcerptPage> {
+  final _focus = FocusNode();
+  final _field = GlobalKey<EditableTextState>();
+  late final _text = TextEditingController(text: core.wordsPlain(widget.message.shownText));
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final merged = MergedChats.instance;
+    return ListenableBuilder(listenable: merged, builder: (context, _) {
+      if (!merged.canQuote(widget.person, widget.message)) {
+        return GhostPage(title: 'Reply to selection'.t, back: true,
+            body: Center(child: Text('This message is unavailable.'.t, style: pageText(t, t.fontSize('sm')))));
+      }
+      final from = merged.originOf(widget.message)!;
+      return GhostPage(title: 'Reply to selection'.t, back: true,
+        body: Padding(
+          padding: EdgeInsets.all(t.space(4)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Select the words to quote on {place}.'.tf({'place': linkedDestinationName(from)}),
+                style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
+            SizedBox(height: t.space(3)),
+            Expanded(child: TextSelectGestures(editableKey: _field, child: EditableText(
+              key: _field, controller: _text, focusNode: _focus, readOnly: true, rendererIgnoresPointer: true,
+              maxLines: null, expands: true, style: pageText(t, t.fontSize('md')),
+              cursorColor: t.color('app-accent'), backgroundCursorColor: t.color('app-ink-3'),
+              selectionColor: t.textSelection, selectionControls: GlacierTextSelectionControls(color: t.color('app-accent')),
+            ))),
+          ]),
+        ),
+        footer: Padding(
+          padding: EdgeInsets.all(t.space(4)),
+          child: ValueListenableBuilder(valueListenable: _text, builder: (context, value, _) {
+            final selection = value.selection;
+            final excerpt = selection.isValid ? core.linkedExcerpt(widget.message.shownText, selection.textInside(value.text)) : null;
+            return PairButton(key: const ValueKey('linked-quote-selection'), label: 'Quote selection'.t,
+                icon: LucideMore.reply, onPressed: excerpt == null ? null : () => Navigator.of(context).pop(excerpt));
+          }),
+        ),
+      );
+    });
+  }
+}
+
+/// A private view over the same merged rows. Selecting a result returns its
+/// qualified id to the chat, preserving its scroll context and active draft.
+class LinkedSharedPage extends StatefulWidget {
+  const LinkedSharedPage({super.key, required this.person, this.reading});
+  final String person;
+  final MergedReading? reading;
+
+  @override
+  State<LinkedSharedPage> createState() => _LinkedSharedPageState();
+}
+
+class _LinkedSharedPageState extends State<LinkedSharedPage> {
+  final _merged = MergedChats.instance;
+  late final Set<LinkedDestination> _accounts;
+  String _query = '';
+  LinkedDestination? _source;
+  String? _sender;
+  core.LinkedMediaFilter _kind = core.LinkedMediaFilter.all;
+  core.LinkedPeriod _period = core.LinkedPeriod.all;
+  bool _loading = false, _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _accounts = widget.reading?.accounts ?? {
+      for (final member in _merged.membersOf(widget.person)) ?_merged.destination(widget.person, address: member.address),
+    };
+    if (_merged.hasSharedHistory(widget.person)) {
+      _capture();
+    } else {
+      _load();
+    }
+  }
+
+  void _capture() {
+    widget.reading?.capture(_merged, _merged.shownMessages(widget.person));
+  }
+
+  Future<void> _load() async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      await _merged.load(widget.person);
+      if (mounted) _capture();
+    } catch (_) {
+      _failed = true;
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _filter() {
+    chooseLinkedSource(context, _accounts, _source, (source) {
+      if (mounted) setState(() => _source = source);
+    });
+  }
+
+  String _fileName(InboxMedia f) => f.name?.isNotEmpty == true ? f.name! : switch (f.kind) {
+    'photo' => 'Photo'.t,
+    'video' => 'Video'.t,
+    'audio' => 'Audio'.t,
+    _ => 'File'.t,
+  };
+
+  String _by(InboxMessage message) {
+    if (message.mine) return 'You'.t;
+    if (message.sender.isNotEmpty) return message.sender;
+    final member = _merged.originOf(message);
+    return member?.network?.chatById(member.endpoint.place.chat)?.title ??
+        _merged.textOf(member?.endpoint.place.chat ?? '')?.title ?? 'Someone'.t;
+  }
+
+  int _day(DateTime when) {
+    final d = when.toLocal();
+    return DateTime.utc(d.year, d.month, d.day).millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+  }
+
+  String _typeLabel(core.LinkedMediaFilter kind) => switch (kind) {
+    .all => 'All types'.t,
+    .files => 'Files'.t,
+    .links => 'Links'.t,
+    .pdf => 'PDF'.t,
+    .photos => 'Photos'.t,
+    .videos => 'Videos'.t,
+    .audio => 'Audio'.t,
+  };
+
+  String _dateLabel(core.LinkedPeriod period) => switch (period) {
+    .all => 'All dates'.t,
+    .today => 'Today'.t,
+    .week => 'Last 7 days'.t,
+    .month => 'Last 30 days'.t,
+  };
+
+  void _choose<T>(String title, List<T> options, T current, String Function(T) label, ValueChanged<T> choose) {
+    showChoices(context, title: title, choices: [
+      for (final value in options)
+        Choice(label(value), value == current ? Lucide.circleCheck : Lucide.circle, () {
+          if (mounted) setState(() => choose(value));
+        }, selected: value == current),
+    ]);
+  }
+
+  Widget _control(String key, String label, LucideIcon icon, VoidCallback choose) {
+    final t = context.tokens;
+    return GlacierPressable(
+      key: ValueKey('linked-shared-$key'), semanticLabel: label, onPressed: choose,
+      builder: (_, state) => Container(
+        padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(3)),
+        color: state.pressed || state.hovered || state.focused ? t.color('app-paper-2') : null,
+        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .8),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          AppIcon(icon, size: 16, color: t.color('app-ink-2')),
+          SizedBox(width: t.space(1)),
+          Flexible(child: Text(label, style: pageText(t, t.fontSize('xs'), weight: 'semibold'),
+              maxLines: 1, overflow: TextOverflow.ellipsis)),
+          AppIcon(Lucide.chevronDown, size: 14, wash: false, color: t.color('app-ink-2')),
+        ]),
+      ),
+    );
+  }
+
+  Widget _highlights(MergedReading reading, List<InboxMessage> messages) {
+    final t = context.tokens;
+    final entries = core.linkedHighlights([
+      for (final m in messages) (
+        address: _merged.originOf(m)!.endpoint.address, id: m.id, reply: m.replyTo, mine: m.mine,
+        unread: reading.includes(m), text: _merged.sharedWords(m), files: [for (final file in m.media) _fileName(file)],
+      ),
+    ], _source?.endpoint.address);
+    if (entries.isEmpty) {
+      if (_loading) return const Center(child: GhostSpinner());
+      return Center(child: Text('No unread questions, decisions or files here'.t, textAlign: TextAlign.center,
+          style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))));
+    }
+    return ListView.builder(itemCount: entries.length, itemBuilder: (context, index) {
+      final entry = entries[index], message = messages[entry.row];
+      final from = _merged.originOf(message)!;
+      final category = switch (entry.kind) {
+        core.LinkedHighlightKind.question => 'Question'.t,
+        core.LinkedHighlightKind.decision => 'Decision'.t,
+        core.LinkedHighlightKind.file => 'File'.t,
+      };
+      final title = [if (entry.title.isNotEmpty) entry.title, ...entry.files].join(' · ');
+      final details = [linkedDestinationName(from), _by(message), messageWhen(message.date)].join(' · ');
+      return Row(children: [
+        Expanded(child: GlacierPressable(
+          key: ValueKey('highlight-${message.id}'),
+          semanticLabel: '$category · $title · $details',
+          onPressed: () => Navigator.of(context).pop(message),
+          builder: (context, state) => Container(
+            color: state.pressed || state.hovered || state.focused ? t.color('app-paper-2') : null,
+            padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(3), 0, t.space(3)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                viaMark(context, from.endpoint.place.network, gap: 0),
+                SizedBox(width: t.space(2)),
+                Expanded(child: Text(category, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-2')))),
+              ]),
+              SizedBox(height: t.space(1)),
+              Text(title, maxLines: 3, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'))),
+              Text(details, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+            ]),
+          ),
+        )),
+        IconTap(key: ValueKey('dismiss-${message.id}'), icon: Lucide.x, label: 'Dismiss'.t, onPressed: () {
+          setState(() => reading.dismiss(message.id));
+          toast(context, 'Dismissed for you'.t, action: GlacierToastAction(label: 'Undo'.t, onPress: () {
+            reading.restore(message.id);
+            if (mounted) setState(() {});
+          }));
+        }),
+        SizedBox(width: t.space(2)),
+      ]);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final source = _source, reading = widget.reading;
+    return GhostPage(title: reading == null ? 'Shared files and links'.t : 'Since you last read'.t, back: true, body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (reading == null) Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(t.space(4), 0, t.space(4), t.space(2)),
+          child: GlacierSearchField(placeholder: 'Search files, links and senders'.t,
+              size: GlacierFieldSize.md, onValueChange: (text) => setState(() => _query = text)),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.symmetric(horizontal: t.space(2)),
+          child: Row(children: [
+            _control('filter', source == null ? 'All apps'.t : linkedDestinationName(source), Lucide.listFilter, _filter),
+            if (reading == null) ...[
+              _control('type', _typeLabel(_kind), Lucide.file, () =>
+                  _choose('File type'.t, core.LinkedMediaFilter.values, _kind, _typeLabel, (kind) => _kind = kind)),
+              _control('date', _dateLabel(_period), Lucide.calendarDays, () =>
+                  _choose('Date'.t, core.LinkedPeriod.values, _period, _dateLabel, (period) => _period = period)),
+              _control('sender', _sender ?? 'Anyone'.t, Lucide.userRound, () {
+                final senders = _merged.sharedRows(widget.person, _accounts).map(_by).toSet().toList()..sort();
+                _choose<String?>('Sender'.t, [null, ...senders], _sender, (name) => name ?? 'Anyone'.t, (name) => _sender = name);
+              }),
+            ],
+          ]),
+        ),
+        if (_failed) GlacierPressable(
+          semanticLabel: 'Retry'.t, onPressed: _load,
+          builder: (_, _) => Text('Couldn’t load some chats. Retry'.t, textAlign: TextAlign.center,
+              style: pageText(t, t.fontSize('sm'), color: t.color('app-accent'))),
+        ),
+        Expanded(child: ListenableBuilder(listenable: _merged, builder: (context, _) {
+          final messages = _merged.sharedRows(widget.person, _accounts);
+          if (reading != null) return _highlights(reading, messages);
+          final items = core.linkedSharedItems(filter: (
+            address: source?.endpoint.address, sender: _sender, media: _kind, period: _period, today: _day(DateTime.now()),
+          ), search: _query, rows: [
+            for (final m in messages) (
+              address: _merged.originOf(m)!.endpoint.address,
+              sender: _by(m),
+              text: _merged.sharedWords(m),
+              files: [for (final f in m.media) _fileName(f)],
+              kinds: [for (final f in m.media) f.mime == 'application/pdf' ? 'pdf' : f.kind],
+              day: _day(m.date),
+            ),
+          ]);
+          if (items.isEmpty) {
+            if (_loading) return const Center(child: GhostSpinner());
+            final empty = _query.isEmpty ? 'No shared files or links here'.t : 'No matches'.t;
+            return Center(child: Text(empty, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))));
+          }
+          return ListView.builder(itemCount: items.length, itemBuilder: (context, index) {
+            final item = items[index], message = messages[item.row];
+            final from = _merged.originOf(message)!;
+            final details = [
+              linkedDestinationName(from),
+              _by(message),
+              messageWhen(message.date),
+            ].join(' · ');
+            return GlacierPressable(
+              semanticLabel: '${item.title} · $details',
+              onPressed: () => Navigator.of(context).pop(message),
+              builder: (context, state) => Container(
+                padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(3)),
+                color: state.pressed || state.hovered ? t.color('app-paper-2') : null,
+                child: Row(children: [
+                  AppIcon(item.file == null ? Lucide.link : Lucide.file, size: 20, color: t.color('app-ink-2')),
+                  SizedBox(width: t.space(3)),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(item.title, style: pageText(t, t.fontSize('sm'), weight: 'semibold'),
+                        maxLines: 2, overflow: TextOverflow.ellipsis),
+                    Text(details, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
+                        maxLines: 2, overflow: TextOverflow.ellipsis),
+                  ])),
+                  viaMark(context, from.endpoint.place.network),
+                ]),
+              ),
+            );
+          });
+        })),
+      ],
+    ));
+  }
 }

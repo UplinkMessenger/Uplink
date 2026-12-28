@@ -98,6 +98,9 @@ jobs:
       - name: Verify the core is in it
         run: test -s build/linux/x64/release/bundle/lib/libuplink_core.so
 
+      - name: Bundle the desktop torrent worker
+        run: sh tool/build/build-torrents.sh linux
+
       # The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), from nothing but
       # what its Cargo.lock names, with the Rust its rust-toolchain.toml names: in the app's lib folder as
       # libghost_p2p.so, where the app looks for it, so in the .deb and the folder alike. Left out (p2p: no), the app

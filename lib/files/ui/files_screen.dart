@@ -20,6 +20,8 @@ import '../../ui/look/interaction_motion.dart';
 import '../../ui/common/boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
+import '../../ui/plugins_page/torrents.dart' show TorrentQueue, openTorrents, torrentsEnabled;
+import 'transfer_actions.dart';
 import '../../art/app_icon.dart';
 import '../../appearance/backgrounds.dart' show strongFill;
 import '../../circles/circles.dart' show Circles;
@@ -346,10 +348,15 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
     if (!mounted || menu == null) return;
     final actions = menu.actions;
     final name = SpaceFile.folderName(path);
+    final app = AppState.maybeOf(context);
     showChoices(context, title: '$name\n${_holds(space, path)}', choices: [
       if (actions.contains('open')) Choice('Open', Lucide.folderOpen, () => _go(path)),
       // Every file in it and in the folders under it, as one link (lib/files/ui/deal_room.dart).
       if (actions.contains('link')) Choice('Share as a link', Lucide.link, () => shareAsLink(context, _c, [for (final id in menu.share) ?space.files[id]], store: _store, title: name)),
+      if (app != null && torrentsEnabled(app)) ...[
+        if (_store.canUpload(_c)) Choice('Add torrent', Lucide.magnet, () => openTorrents(context, space: _c, folder: path)),
+        if (menu.share.isNotEmpty) Choice('Create torrent', Lucide.magnet, () => exportTorrentFolder(context, _c, path, _store, menu.share)),
+      ],
       if (actions.contains('create')) Choice('New folder in it', Lucide.folderPlus, () => _newFolder(path)),
       if (actions.contains('rename'))
         Choice('Rename', Lucide.pencil, () => askFileWords(context, title: 'Rename folder', save: 'Rename', initial: name, then: (n) async {
@@ -650,6 +657,8 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
               if (page.create)
                 Choice('New folder', Lucide.folderPlus, _newFolder),
               if (tools.pick) Choice('Upload files', Lucide.hardDriveUpload, _pick),
+              if (tools.pick && app != null && torrentsEnabled(app))
+                Choice('Add torrent', Lucide.magnet, () => openTorrents(context, space: _c, folder: _folder)),
               if (tools.sort && app != null)
                 Choice('Sort by', Lucide.listFilter, () => _chooseSort(app, sort)),
               Choice('View', Lucide.layoutGrid, () => showChoices(context, title: 'View', choices: [
@@ -667,6 +676,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           d == null ? toolbar : ColoredBox(color: d.chrome, child: toolbar),
           if (_folderSync(tools.add) case final sync?) FolderSyncEntry(sync: sync),
+          if (app != null && torrentsEnabled(app)) const TorrentQueue(),
           if (err != null)
             Padding(
               padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), t.space(2)),
@@ -732,6 +742,9 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       onChanged: (next) => _setView(app, next),
     );
     final actions = [
+      if (app != null && canUpload && torrentsEnabled(app))
+        IconTap(key: const ValueKey('files-torrent'), icon: Lucide.magnet, label: 'Add torrent', size: 18,
+          onPressed: () => openTorrents(context, space: _c, folder: _folder)),
       if (canFolder)
         if (narrow)
           IconTap(key: const ValueKey('folder-new'), icon: Lucide.folderPlus, label: 'New folder', size: 18, onPressed: _newFolder)

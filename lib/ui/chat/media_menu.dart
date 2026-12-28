@@ -3,12 +3,14 @@ import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter/widgets.dart';
 
 import '../../art/app_icon.dart';
+import '../../app_state.dart';
 import '../../files/file_platform.dart';
 import '../../files/files_model.dart' show SpaceFile;
 import '../../files/file_kinds.dart';
 import '../../files/received_file.dart';
 import '../../sms.dart';
 import '../common/common.dart';
+import '../plugins_page/torrents.dart' show openTorrents, torrentsEnabled;
 import 'picture_overlay.dart';
 import 'received_file_ui.dart';
 
@@ -27,6 +29,7 @@ void mediaMenu(
   bool playing = false,
 }) {
   final filename = SpaceFile.cleanName(name);
+  final app = AppState.maybeOf(context);
   Future<void> withFile(Future<String?> Function(String path) action) async {
     try {
       final path = local ?? await resolve();
@@ -76,6 +79,12 @@ void mediaMenu(
           }),
         ),
       if (local != null && FilePlatform.canReveal) Choice('Reveal in folder', Lucide.folder, () => FilePlatform.reveal(local)),
+      if (app != null && torrentsEnabled(app) && core.torrentMetadataFile(filename))
+        Choice('Add torrent', Lucide.magnet, () => withFile((path) async {
+          if (received) await markFromInternet(path);
+          if (context.mounted && torrentsEnabled(app)) await openTorrents(context, torrentPath: path);
+          return null;
+        })),
       copyChoice('Copy file name', filename),
       ?MessageMenuScope.more(context),
     ],

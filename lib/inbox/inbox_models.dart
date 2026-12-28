@@ -247,12 +247,17 @@ class InboxMessage {
     this.cardsOnly = false,
     this.via,
     this.stays = false,
+    this.durableMedia = false,
     this.unsends = false,
   });
   final String id;
 
   /// Whether it stays where it is, as far as its network says: nobody set it to go by itself.
   final bool stays;
+
+  /// The source confirms that these files are neither timed nor view-once.
+  /// Independent of the eligibility of the words for private topic summaries.
+  final bool durableMedia;
 
   /// Whether the account can take it back for everyone.
   final bool unsends;
@@ -451,6 +456,7 @@ bool sameInboxMessage(InboxMessage a, InboxMessage b) =>
         a.replySender == b.replySender &&
         a.cardsOnly == b.cardsOnly &&
         a.stays == b.stays &&
+        a.durableMedia == b.durableMedia &&
         a.unsends == b.unsends &&
         _each(a.replyUsers, b.replyUsers, _equal) &&
         _each(a.versions, b.versions, _equal) &&
