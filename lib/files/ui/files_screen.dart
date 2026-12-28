@@ -579,7 +579,12 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       future: _page,
       builder: (context, result) {
         final page = result.data;
-        if (page == null) return FilesBones(store: _store, grid: view == _FilesView.grid);
+        // The files can already be here, waiting only for the sorted ids.
+        // Build the full loading rows only while the log itself is missing.
+        if (page == null) {
+          if (pane.unread) return FilesBones(store: _store, grid: view == _FilesView.grid);
+          return const Center(child: BonedText('Loading files…'));
+        }
         final here = page.here;
         if (result.connectionState == ConnectionState.done && _contentsKey == key) _folder = here;
         _sorted = [for (final id in page.order) ?space.files[id]];

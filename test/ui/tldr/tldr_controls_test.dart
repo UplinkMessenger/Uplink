@@ -26,6 +26,7 @@ import 'package:ghost_messaging/tldr/tldr.dart' show TldrScope;
 import 'package:ghost_messaging/tldr/tldr_layout.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart' show joinPressedSpace, resetJoinPressedSpace;
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
+import 'package:ghost_messaging/ui/common/boned.dart' show BonedList;
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
@@ -35,6 +36,7 @@ import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:glacier/glacier.dart' show GlacierPressable;
 
 import '../../inbox/inbox_account_helper_test.dart' as helper show FakeHelper, settle;
 import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
@@ -585,13 +587,14 @@ void main() {
 
   testWidgets('A full Discord room on the live tile explains its limit before attempting a connection', (t) async {
     final dir = Directory.systemTemp.createTempSync('dashboard-discord');
+    final reading = Completer<void>();
     final link = helper.FakeHelper()
       ..linked = true
       ..answer = (request) => switch (request['op']) {
         'workspaces' => [
           {'id': '100', 'name': 'Book Club', 'me': '9', 'connected': true},
         ],
-        'voice_channels' => [
+        'voice_channels' => reading.future.then((_) => [
           {
             'id': '300',
             'name': 'Duo',
@@ -601,7 +604,7 @@ void main() {
               {'id': '12', 'name': 'Ben'},
             ],
           },
-        ],
+        ]),
         _ => null,
       };
     final discord = AccountHelper(discordService, link: () async => link.lines, folder: dir.path);
@@ -615,6 +618,15 @@ void main() {
     });
     Inbox.instance = Inbox.of([discord]);
     await open(t, '[["live",0,0,12,6]]');
+    final waiting = find.descendant(of: by('widget-live'), matching: find.byType(BonedList));
+    final rows = find.descendant(of: waiting, matching: find.byType(GlacierPressable));
+    expect(rows, findsWidgets);
+    expect(t.widgetList<GlacierPressable>(rows).map((row) => row.onPressed), everyElement(isNull));
+    expect(rows.hitTestable(), findsNothing);
+    expect(link.ops, isNot(contains('voice_join')));
+    reading.complete();
+    await settle(t);
+    expect(waiting, findsNothing);
     expect(inside('live', 'Ann, Ben'), findsOneWidget);
     await tap(t, inside('live', 'Book Club · Duo'));
     expect(find.textContaining('This voice channel is full'), findsOneWidget);

@@ -11,8 +11,10 @@ import 'package:ghost_messaging/inbox/bluesky.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/ui/common/common.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
+import 'package:ghost_messaging/ui/inbox/sign_in_window.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart';
@@ -85,6 +87,51 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('helper-agree')));
     await settle(tester);
   }
+
+  test('a sign-in title with an unfamiliar name does not become a usage page name', () {
+    const window = SignInWindow(mark: SizedBox(), title: 'Sign in to the sample team 1387');
+    expect(window.usagePage, isEmpty);
+  });
+
+  testWidgets('a failed browser launch leaves the original approval check available to try again', (tester) async {
+    final (_, helper) = await opened(tester);
+    await agree(tester);
+    helper.tell('qr', _code);
+    helper.tell('link_scanned', {'name': 'matt_example'});
+    helper.tell('link_agreed');
+    helper.tell('link_check', {'url': 'http://127.0.0.1:5/x'});
+    await heard(tester);
+    var available = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => call.method == 'openLink' && available);
+    final check = find.byKey(const ValueKey('code-check'));
+    await tester.tap(check);
+    await settle(tester);
+    expect(find.text('Your browser could not be opened.'), findsOneWidget);
+    expect(find.text('Open the check again'), findsNothing);
+    available = true;
+    await tester.tap(check);
+    await settle(tester);
+    expect(find.text('Open the check again'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 7));
+  });
+
+  testWidgets('a method change arriving just after approval leaves the same page behind once', (tester) async {
+    final (n, helper) = await opened(tester);
+    await agree(tester);
+    helper.tell('qr', _code);
+    await heard(tester);
+    final change = tester.widget<SettingRow>(find.byKey(const ValueKey('code-other-way'))).onPress!;
+    helper.done();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.idle();
+    expect(n.state, InboxState.ready);
+    change();
+    await settle(tester);
+    expect(window, findsNothing);
+    expect(behind, findsOneWidget);
+    expect(helper.count('link_cancel'), 0);
+    await tester.pump(const Duration(seconds: 7));
+  });
 
   testWidgets('it stands over the page: in the middle on a computer, at the foot of a phone, never past its edges', (tester) async {
     await opened(tester);

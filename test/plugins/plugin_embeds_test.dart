@@ -85,6 +85,24 @@ void main() {
     };
   });
 
+  test('service aliases and endpoints keep the full original address', () {
+    const url = 'https://youtu.be/watch?v=a&list=two#chapter';
+    final youtube = EmbedService.of(url)!;
+    expect(youtube.hosts, ['youtube.com', 'youtu.be']);
+    final request = youtube.oembed!(url);
+    expect(request.host, 'www.youtube.com');
+    expect(request.path, '/oembed');
+    expect(request.queryParameters, {'url': url, 'format': 'json'});
+    expect(EmbedService.of('https://music.apple.com/us/album/x')!.oembed, isNull);
+    expect(Embeds.klipyItem('https://klipy.com/gifs/%FF'), isNull, reason: 'a malformed UTF-8 slug cannot identify a picture');
+  });
+
+  test('a page resolves a relative picture against the nested page before drawing it', () async {
+    Embeds.fetch = (_) async => (status: 200, body: '<meta property="og:image" content="../images/cover.png">');
+    final card = await Embeds.of('https://books.example/read/novel/chapter');
+    expect(card?.image, 'https://books.example/read/images/cover.png');
+  });
+
   test('a link is known by its service, else it is any site', () {
     expect(EmbedService.of('https://www.youtube.com/watch?v=dQw4w9WgXcQ')?.id, 'youtube');
     expect(EmbedService.of('https://youtu.be/dQw4w9WgXcQ')?.id, 'youtube');

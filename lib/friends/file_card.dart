@@ -61,6 +61,9 @@ class FileCard {
 
   /// The card [body] is, sent by [by] at [at]; null for any other words.
   static FileCard? of(String body, {String by = '', int? at}) {
+    // A file card always has a second line. Keep single-line messages
+    // out of the bridge when building the visible bubbles and their map.
+    if (!body.contains('\n')) return null;
     final sent = core.filesSentRead(body);
     assert(() {
       if (sent != null) reads++;
@@ -80,5 +83,5 @@ class FileCard {
   }
 
   /// [body] as a list shows it: a card's own line, any other words as they are.
-  static String preview(String body) => core.filesSentPreview(body);
+  static String preview(String body) => body.contains('\n') ? core.filesSentPreview(body) : body;
 }

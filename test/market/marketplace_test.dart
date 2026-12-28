@@ -600,6 +600,14 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('an empty Updates section stays in place only while reading it', (tester) async {
+    await frame(tester, size: _wide);
+    List<String> pages([String? current]) => marketSectionsNow(state, current: current).map((p) => p.id).toList();
+    expect(pages(), isNot(contains('updates')));
+    expect(pages('updates').take(3), ['discover', 'added', 'updates']);
+    expect(pages('added'), isNot(contains('updates')));
+  });
+
   testWidgets('In development only in developer mode; the Review queue only for the admin with an identity', (tester) async {
     await frame(tester, size: _wide);
     shell().settings('plugins');

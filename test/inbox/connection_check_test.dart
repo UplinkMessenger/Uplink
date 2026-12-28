@@ -11,6 +11,7 @@ import 'package:ghost_messaging/inbox/code_on_computer.dart';
 import 'package:ghost_messaging/inbox/connection_check.dart';
 import 'package:ghost_messaging/inbox/inbox_network.dart';
 import 'package:ghost_messaging/inbox/telegram_approval.dart';
+import 'package:ghost_messaging/ui/inbox/connection_status.dart';
 
 import 'inbox_screens_test.dart' show FakeNetwork;
 
@@ -129,6 +130,22 @@ void main() {
     expect([...out.pings, ...mute.pings], isEmpty);
     expect([checks.stateOf(out), checks.stateOf(mute)], [LinkState.none, LinkState.none]);
     expect(checks.shown, isEmpty);
+  });
+
+  test('the connection detail names missing workspaces, last answers and fresh drops', () async {
+    final original = ConnectionCheck.instance;
+    ConnectionCheck.instance = checks;
+    addTearDown(() => ConnectionCheck.instance = original);
+    final n = nets.single..answer = const LinkAnswer(connected: true, answered: true, out: ['work', 'home']);
+    await checks.look();
+    expect(linkDetail(n), 'Not connected: work, home');
+    for (final (age, words) in [(5, '5 min'), (130, '2 h')]) {
+      n.answer = LinkAnswer(connected: true, answered: true, heard: DateTime.now().subtract(Duration(minutes: age)));
+      await pass(ConnectionCheck.every);
+      expect(linkDetail(n), 'Answered $words ago');
+    }
+    checks.said(n, false);
+    expect(linkDetail(n), 'The connection dropped a moment ago. Uplink is connecting again.');
   });
 
   test('a connection lost is said at once, asked for every minute, and is well again once it answers', () async {

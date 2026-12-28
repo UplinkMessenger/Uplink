@@ -138,6 +138,23 @@ import '../wallet/wallet_panel.dart';
 import '../calls/watched.dart' show DrawnFor;
 import '../shell/window_title.dart';
 
+/// Keep decoded thumbnails across rebuilds, only for this conversation.
+/// Keys for a file never outlive the page that displayed it.
+class ThreadFileCards {
+  final _fileCards = <String, ({String body, String by, int at, FileCard? card})>{};
+
+  FileCard? read(String key, String body, String by, int at) {
+    final old = _fileCards.remove(key);
+    final cache = core.screenFileCardCache(
+      sameTime: old?.at == at, sameSender: old?.by == by, sameBody: old?.body == body, others: _fileCards.length,
+    );
+    final read = cache.read ? (body: body, by: by, at: at, card: FileCard.of(body, by: by, at: at)) : old!;
+    _fileCards[key] = read;
+    if (cache.evict) _fileCards.remove(_fileCards.keys.first);
+    return read.card;
+  }
+}
+
 /// One conversation: its messages oldest at the top, newest by the composer.
 class ThreadScreen extends StatefulWidget implements UsagePage {
   const ThreadScreen({super.key, required this.thread, required this.people, this.draft, this.onExpand, this.earlier = false, this.showMessage, this.validateDraft});
@@ -1882,24 +1899,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
   }
 
-  /// The cards of files read last, by their messages' keys: what each was read from, and null where that is no card
-  /// after all. Read again at every build, a card had its small pictures as new ones, so a video's went grey and the
-  /// sheets behind an album were bare until each was decoded again. The page's own, gone when it is closed: a card has
-  /// its files' keys.
-  final _fileCards = <String, ({String body, String by, int at, FileCard? card})>{};
+  final _fileCards = ThreadFileCards();
 
-  /// [m] as a card of files a friend sent, or you sent them ([FileCard]); null for every other message.
   FileCard? _fileCardOf(Message m) {
     if (!_byName || !_cards(m).file) return null;
-    final body = m.body, by = m.outgoing ? 'me' : m.address, at = m.date.millisecondsSinceEpoch;
-    final old = _fileCards.remove(m.key);
-    final cache = core.screenFileCardCache(
-      sameTime: old?.at == at, sameSender: old?.by == by, sameBody: old?.body == body, others: _fileCards.length,
-    );
-    final read = cache.read ? (body: body, by: by, at: at, card: FileCard.of(body, by: by, at: at)) : old!;
-    _fileCards[m.key] = read;
-    if (cache.evict) _fileCards.remove(_fileCards.keys.first);
-    return read.card;
+    return _fileCards.read(m.key, m.body, m.outgoing ? 'me' : m.address, m.date.millisecondsSinceEpoch);
   }
 
   /// A card's files as a space's chat draws a message's (lib/ui/spaces/space_chat_files.dart): pictures as pictures, a chip

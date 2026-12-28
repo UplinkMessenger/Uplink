@@ -7,6 +7,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -99,18 +100,22 @@ String settingsGroupLabel(String group) => switch (group) {
       _ => group,
     };
 
+({List<core.SettingsSectionInfo> inputs, SettingsWhere here, bool browser, List<core.SettingsPlace> places, Map<String, List<int>> links})? _lastCatalog;
+
 /// Collect the platform sources before grouping them. In particular, "phone"
 /// is a provider on desktop and a collection of Android controls on mobile.
 List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
   final all = SettingsSources.around([...pluginsSettings(), ..._sectionsEach()], here: here);
   final each = {for (final s in all) s.id: s};
-  final places = core.settingsCatalogPages(
-    sections: [for (final s in all) settingsInfo(s)],
-    computer: here == SettingsWhere.computer,
-    browser: Sms.browser,
-  );
-
-  final linksByParent = {for (final folder in core.inspectionChildren(places)) folder.id: folder.children};
+  final inputs = [for (final s in all) settingsInfo(s)];
+  final browser = Sms.browser;
+  var plan = _lastCatalog;
+  if (plan == null || plan.here != here || plan.browser != browser || !listEquals(plan.inputs, inputs)) {
+    final pages = core.settingsCatalogPages(sections: inputs, computer: here == SettingsWhere.computer, browser: browser);
+    final links = {for (final folder in core.inspectionChildren(pages)) folder.id: folder.children};
+    plan = _lastCatalog = (inputs: inputs, here: here, browser: browser, places: pages, links: links);
+  }
+  final places = plan.places, linksByParent = plan.links;
   List<SettingsSection> children(String id) => [
     for (final i in linksByParent[id] ?? const <int>[]) each[places[i].id]!.within(id, apart: places[i].apart),
   ];

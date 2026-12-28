@@ -2,6 +2,7 @@
 // pasted pictures and translation. test/ui/shell/hangout_shell_actions_test.dart has the same page inside the desktop shell.
 
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -23,6 +24,7 @@ import 'package:ghost_messaging/ui/chat/emoji_picker.dart';
 import 'package:ghost_messaging/ui/chat/flat_line.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/chat/mention_field.dart';
+import 'package:ghost_messaging/ui/chat/message_hover_bar.dart';
 import 'package:ghost_messaging/ui/chat/message_line.dart';
 import 'package:ghost_messaging/ui/chat/paste_images.dart';
 import 'package:ghost_messaging/ui/people/profile_card.dart';
@@ -111,6 +113,48 @@ void main() {
     expect(room.historyUnavailable, isTrue);
     await show(t, HangoutChat(room: room));
     expect(find.text('Waiting for the relay server…'), findsOneWidget);
+  });
+
+  testWidgets('Reply in thread on the hover bar opens the selected root and its replies', (t) async {
+    await prepare(t, threaded: true);
+    await pumpScreen(t, h.sheet, HangoutChat(room: room), AppState(), size: const Size(1100, 900), platform: 'desktop');
+    final root = find.textContaining('Starting the movie', findRichText: true).first;
+    final target = find.ancestor(of: root, matching: find.byType(MessageHoverBar)).first;
+    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: t.getCenter(target));
+    await t.pump();
+    await t.pump(MessageHoverBar.showAfter);
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('hover-thread')), kind: PointerDeviceKind.mouse);
+    await mouse.removePointer();
+    await settle(t);
+    final thread = t.widget<SpaceThreadView>(find.byType(SpaceThreadView));
+    expect(thread.root.id, '1');
+    expect(thread.write, isTrue);
+    expect(find.textContaining('Which movie?', findRichText: true), findsWidgets);
+  });
+
+  testWidgets('the sender sees a moderation notice for a held message, and the composer clears', (t) async {
+    h = await SpaceHarness.load(t);
+    final writer = NetKeys.generate();
+    room = HangoutRoom(
+      channel: VoiceChannel.make('Book club', owner: NetCrypto.hex(owner.public)),
+      route: OfflineVoiceRoute(writer.id), name: 'Riley', signer: KeysSigner(writer), store: MemoryHangoutStore(),
+    );
+    addTearDown(room.close);
+    await room.open();
+    await show(t, Center(child: SpaceComposer(room: room)));
+    const words = 'double your eth now';
+    final field = find.byType(EditableText);
+    await t.enterText(field, words);
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('composer-send')));
+    await settle(t);
+    expect(room.messages.last.text, words);
+    expect(room.heldOwn, contains(room.messages.last.id));
+    expect(t.widget<EditableText>(field).controller.text, isEmpty);
+    expect(find.text('Sent, and held for a moderator: others see it once they let it through.'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
   });
 
   testWidgets('a new request in the same room can reveal a thread after joining a circle', (t) async {

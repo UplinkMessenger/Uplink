@@ -18,6 +18,7 @@ import 'package:ghost_messaging/ui/account/computers.dart' show PairButton;
 import 'package:ghost_messaging/ui/account/start_over_screens.dart';
 import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
+import 'package:glacier/glacier.dart' show GlacierInput;
 
 import '../../../tool/l10n.dart' as l10n;
 import '../../account/account_flow_test.dart' show Device, FakeTexts;
@@ -351,7 +352,15 @@ void main() {
     await tester.tap(find.text('Next'));
     await settle(tester);
     expect(find.text('Those aren\'t the words in those places. Look at what you wrote down.'), findsOneWidget);
-    await pumpScreen(tester, sheet, StartOverScreen(key: UniqueKey(), step: StartOverStep.password, draft: draft), AppState());
+    final prompts = tester.widgetList<GlacierInput>(find.byType(GlacierInput)).map((field) => field.placeholder!).toList();
+    expect(prompts, hasLength(3));
+    for (final (i, prompt) in prompts.indexed) {
+      final position = int.parse(prompt.split(' ').last);
+      await tester.enterText(find.byType(EditableText).at(i), draft.words[position - 1]);
+    }
+    await tester.tap(find.text('Next'));
+    await settle(tester);
+    expect(find.text('Choose a new password'), findsWidgets);
     await settle(tester);
     final fields = find.byType(EditableText);
     await tester.enterText(fields.at(0), 'a new long password');

@@ -49,34 +49,36 @@ List<CommandItem> accessCommands(
     CircleRole role() => commandRole(c, option.role!);
     CircleSpace space() => c.spaces[option.space!];
     CirclePerm permission() => CirclePerm.values[option.right!.index];
-    if (option.kind == core.CircleSuggestion.review) {
-      final target = person();
-      if (option.step case final action?) {
-        choices.add((
-          label: 'Review /$verb', detail: '${memberLabel(target)} → ${role().name}',
-          choose: () => reviewRoles(context, circles, c, [target], action, role(), done: clear),
-        ));
-      } else {
-        choices.add((
-          label: verb == 'check' ? 'Check access' : 'Review /$verb',
-          detail: '${memberLabel(target)} · ${permission().node} · #${space().name}',
-          choose: () {
-            reviewNode(context, circles, c, target, space(), permission(), verb, done: clear);
-            if (verb == 'check') clear();
-          },
-        ));
-      }
-      continue;
+    void suggest(String detail) => choices.add((label: option.token, detail: detail, choose: () => fill(option.fill)));
+    switch (option.kind) {
+      case core.CircleSuggestion.verb:
+        suggest(_verbs[verb]!);
+      case core.CircleSuggestion.person:
+        suggest(memberLabel(person()));
+      case core.CircleSuggestion.role:
+        suggest('${role().name} · ${role().perms.length} permissions');
+      case core.CircleSuggestion.right:
+        suggest(permission().label);
+      case core.CircleSuggestion.space:
+        suggest(space().name);
+      case core.CircleSuggestion.review:
+        final target = person();
+        if (option.step case final action?) {
+          choices.add((
+            label: 'Review /$verb', detail: '${memberLabel(target)} → ${role().name}',
+            choose: () => reviewRoles(context, circles, c, [target], action, role(), done: clear),
+          ));
+        } else {
+          choices.add((
+            label: verb == 'check' ? 'Check access' : 'Review /$verb',
+            detail: '${memberLabel(target)} · ${permission().node} · #${space().name}',
+            choose: () {
+              reviewNode(context, circles, c, target, space(), permission(), verb, done: clear);
+              if (verb == 'check') clear();
+            },
+          ));
+        }
     }
-    final detail = switch (option.kind) {
-      core.CircleSuggestion.verb => _verbs[verb]!,
-      core.CircleSuggestion.person => memberLabel(person()),
-      core.CircleSuggestion.role => '${role().name} · ${role().perms.length} permissions',
-      core.CircleSuggestion.right => permission().label,
-      core.CircleSuggestion.space => space().name,
-      core.CircleSuggestion.review => throw StateError('Already reviewed'),
-    };
-    choices.add((label: option.token, detail: detail, choose: () => fill(option.fill)));
   }
   return choices;
 }

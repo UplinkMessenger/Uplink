@@ -38,7 +38,7 @@ import 'new_circle.dart' show circlePeople;
 part 'circle_pass_ui.dart';
 
 /// Whether paid circles are offered on this device: not on iOS.
-bool get paidCirclesHere => core.passAvailable(StoreBuild.on, const CircleDevice().restrictPayments);
+bool get paidCirclesHere => const CircleDevice().paidCircles;
 
 /// Getting a quote and reviewing it both take time. Check the same circle and wallet before showing
 /// the sheet and again before the wallet can submit the approved call.
@@ -252,7 +252,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
       final latest = Circles.instance.bySeed(c.seed);
       return latest != null &&
           latest.manifest.isSigned &&
-          paidCirclesHere &&
+          widget.device.paidCircles &&
           current == _was &&
           core.passCurrent(
             member: latest.manifest.ownerId, wallet: own.address, pay: current?.text,
@@ -324,7 +324,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
     final pay = c.manifest.pay;
     final collect = pay == null || !pay.billsPosts ? const <core.PassReceipt>[] : Circles.instance.paid.toCollect(pay);
     if (StoreBuild.on) return const SizedBox.shrink();
-    if (!paidCirclesHere || widget.device.restrictPayments) {
+    if (!widget.device.paidCircles) {
       return SettingsCallout(
         child: Text(
           widget.device.restrictPayments
@@ -543,7 +543,7 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
   Future<void> _pay(CirclePay pay, int n, {required bool buy}) async {
     final wallet = Wallet.instance, own = wallet.own;
     final cs = Circles.instance, member = cs.signer?.id;
-    if (own == null || _busy || member == null || !paidCirclesHere) return;
+    if (own == null || _busy || member == null || !widget.device.paidCircles) return;
     if (!buy && cs.paid.account(pay, member, own.address) == null) {
       setState(() => _said = 'Checking balance…'.t);
       return;
@@ -589,7 +589,7 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
     }
     final style = pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'));
     final choices = <Widget>[];
-    if (!paidCirclesHere || widget.device.restrictPayments) {
+    if (!widget.device.paidCircles) {
       choices.add(
         Text(widget.device.restrictPayments ? 'Pay for this circle from Uplink on Android or a computer.'.t : 'Paying isn\'t open on this network yet.'.t, style: style),
       );

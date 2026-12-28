@@ -220,6 +220,49 @@ void main() {
     await tap(t, find.text('Stop sharing'));
   });
 
+  testWidgets('a failed sound probe removes the switch but the open picker still discovers a new window', (t) async {
+    final canSound = Completer<bool>();
+    final wanted = ValueNotifier(true);
+    addTearDown(wanted.dispose);
+    var window = 'Notes';
+    await show(t);
+    final picked = pickScreen(
+      t.element(find.text('Share screen')),
+      () async => [ScreenSource(id: 'window:1', name: window, window: true)],
+      sound: wanted,
+      canSound: canSound.future,
+    );
+    await settle(t);
+    expect(_key('share-sound'), findsOneWidget);
+    expect(find.text('Notes'), findsOneWidget);
+    canSound.completeError(PlatformException(code: 'no_sound'));
+    await settle(t);
+    expect(_key('share-sound'), findsNothing);
+    window = 'Calendar';
+    await t.pump(ScreenChoices.again);
+    await t.pump();
+    expect(find.text('Calendar'), findsOneWidget);
+    expect(find.text('Notes'), findsNothing);
+    await tap(t, find.text('Cancel'));
+    expect(await picked, isNull);
+    expect(media.requests, isEmpty);
+  });
+
+  testWidgets('only Stop in my sharing banner ends capture', (t) async {
+    await session.setScreen(true, source: 'window:43');
+    await show(t, stage: Center(child: ListenableBuilder(
+      listenable: session,
+      builder: (_, _) => ScreenShareBanner(session: session),
+    )));
+    expect(ScreenShareBanner.shows(session), isTrue);
+    await tap(t, find.text("You're sharing your screen"));
+    expect(session.screen, isTrue);
+    await tap(t, find.text('Stop'));
+    expect(media.requests, [(true, 'window:43', false), (false, null, false)]);
+    expect(ScreenShareBanner.shows(session), isFalse);
+    expect(find.text('Stop'), findsNothing);
+  });
+
   testWidgets('stage volume accepts accessibility and keyboard steps without exceeding its bounds', (t) async {
     var volume = 90;
     await show(

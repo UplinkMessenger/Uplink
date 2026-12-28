@@ -9,6 +9,7 @@ library;
 import 'package:uplink_core/uplink_core.dart' as core;
 import '../platform_info.dart';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -108,12 +109,28 @@ String? _summaryOf(BuildContext context, GhostPlugin p, PluginRegistry r) => p.s
 /// The group of Settings' list the plugins' own pages are in, at its foot under its own heading (GMFB-174).
 const pluginPagesGroup = 'plugin-pages';
 
-core.PluginPageRule _page(GhostPlugin p, PluginRegistry r, [AppState? app]) => core.pluginPageRule((
+core.PluginPage _facts(GhostPlugin p, PluginRegistry r, [AppState? app]) => (
   id: p.id, area: p.home.area, circleOnly: p.circleOnly,
   networkSoon: p is NetworkPlugin ? (p.connection?.soon ?? true) : null, settings: r.hasSettings(p),
   on: app != null && r.isOn(p, AppStore(app)), devMode: app?.flag('dev_mode', fallback: false) ?? false,
   callsHere: app != null && Sms.callsHere,
-));
+);
+
+core.PluginPageRule _page(GhostPlugin p, PluginRegistry r, [AppState? app]) => core.pluginPageRule(_facts(p, r, app));
+
+// Grouping is a property of the registered plugins, independent of the
+// open page. Keep only the last indexes and groups. Always use the live
+// plugins for their labels, switches, callbacks and account details.
+({List<core.PluginPage> facts, List<(int, String)> groups})? _lastGroups;
+
+List<(int, String)> _groups(List<core.PluginPage> facts) {
+  final last = _lastGroups;
+  if (last != null && listEquals(last.facts, facts)) return last.groups;
+  final pages = core.registryPages(facts.map(core.pluginPageRule).toList());
+  final groups = [for (final i in pages.listed) (i, core.registryPreferences(facts[i].area) ? 'preferences' : pluginPagesGroup)];
+  _lastGroups = (facts: facts, groups: groups);
+  return groups;
+}
 
 bool hasPluginPage(GhostPlugin p, PluginRegistry r) => _page(p, r).listed;
 
@@ -128,15 +145,15 @@ bool hasPluginPage(GhostPlugin p, PluginRegistry r) => _page(p, r).listed;
 List<SettingsSection> pluginPages([PluginRegistry? registry]) {
   final r = registry ?? PluginRegistry.instance;
   final plugins = r.plugins;
-  final pages = core.registryPages([for (final p in plugins) _page(p, r)]);
+  final groups = _groups([for (final p in plugins) _facts(p, r)]);
   return [
-    for (final p in pages.listed.map((i) => plugins[i]))
+    for (final (p, group) in groups.map((g) => (plugins[g.$1], g.$2)))
       SettingsSection(
         id: 'plugin-${p.id}',
         label: p.settingsPage?.label ?? p.name,
         icon: _icon(p),
         hue: p.hue,
-        group: core.registryPreferences(p.home.area) ? 'preferences' : pluginPagesGroup,
+        group: group,
         when: (m) => _page(p, r, m.app).shown,
         summary: (m) {
           if (!r.isOn(p, AppStore(m.app))) return 'Off';

@@ -30,6 +30,23 @@ Future<void> shot(String name) async {
 void main() {
   setUpAll(_fonts);
 
+  testWidgets('The loading placeholder hides the editable value and keeps its field size', (tester) async {
+    final focus = FocusNode();
+    final input = TextEditingController(text: 'private words');
+    addTearDown(focus.dispose);
+    addTearDown(input.dispose);
+    final sheet = await loadSheet(tester);
+    final field = EditableText(controller: input, focusNode: focus, style: const TextStyle(fontSize: 16),
+        cursorColor: const Color(0xff121212), backgroundCursorColor: const Color(0xffffffff));
+    await pumpScreen(tester, sheet, Center(child: Boned(label: 'Waiting', child: field)), AppState());
+    final before = tester.getRect(find.byType(Boned));
+    expect(find.bySemanticsLabel('private words'), findsNothing);
+    input.clear();
+    await tester.pump();
+    expect(tester.getRect(find.byType(Boned)), before);
+    expect(find.bySemanticsLabel('Waiting'), findsOneWidget);
+  });
+
   testWidgets('a late history reminder and its dismissal leave the first conversation in place', (tester) async {
     final sheet = await loadSheet(tester);
     ListPhone([ListPhone.conversation(9, '+15551230009', 'hi', name: 'Maya')]).install();

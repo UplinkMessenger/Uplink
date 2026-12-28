@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../analytics/analytics.dart';
@@ -327,6 +328,8 @@ class PluginRegistry with ChangeNotifier {
   }
 
   void _changed() {
+    _classifiers = null;
+    _lastClassifiers = null;
     _index = null;
     _handles = null;
     _slots = Expando();
@@ -531,11 +534,27 @@ class PluginRegistry with ChangeNotifier {
     ],
   );
 
+  // The core knows which entries can classify a message. Discover those
+  // positions once per registry change, instead of consulting the switches
+  // of every unrelated plugin for every bubble as it enters the viewport.
+  List<int>? _classifiers;
+  ({List<_Entry> active, core.PluginClassifiers plan})? _lastClassifiers;
+
+  ({List<_Entry> active, core.PluginClassifiers plan}) _dispatch(PluginStore store) {
+    core.PluginClassifiers plan(List<_Entry> entries) => core.pluginClassifiers([for (final e in entries) _classifier(e.plugin, e)]);
+    final candidates = _classifiers ??= plan(_entries).ask.map((step) => step.index).toSet().toList();
+    // Always recheck access. A plugin can have a switch of its own, or
+    // lose a grant without a write to this preference store.
+    final active = _on(store, candidates);
+    final last = _lastClassifiers;
+    if (last != null && listEquals(last.active, active)) return last;
+    return _lastClassifiers = (active: active, plan: plan(active));
+  }
+
   /// Ask the built-ins for the whole batch before drawing the list, keeping the original dispatch order.
   List<TagSet> classifyMany(List<MessageFacts> facts, PluginStore store) {
     if (facts.isEmpty) return const [];
-    final on = _on(store);
-    final plan = core.pluginClassifiers([for (final e in on) _classifier(e.plugin, e)]);
+    final (active: on, :plan) = _dispatch(store);
     final results = plan.builtin ? core.classifyTexts(_rules(store, plan), [
       for (final text in facts) (
         thread: text.thread, text: text.text, senders: text.senders, group: text.group,

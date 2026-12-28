@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'package:ghost_messaging/ui/common/boned.dart' show BonedList;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -361,7 +363,7 @@ void main() {
   group('the sheet', () {
     late Buddies buddies;
 
-    Future<void> open(WidgetTester tester, {List<Buddy> friends = _friends, List<Someone>? contacts, TextInvites? texts, bool canText = true, Set<String> inSpace = const {'riley-id'}, List<List<String>>? sent}) async {
+    Future<void> open(WidgetTester tester, {List<Buddy> friends = _friends, List<Someone>? contacts, Future<List<Someone>>? loading, TextInvites? texts, bool canText = true, Set<String> inSpace = const {'riley-id'}, List<List<String>>? sent}) async {
       tester.view.physicalSize = const Size(412, 892) * 2.0;
       tester.view.devicePixelRatio = 2.0;
       addTearDown(tester.view.reset);
@@ -381,7 +383,7 @@ void main() {
                 _channel,
                 buddies: buddies,
                 inSpace: inSpace,
-                contacts: () async => contacts ?? _contacts,
+                contacts: () => loading ?? Future.value(contacts ?? _contacts),
                 texts: texts,
                 canText: canText,
                 send: (c, fs) async {
@@ -395,6 +397,21 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
     }
+
+    testWidgets('friends are usable while contacts load and the temporary rows give way to contacts', (tester) async {
+      final loading = Completer<List<Someone>>();
+      await open(tester, loading: loading.future);
+      expect(find.text('Maya Chen'), findsOneWidget);
+      expect(find.byType(BonedList), findsOneWidget);
+      await tester.tap(find.text('Maya Chen'));
+      await tester.pump();
+      loading.complete(_contacts);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(BonedList), findsNothing);
+      expect(find.text('Alex Rivera'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
 
     testWidgets('friends on Uplink first, then the contacts; a search narrows both', (tester) async {
       await open(tester);

@@ -261,6 +261,28 @@ void _hostControls() {
   Future<void> show(WidgetTester tester, Widget child) => drawSettings(tester, _page(child), size: const Size(640, 1260));
   Future<void> select(WidgetTester tester, String suffix) => press(tester, key(suffix));
 
+  testWidgets('the slower custom cap sets the upload estimate in hours', (tester) async {
+    const limits = HostLimits(disk: 5 * _gb, up: 100000, down: 2 * _mb);
+    await show(tester, HostTrafficBox(limits: limits, onChanged: (_) {}));
+    expect(tester.widget<Text>(key('carries')).data, 'About 4 members chatting, or one 1 GB file in 3 hours.');
+  });
+
+  testWidgets('a failed first contact can be retried immediately without pairing again', (tester) async {
+    final link = _Link()..unreachable = true;
+    final relays = RemoteRelays(read: (_) => '', write: (_, _) {})..link = link;
+    addTearDown(relays.dispose);
+    final paired = PairedRelay(relay: 'f00dfeed' * 4, label: 'Home server');
+    await drawSettings(tester, RemoteRelayPage(relays: relays, paired: paired, circles: () => _circles), size: const Size(640, 1260));
+    expect(find.text('Waiting for home server'), findsOneWidget);
+    expect(link.asked, ['stats']);
+    link.unreachable = false;
+    await select(tester, 'remote-reaching');
+    expect(link.asked.where((op) => op == 'stats'), hasLength(2));
+    expect(key('dashboard'), findsOneWidget);
+    expect(key('remote-reaching'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('the summary distinguishes a dormant relay from one paused with a chosen circle', () {
     final host = _TroubledHost();
     expect(hostRelaySummary(host), 'Not set up');
@@ -841,6 +863,7 @@ void main() {
 
 /// Stage 6's link as a test has it: a relay on a home server, paired by ABCD-1234.
 class _Link implements RelayManageLink {
+  bool unreachable = false;
   final asked = <String>[];
   var limits = const HostLimits(disk: 6000 * _gb, month: 0, public: true);
   bool on = true;
@@ -854,6 +877,7 @@ class _Link implements RelayManageLink {
   @override
   Future<Map<String, Object?>> manage(String relay, String op, [Map<String, Object?> body = const {}, String via = '']) async {
     asked.add(op);
+    if (unreachable) throw const RelayManageError('Waiting for home server');
     switch (op) {
       case 'get-limits':
         return {'limits': limits.toJson()};

@@ -181,6 +181,10 @@ void main() {
     await settle(tester);
     expect(find.byType(RecoveryWordsGrid), findsOneWidget);
     await press(tester, keyed('words-written'));
+    await selectText(tester, 'See the words again');
+    expect(tester.widget<RecoveryWordsGrid>(find.byType(RecoveryWordsGrid)).words, _words);
+    expect(session.registered, isEmpty);
+    await press(tester, keyed('words-written'));
     await selectText(tester, _words.last);
     expect(find.textContaining('Start again from there'), findsOneWidget);
     for (final word in _words) {
@@ -490,6 +494,21 @@ void main() {
     });
   }
 
+  testWidgets('keyboard submission of an incomplete verification code keeps the attempt local', (tester) async {
+    session.replies.add(AccountNeedsCode(automatic: true));
+    await drawSettings(tester, const SignInScreen(username: 'maya'));
+    await submit(tester);
+    await tester.enterText(find.byType(EditableText), '123');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.text('Type the code from the text.'), findsOneWidget);
+    expect(session.logins, [('maya', false)]);
+    expect(session.started, 0);
+    await tester.enterText(find.byType(EditableText), '123456');
+    await selectText(tester, 'Verify and sign in');
+    expect(session.started, 1);
+  });
+
   testWidgets('approval can replace a text and explains the wait if nobody is signed in', (tester) async {
     session.replies.addAll([AccountNeedsCode(approves: true), AccountMustWait(DateTime(2030, 4, 2))]);
     await drawSettings(tester, const SignInScreen(username: 'maya'));
@@ -507,6 +526,10 @@ void main() {
     await submit(tester);
     expect(find.textContaining("isn't the account your phone is in"), findsOneWidget);
     expect(session.started, 0);
+    await popPage(tester);
+    expect(find.byType(SignInScreen), findsOneWidget);
+    expect(session.started, 0);
+    await submit(tester);
     await selectText(tester, 'Sign in anyway');
     expect(session.started, 1);
     expect(find.byType(RestartScreen), findsOneWidget);

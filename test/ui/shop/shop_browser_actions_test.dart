@@ -191,6 +191,19 @@ void main() {
     expect(ledger.attempts, isEmpty);
   });
 
+  testWidgets('buying from the preview confirms the shown price exactly once', (t) async {
+    ledger.settles = true;
+    await balances(3000);
+    await open(t);
+    await press(t, 'item-d-orbit');
+    expect(ledger.attempts, isEmpty);
+    await tap(t, find.text('Buy for 2,500 Stardust').last);
+    expect(ledger.attempts, [('d:orbit', 2500)]);
+    expect(me.owned, contains('d:orbit'));
+    expect(me.souls, 500);
+    await t.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('owned Orbit can be worn directly in its preview, with the level-up price checked before confirmation', (t) async {
     await balances(400, ['d:orbit']);
     await open(t);

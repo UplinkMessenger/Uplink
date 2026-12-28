@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/loading_logo.dart';
 import 'package:ghost_messaging/desktop/main.dart' show DesktopSplashApp;
@@ -41,6 +43,24 @@ Future<void> _artReady(WidgetTester tester) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_fonts);
+
+  testWidgets('a custom sync deadline dismisses the splash but leaves a late sync alone', (tester) async {
+    ListPhone([]).install();
+    final app = AppState()..set(Account.desktopSyncKey, 'history');
+    final step = ValueNotifier<SplashStep>((words: '', progress: null));
+    final cloud = Completer<void>();
+    final run = waitForDesktopSync(app, step, local: Future.value(), account: cloud.future, limit: const Duration(milliseconds: 120));
+    await tester.pump(const Duration(milliseconds: 119));
+    expect(app.choice(Account.desktopSyncKey, ''), 'history');
+    await tester.pump(const Duration(milliseconds: 1));
+    await run;
+    expect(app.choice(Account.desktopSyncKey, ''), isEmpty);
+    expect(cloud.isCompleted, isFalse);
+    step.dispose();
+    cloud.complete();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('desktop startup passes progress updates through both window insets', (tester) async {
     final sheet = await loadSheet(tester);

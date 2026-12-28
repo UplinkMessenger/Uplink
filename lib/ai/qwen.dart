@@ -170,14 +170,24 @@ class Qwen extends ChangeNotifier {
   bool forSummaries(QwenModel model) => _files.summary == model.name;
   bool get busy => _files.busy;
 
-  QwenState stateOf(QwenModel model) => QwenState.values.byName(core.recapModelState(
+  // These five flags completely describe the core's answer. The same
+  // values are requested for every entry on each settings page rebuild.
+  static final _states = <(bool, bool, bool, bool, bool), QwenState>{};
+  static QwenState _state({required bool supported, required bool installed, required bool downloading, required bool failed, required bool individual}) {
+    final key = (supported, installed, downloading, failed, individual);
+    return _states.putIfAbsent(key, () => QwenState.values.byName(core.recapModelState(
+      supported: supported, installed: installed, downloading: downloading, failed: failed, individual: individual,
+    )));
+  }
+
+  QwenState stateOf(QwenModel model) => _state(
     supported: _files.supported && model.supportedHere, installed: _files.installed.contains(model.name),
     downloading: _files.downloading == model.name, failed: _files.failed == model.name, individual: true,
-  ));
+  );
 
-  QwenState get state => QwenState.values.byName(core.recapModelState(
+  QwenState get state => _state(
     supported: _files.supported, installed: active != null, downloading: _files.downloading != null, failed: _files.failed != null, individual: false,
-  ));
+  );
 
   int get got => _got;
   int _got = 0;

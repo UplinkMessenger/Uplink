@@ -131,7 +131,10 @@ class OpenChat {
   void open(AppState app, ChatKind kind, {required bool folds, required bool flat}) {
     final chats = UsernameChats.app;
     _own = chats?.ownsThread(thread) ?? false;
-    _core = _own ? chats!.seat.running : AppCore.of(app).running;
+    // A phone-backed thread can open by itself, for example in a bubble.
+    // Register the page on the device's core without starting unrelated
+    // relay watchers and account recovery from the first layout.
+    _core = _own ? chats!.seat.running : AppCore.beforeStart(app).running;
     _kind = kind;
     _folds = folds;
     _flat = flat;

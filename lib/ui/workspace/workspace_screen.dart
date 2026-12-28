@@ -525,7 +525,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     _voiceRow(context, ws, arrange, g, v),
             ],
             if (channelCount == 0 && !_read)
-              BonedList(label: 'Loading', count: 8, row: (context, i) => WorkspaceChatTile(network: _n.id, icon: Lucide.hash, name: boneWords(12, i), onPress: () {}))
+              BonedList(label: 'Loading', count: 8, row: (context, i) => WorkspaceChatTile(network: _n.id, icon: Lucide.hash, name: boneWords(12, i), onPress: null))
             else if (_error == null && channelCount == 0 && !folding.isFolded('category:'))
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
@@ -542,7 +542,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             ),
             if (!folding.isFolded('dms') && !_read && dms.isEmpty)
               BonedList(label: 'Loading your conversations…', count: 4, row: (context, i) => WorkspaceChatTile(
-                network: _n.id, name: boneWords(13, i), line: boneWords(26, i), onPress: () {},
+                network: _n.id, name: boneWords(13, i), line: boneWords(26, i), onPress: null,
                 face: Avatar(people: [Person(address: '', name: boneWords(8, i))], size: t.lenOf('1.875rem'), presence: false),
               )),
               for (final c in dms)

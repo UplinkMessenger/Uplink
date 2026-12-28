@@ -237,6 +237,10 @@ void main() {
       await t.tap(find.byKey(const ValueKey('signal-open')));
       await settle(t);
       expect(opened.single.arguments, {'app': 'org.thoughtcrime.securesms', 'at': 'sgnl://linkdevice'}, reason: 'without the code');
+      apps.clear();
+      await t.tap(find.byKey(const ValueKey('signal-open')));
+      await settle(t);
+      expect(find.text('Signal could not be opened.'), findsOneWidget);
       signal.state = InboxState.ready;
       signal.issue('');
       await settle(t);
@@ -294,6 +298,15 @@ void main() {
       await t.tap(find.text('Scan a QR code instead'));
       await settle(t);
       expect(whatsapp.begins, 1);
+      const code = 'https://wa.me/settings/linked_devices#1';
+      whatsapp.issue(code);
+      await settle(t);
+      await t.ensureVisible(find.byKey(const ValueKey('link-on-computer')));
+      await t.tap(find.byKey(const ValueKey('link-on-computer')));
+      await settle(t);
+      expect(mac.codes.shown.value!.code, code);
+      expect(find.text('The code is on your computer'), findsOneWidget);
+      expect(find.text('Mac'), findsOneWidget);
       await t.pumpWidget(const SizedBox.shrink());
       await t.pump(const Duration(seconds: 7));
       expect(kept.last, isEmpty);
@@ -305,6 +318,8 @@ void main() {
       CodeOnComputer.instance = null;
       PhoneCodeWindow.navigateWith(key);
       await pumpScreen(t, await loadSheet(t), Navigator(key: key, onGenerateRoute: (_) => PageRouteBuilder<void>(pageBuilder: (_, _, _) => const Text('Chats'))), AppState());
+      CodeOnComputer.instance = phone.codes;
+      CodeOnComputer.started!();
       CodeOnComputer.instance = mac.codes;
       CodeOnComputer.started!();
       final mine = CodeForComputer(phone.codes, 'signal');

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
 import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/add_link.dart';
 import 'package:ghost_messaging/friends/pending_add_link.dart';
 import 'package:ghost_messaging/net/net.dart';
@@ -45,7 +46,55 @@ class _Tab extends MemoryBrowser {
   }
 }
 
+class _Refused extends MemoryBrowser {
+  _Refused(MemoryBrowserProfile profile) : super(profile: profile);
+  int attempts = 0;
+
+  @override
+  Future<TabHold> takeTab({required Future<void> Function() onAsked, void Function()? onTaken}) async {
+    attempts++;
+    throw StateError('Lock unavailable');
+  }
+}
+
+class _Files extends Fake implements FilesStore {
+  AppCore? opened;
+
+  @override
+  Future<void> start({AppCore? seat}) async => opened = seat;
+}
+
 void main() {
+  testWidgets('if the browser cannot load the core, retry reloads before taking the tab', (tester) async {
+    final tab = _Tab('');
+    await webMain(
+      browser: tab,
+      openCore: () async => throw StateError('offline'),
+      startServices: (_, _) => fail('The page must not start'),
+    );
+    await tester.pump();
+    expect(find.text("Part of Uplink didn't load."), findsOneWidget);
+    expect(tab.taken, isNull);
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(tab.reloads, 1);
+    expect(tab.profile.store.sealed, isEmpty);
+  });
+
+  testWidgets('when a browser refuses a takeover, the original profile stays closed in the second tab', (tester) async {
+    final profile = MemoryBrowserProfile();
+    await MemoryBrowser(profile: profile).holdTab(onAsked: () async {});
+    final tab = _Refused(profile);
+    await webMain(browser: tab, startServices: (_, _) => fail('A refused tab must not start'));
+    await tester.pump();
+    await tester.tap(find.text('Use it here'));
+    await tester.pump();
+    expect(tab.attempts, 1);
+    expect(find.text('Use it here'), findsOneWidget);
+    expect(tab.keepAsked, 0);
+    expect(profile.store.sealed, isEmpty);
+  });
+
   testWidgets('a browser starts on its own profile, consumes an invitation and stops writing on takeover', (tester) async {
     final invite = referralLink('maya', 'ABCD2233');
     final tab = _Tab(invite);
@@ -97,6 +146,13 @@ void main() {
     expect(services, ['people', if (webFiles) 'files']);
     if (webFiles) expect(filesSeat, same(AppCore.of(starts.single)));
     expect(tab.visibleWatches, 1);
+    final previous = FilesStore.instance;
+    final files = _Files();
+    FilesStore.instance = files;
+    addTearDown(() => FilesStore.instance = previous);
+    startBrowserServices(starts.single, tab, connectPeople: (_) async {});
+    expect(files.opened, webFiles ? same(AppCore.of(starts.single)) : isNull);
+    expect(tab.visibleWatches, 1, reason: 'Restarting services replaces the first watch.');
     expect(starts.single.emoji, 'outline');
     expect(starts.single.choice(StandaloneCalls.noteKey, ''), 'removed');
     expect(Sms.browser, isTrue);

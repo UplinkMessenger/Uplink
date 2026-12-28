@@ -125,6 +125,16 @@ void main() {
     await pumpScreen(tester, sheet, const SettingsSectionScreen('developer'), state, size: const Size(412, 2400));
   }
 
+  testWidgets('an empty clipboard leaves development copies alone', (tester) async {
+    await ready();
+    await developer(tester);
+    await tester.tap(_key('dev-plugin-paste'));
+    await settle(tester);
+    expect(find.text("Copy the plugin's words first, then paste them here."), findsOneWidget);
+    expect(installed.dev, isEmpty);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('only in developer mode, and never in an App Store build', (tester) async {
     await ready();
     await developer(tester);

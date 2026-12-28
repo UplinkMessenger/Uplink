@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app/app_seen.dart';
@@ -248,6 +249,44 @@ Future<void> _menu(WidgetTester tester, String words) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('a quick reaction on the hovered chat message is sent to that message only', (tester) async {
+    final net = _Writable();
+    await _page(tester, net, size: const Size(1280, 832));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(find.text('Lunch at noon?')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('hover-react-👍')));
+    await settle(tester);
+    expect(net.reacted, [('2', '👍', false)]);
+    await mouse.removePointer();
+  });
+
+  testWidgets('editing a thread reply submits its own id and preserves the parent draft', (tester) async {
+    final net = _Writable();
+    await _page(tester, net, size: const Size(1280, 832));
+    final parent = tester.widget<EditableText>(find.byType(EditableText)).controller;
+    await tester.enterText(find.byType(EditableText), 'About the build');
+    await tester.tap(find.text('1 reply'));
+    await settle(tester);
+    final panel = find.byType(InboxThreadPanel);
+    await tester.longPress(find.descendant(of: panel, matching: find.text('Yes, the usual place')));
+    await settle(tester);
+    expect(find.text('Copy'), findsOneWidget);
+    await tester.tap(find.text('Edit'));
+    await settle(tester);
+    final field = find.descendant(of: panel, matching: find.byType(EditableText));
+    expect(tester.widget<EditableText>(field).controller.text, 'Yes, the usual place');
+    await tester.enterText(field, 'Yes, at 12:30');
+    await tester.pump();
+    await tester.tap(find.descendant(of: panel, matching: find.byKey(const ValueKey('composer-send'))));
+    await settle(tester);
+    expect(net.changes, [('c', '2a', 'Yes, at 12:30')]);
+    expect(net.threaded, isEmpty);
+    expect(parent.text, 'About the build');
+  });
 
   testWidgets('editing an outgoing line preserves a separate unsent draft even on refusal', (tester) async {
     final net = _Writable();

@@ -28,6 +28,7 @@ void main() {
   for (final profile in _Profile.values) {
     testWidgets('a paired desktop starts with the ${profile.name} profile without dialing the phone', (tester) async {
       final root = Directory.systemTemp.createTempSync('desktop-paired-');
+      var expansions = 0;
       final appFolder = AppAccountProfiles.appFolder;
       final modelFolder = Qwen.folder;
       final recorder = CallRecorder.folderForTest;
@@ -81,6 +82,13 @@ void main() {
         await desktopMain(
           folder: root.path,
           updates: false,
+          splashWindow: (
+            inset: () async => profile == _Profile.companion ? 24.0 : 0.0,
+            expand: () async {
+              expansions++;
+              return false; // A window without expansion support must still show the app.
+            },
+          ),
           startServices: (launch) async {
             boots.add(launch);
             if (profile == _Profile.locked) throw const KeychainUnavailable();
@@ -92,6 +100,7 @@ void main() {
         );
       });
       final boot = boots.single;
+      expect(expansions, profile == _Profile.companion ? 1 : 0);
       expect(boot.desktop.link.online, isFalse);
       if (profile != _Profile.locked) expect(boot.desktop.link.phone?.name, pairing.name);
       expect(boot.desktop.store.dir.path, root.path);

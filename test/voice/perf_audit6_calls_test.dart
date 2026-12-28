@@ -628,6 +628,27 @@ void main() {
   });
 
   group('calls4 and lens-timers3: words said while a call is open', () {
+    testWidgets('only the current room can invalidate the live call when room details refresh', (tester) async {
+      final w = await _window(tester);
+      final other = Voice.instance.heldHangout(_space('General'))!;
+      var pulses = 0;
+      void changed() => pulses++;
+      Voice.instance.people.addListener(changed);
+      addTearDown(() => Voice.instance.people.removeListener(changed));
+      SpaceCall.reads = 0;
+      final built = await _built(() async {
+        other.updateChannel(_space('General'));
+        await tester.pump();
+      }, of: _under(const {'SpaceCallPage'}));
+      expect(pulses, greaterThan(0), reason: 'the list of people was notified');
+      expect(built['SpaceCallPage'] ?? 0, 0);
+      expect(SpaceCall.reads, 0);
+      w.room.updateChannel(_space('Lounge'));
+      await tester.pump();
+      expect(SpaceCall.reads, greaterThan(0), reason: 'a refresh of this call’s room is still drawn');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('in the call\'s own space and in another', (tester) async {
       final w = await _window(tester);
       const said = 10;

@@ -18,6 +18,7 @@ import 'map_helper.dart';
 /// Signing in on a service's own page inside the app (lib/ui/inbox/sign_in_page.dart), with a made-up page in the view's place.
 /// Drawn to build/shots/page-* with --update-goldens.
 class _Helper with MapHelper {
+  Completer<void>? wait;
   final asked = <Map<String, Object?>>[];
   final _out = StreamController<Map<String, Object?>>.broadcast();
   Object? Function(Map<String, Object?> r) signIn = (_) => {'me': '1', 'name': 'Matt', 'handle': 'matt'};
@@ -38,7 +39,12 @@ class _Helper with MapHelper {
     } on StateError catch (e) {
       reply = {'id': line['id'], 'ok': false, 'error': e.message};
     }
-    scheduleMicrotask(() => _out.add(reply));
+    final pending = wait;
+    if (line['op'] == 'sign_in' && pending != null) {
+      unawaited(pending.future.then((_) => _out.add(reply)));
+    } else {
+      scheduleMicrotask(() => _out.add(reply));
+    }
   }
 
   @override
@@ -113,6 +119,24 @@ void main() {
     return (h, n, helper);
   }
 
+  testWidgets('the embedded sign-in page passes the requested site and cookie names to AppKit only after consent', (t) async {
+    await opened(t, xService, agree: false);
+    SignInPageView.viewForTest = null;
+    final created = <Map>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
+      if (call.method == 'create') created.add(call.arguments as Map);
+      return null;
+    });
+    expect(find.byType(AppKitView), findsNothing);
+    await t.tap(find.byKey(const ValueKey('helper-agree')));
+    await _settle(t);
+    expect(find.byType(AppKitView), findsOneWidget);
+    expect(created.single['viewType'], SignInPageView.viewType);
+    final request = const StandardMessageCodec().decodeMessage(ByteData.sublistView(created.single['params'] as Uint8List)) as Map;
+    expect(request['url'], 'https://x.com/i/flow/login');
+    expect(request['needed'], ['auth_token', 'ct0']);
+  });
+
   testWidgets('X: its page with the address above it, then the passcode; a wrong one is asked again without the page', (t) async {
     final (h, n, helper) = await opened(t, xService);
     expect(page.made.single, containsPair('url', 'https://x.com/i/flow/login'));
@@ -135,7 +159,16 @@ void main() {
     for (final (code, state) in [('99', InboxState.signedOut), ('9999', InboxState.signedOut), ('1234', InboxState.ready)]) {
       await t.enterText(find.byType(EditableText), code);
       await t.pump();
-      await t.tap(find.byKey(const ValueKey('page-finish')), warnIfMissed: false);
+      if (code == '1234') {
+        helper.wait = Completer<void>();
+        await t.testTextInput.receiveAction(TextInputAction.done);
+        await _settle(t);
+        expect(find.text('Asking X for your chats…'), findsOneWidget);
+        expect(find.byKey(const ValueKey('page-finish')), findsNothing);
+        helper.wait!.complete();
+      } else {
+        await t.tap(find.byKey(const ValueKey('page-finish')), warnIfMissed: false);
+      }
       await _settle(t);
       expect(n.state, state);
       expect(find.text('X did not take that passcode'), code == '9999' ? findsOneWidget : findsNothing);

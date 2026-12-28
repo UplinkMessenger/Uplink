@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/appearance/custom_theme.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
@@ -177,6 +178,33 @@ void main() {
     expect(find.byType(ShaderMask), findsWidgets);
     await tap(t, find.text(plugin.name).first);
     expect(opens, 1);
+    await close(t);
+  });
+
+  testWidgets('a custom look keeps the withdrawn label and explanation on the full plugin banner', (t) async {
+    const dusk = CustomTheme(
+      name: 'Dusk',
+      dark: true,
+      paper: Color(0xFF101418),
+      surface: Color(0xFF1C222B),
+      ink: Color(0xFFE6EAF0),
+      accent: Color(0xFF7AA2F7),
+    );
+    CustomTheme.save(app, dusk);
+    await open(
+      t,
+      PluginDetail(
+        plugin: PackPlugin(pack, source: PluginSource.reviewed),
+        added: false,
+        onSwitch: (_) => fail('A withdrawn plugin cannot be switched on'),
+        here: 'desktop',
+        pack: PackPage(kind: PackKind.stuck, pack: pack, stuck: 'Withdrawn by the publisher'),
+      ),
+    );
+    final tag = t.widget<MarketTag>(key('plugins-detail-status'));
+    expect(tag.label, 'Withdrawn');
+    expect(tag.ground, isNotNull, reason: 'The status uses the plugin banner palette.');
+    expect(find.text('Withdrawn by the publisher'), findsOneWidget);
     await close(t);
   });
 

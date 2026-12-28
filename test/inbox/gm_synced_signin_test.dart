@@ -77,6 +77,13 @@ void main() {
     expect(find.byKey(const ValueKey('sign-in-page-host')), findsNothing, reason: 'the window is closed');
     expect(find.text('Google said no'), findsWidgets);
 
+    await t.tap(find.text('Sign in to Google'));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('sign-in-page-other-way')));
+    await settle(t);
+    expect(find.byKey(const ValueKey('sign-in-page-host')), findsNothing);
+    expect(paired, [_google], reason: 'Switching methods leaves the sign-in window without pairing again.');
+
     // On the phone there is no such page, and no word of an extension for a computer's browser, unless what it signed in
     // to is there already.
     expect(find.byKey(const ValueKey('gm-synced')), findsOneWidget);

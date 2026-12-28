@@ -14,6 +14,21 @@ import '../support/space_call_harness.dart';
 // are tried in friends_test (a friend's chat) and hangout_test (a space's).
 
 void main() {
+  test('The stale threshold is inclusive, in either direction of clock skew', () {
+    final now = DateTime.utc(2026, 12, 27);
+    final typing = Typing(now: () => now);
+    addTearDown(typing.clear);
+    const chat = 'friend:@maya';
+    for (final sign in [-1, 1]) {
+      final edge = now.millisecondsSinceEpoch + sign * Typing.stale.inMilliseconds;
+      typing.heard(chat, 'maya', on: true, at: edge + sign);
+      expect(typing.inChat(chat), isEmpty);
+      typing.heard(chat, 'maya', on: true, at: edge);
+      expect(typing.inChat(chat), ['maya']);
+      typing.heard(chat, 'maya', on: false);
+    }
+  });
+
   test('someone typing is believed for a few seconds without another word, off at once when they stop, and not at all when long held', () {
     var now = DateTime(2026, 11, 30, 12);
     final t = Typing(now: () => now);

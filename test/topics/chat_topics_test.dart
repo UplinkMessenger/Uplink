@@ -104,6 +104,19 @@ void main() {
     expect(ChatTopics.chunksOf(marks).single.lines, isNot(contains('hidden')));
   });
 
+  test('the map keeps one-line attachment labels as speech and leaves notices quiet', () {
+    RailMark mark(String body, {String? notice}) => ChatMapData.text(Message(
+      id: 1, kind: 'sms', address: 'sam', body: body, notice: notice,
+      date: DateTime.fromMillisecondsSinceEpoch(_now), outgoing: true, state: 'sent',
+    ), 'Sam');
+    const label = '📎 photo.jpg (1 MB)';
+    expect(mark(label).text, label);
+    expect(mark('first\nsecond').text, 'first\nsecond');
+    expect(mark(label, notice: 'device').quiet, isTrue);
+    expect(mark(label, notice: 'device').text, isEmpty);
+    expect(mark(label, notice: 'other').quiet, isFalse);
+  });
+
   test('long responses keep both ends and file cards never count as speech', () {
     final file = ChatMapData.text(Message(
       id: 1, kind: 'sms', address: 'sam', body: '📎 photo.jpg (1 MB)\nGhost file: {}',

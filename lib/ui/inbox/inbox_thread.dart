@@ -382,16 +382,12 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
                       label: 'Loading replies…',
                       shrink: true,
                       most: root.replyCount.clamp(1, 3),
-                      row: (context, b) => InboxLine(
+                      row: (context, b) => InboxLine.skeleton(
                         network: _n,
                         chatId: widget.chatId,
                         message: InboxMessage(id: b.id, text: b.text, date: b.at, mine: b.mine, sender: b.mine ? '' : b.name),
                         first: b.first,
-                        myId: '',
                         inThread: true,
-                        onMenu: () {},
-                        onReact: (_) {},
-                        onEditedTap: () {},
                       ),
                     ),
                 ],

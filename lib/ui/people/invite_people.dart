@@ -251,6 +251,7 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
   bool _went = false;
   List<Someone>? _contacts;
   bool _contactsFailed = false;
+  bool _showLoadingRows = false;
 
   /// The list's height before a search narrowed it, kept while there is one: a panel that shrank under the words being
   /// typed could change sides of its button.
@@ -265,6 +266,11 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
   void initState() {
     super.initState();
     unawaited(_load());
+    // Draw the friends already here immediately. Contacts that resolve
+    // before the next frame need no throwaway list of eight people.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _contacts == null) setState(() => _showLoadingRows = true);
+    });
   }
 
   /// Reads the contacts that could be asked; until then, and where they can't be read, friends alone are offered.
@@ -465,7 +471,7 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
         if (rows.empty) {
           add((_) => _Empty(query: _query, noContacts: _contactsFailed));
         }
-        if (_contacts == null) {
+        if (_contacts == null && (all.isEmpty || _showLoadingRows)) {
           if (others.isEmpty) add((_) => _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'));
           add((_) => BonedList(
                 label: 'Reading your contacts…',

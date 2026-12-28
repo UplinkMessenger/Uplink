@@ -222,6 +222,7 @@ void main() {
     const first = InboxMedia(kind: 'file', fileId: 1, name: 'questions.txt');
     const second = InboxMedia(kind: 'file', fileId: 2, name: 'report.txt');
     final root = InboxMessage(id: 'root', text: '', date: DateTime.now(), mine: true, media: const [first]);
+    final unnamed = InboxMessage(id: 'unnamed', text: '', date: DateTime.now(), mine: true, media: const [InboxMedia(kind: 'photo', fileId: 3)]);
     final reply = InboxMessage(
       id: 'reply',
       thread: root.id,
@@ -236,12 +237,13 @@ void main() {
       t,
       AssistantTasks(
         network: network,
-        threads: InboxThreads.of([root, reply]),
+        threads: InboxThreads.of([root, reply, unnamed]),
         open: (_) {},
         menu: (m) => chosen = m,
       ),
     );
     expect(find.text('questions.txt'), findsOneWidget);
+    expect(find.descendant(of: by('task-unnamed'), matching: find.text('Attachment')), findsOneWidget);
     expect(find.text('report.txt'), findsOneWidget);
     expect(find.descendant(of: by('task-root'), matching: find.text('1')), findsNWidgets(2));
     await t.longPress(by('task-root'));

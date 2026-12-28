@@ -1397,6 +1397,7 @@ class FilesSpace {
     final rules = _store._rulesOf(channel);
     final revision = _revision(rules);
     if (_replayed == revision) return;
+    _lastPage = null;
     _list = FilesList.read(_log, rules, owner: channel.owner, strictAfter: _strictAfter);
     _replayed = revision;
   }
@@ -1417,14 +1418,30 @@ class FilesSpace {
 
   Object get pageRevision => (_revision(_store._rulesOf(channel)), _store._meOf(channel), _deferred);
 
-  Future<core.FilesPage?> page(core.FilesLook look) async {
-    if (_seat != null && !_deferred && !_gone) {
-      try {
-        final page = await (await _ready()).filesPage(_handle, look);
-        if (page != null) return page;
-      } on FilesError {
-        // The kept log still has a page.
-      }
+  // Keep only the most recent projection of the local log. Opening a
+  // folder again need not send the log across the boundary and replay it.
+  // A live book is always authoritative, even before its next notification.
+  ({Object key, core.FilesPage page})? _lastPage;
+
+  Future<core.FilesPage?> page(core.FilesLook look) {
+    if (_seat != null && !_deferred && !_gone) return _livePage(look);
+    if (_gone || look.calendar.isNotEmpty) return core.filesOfflinePage(_offline, look);
+    final revision = pageRevision;
+    final key = (revision, Drive.isDrive(channel), look.folder, look.kind, look.words, look.view, look.sort, look.allowed, look.transfers);
+    final last = _lastPage;
+    if (last != null && last.key == key) return SynchronousFuture(last.page);
+    return core.filesOfflinePage(_offline, look).then((page) {
+      if (!_gone && page != null && pageRevision == revision) _lastPage = (key: key, page: page);
+      return page;
+    });
+  }
+
+  Future<core.FilesPage?> _livePage(core.FilesLook look) async {
+    try {
+      final page = await (await _ready()).filesPage(_handle, look);
+      if (page != null) return page;
+    } on FilesError {
+      // The kept log still has a page.
     }
     return core.filesOfflinePage(_offline, look);
   }
@@ -1578,6 +1595,7 @@ class FilesSpace {
         _store._untold = true;
       }
     }
+    _lastPage = null;
     _list = _list.changed(it, _log);
     _waitKey(it.locked);
     if (it.keep case final write?) {

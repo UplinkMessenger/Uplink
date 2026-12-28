@@ -322,6 +322,14 @@ void main() {
     await close(tester);
   });
 
+  test('the expiration label reflects a custom delegation lifetime between presets', () async {
+    final record = await manager.create(name: 'Short build', ttl: const Duration(days: 3));
+    final grant = record.delegation;
+    final lifetime = Duration(milliseconds: grant.expiresAt! - grant.issuedAt);
+    expect(lifetime, const Duration(days: 3));
+    expect(agentExpiryWords(lifetime), '3 days');
+  });
+
   testWidgets('revoked and expired records can be removed separately without losing scoped agents', (tester) async {
     final past = DateTime.now().subtract(const Duration(days: 2));
     manager.now = () => past;

@@ -75,6 +75,16 @@ class _Relay {
   }
 }
 
+class _Unavailable extends StardustV2 {
+  _Unavailable({required super.wallet, required super.api});
+
+  @override
+  Future<void> readStanding() async => throw StardustSpendError.of('unreachable');
+
+  @override
+  Future<({int ready, int moved})> link() async => throw const SocketException('offline');
+}
+
 /// Monad's testnet, where the wallet holds 1.5 MON and 42 Stardust.
 FakeChain _monad() => FakeChain()
   ..balances[_address.toLowerCase()] = parseCoins('1.5')!
@@ -249,8 +259,23 @@ void main() {
       await tester.pump(const Duration(minutes: 1));
     });
 
-    Future<StardustV2> guide(WidgetTester t, _Relay server) async {
-      final stardust = await built(_monad(), server);
+    testWidgets('a failed standing check still shows the wallet balance and explains the failure', (t) async {
+      final server = _Relay();
+      final live = await built(_monad(), server);
+      final unavailable = _Unavailable(wallet: live.wallet, api: live.api);
+      final h = await SpaceHarness.load(t);
+      await h.shoot(t, StardustMoveScreen(deposit: false, stardust: unavailable), 'move-offline', size: const Size(560, 1350));
+      await settle(t);
+      expect(find.text('42'), findsOneWidget);
+      expect(find.text("The relay can't be reached right now."), findsOneWidget);
+      expect(server.asked, isEmpty);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(minutes: 1));
+    });
+
+    Future<StardustV2> guide(WidgetTester t, _Relay server, {bool unavailable = false}) async {
+      final live = await built(_monad(), server);
+      final stardust = unavailable ? _Unavailable(wallet: live.wallet, api: live.api) : live;
       Me.instance.asking = (_) async => {'dir': 'referral', 'friends': const []};
       addTearDown(() => Me.instance.asking = null);
       await pumpScreen(
@@ -263,6 +288,19 @@ void main() {
       await settle(t);
       return stardust;
     }
+
+    testWidgets('a connection failure outside the relay protocol leaves the guide ready to retry', (t) async {
+      final server = _Relay();
+      await guide(t, server, unavailable: true);
+      final link = find.byKey(const ValueKey('guide-link'));
+      await t.tap(link);
+      await settle(t);
+      expect(find.text('The relay server did not answer.'), findsOneWidget);
+      expect(link, findsOneWidget);
+      expect(server.wallet, isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(minutes: 1));
+    });
 
     for (final offline in [false, true]) {
       testWidgets('the guide leaves the link option available after a failed attempt (offline: $offline)', (t) async {

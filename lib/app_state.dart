@@ -14,14 +14,21 @@ import 'store_build.dart';
 class AppState extends ChangeNotifier implements VoiceChoices {
   Brightness _systemBrightness = Brightness.light;
 
-  core.SettingsDisplay get _display => core.settingsDisplay(
-    theme: theme,
-    dark: _systemBrightness == Brightness.dark,
-    chosen: choice(Look.pref, ''),
-    bubble: choice('bubble', ''),
-    scale: choice('text_scale', ''),
-    size: textSize,
-  );
+  // Every getter in one frame sees the same derived choices. Compare
+  // the inputs, including system brightness, so restores and previews
+  // that replace preferences without notifications also invalidate it.
+  Object? _displayInputs;
+  late core.SettingsDisplay _shown;
+  core.SettingsDisplay get _display {
+    final dark = _systemBrightness == Brightness.dark;
+    final chosen = choice(Look.pref, ''), color = choice('bubble', ''), scale = choice('text_scale', '');
+    final inputs = (theme, dark, chosen, color, scale, textSize);
+    if (_displayInputs != inputs) {
+      _shown = core.settingsDisplay(theme: theme, dark: dark, chosen: chosen, bubble: color, scale: scale, size: textSize);
+      _displayInputs = inputs;
+    }
+    return _shown;
+  }
 
   Look get defaultLook => Look.named(_display.defaultLook);
 

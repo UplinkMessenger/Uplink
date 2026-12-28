@@ -39,6 +39,8 @@ void main() {
     expect(usernamePromptDue(app, Me.forTest(), followsPhone: false, now: now), isFalse, reason: 'not loaded yet: nothing is known');
     // Put off: not for a week, then again.
     app.set(usernamePromptKey, '${now.millisecondsSinceEpoch}');
+    expect(usernamePromptRest, const Duration(days: 7));
+    expect(usernamePromptDue(app, none, followsPhone: false, now: now.add(usernamePromptRest)), isTrue);
     expect(usernamePromptDue(app, none, followsPhone: false, now: now.add(const Duration(days: 6))), isFalse);
     expect(usernamePromptDue(app, none, followsPhone: false, now: now.add(const Duration(days: 7, minutes: 1))), isTrue);
   });

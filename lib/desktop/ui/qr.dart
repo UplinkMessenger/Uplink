@@ -57,8 +57,13 @@ class _QrPainter extends CustomPainter {
     for (var row = 0; row < n; row++) {
       for (var col = 0; col < n; col++) {
         if (!image.isDark(row, col)) continue;
-        // A hair wider than a cell, so no line of white shows between two dark ones.
-        canvas.drawRect(Rect.fromLTWH((col + quiet) * cell, (row + quiet) * cell, cell + 0.3, cell + 0.3), dark);
+        // Adjacent modules form one rectangle. Keep the small overlap at
+        // the outer edges so fractional sizes leave no light seams.
+        final start = col;
+        while (col + 1 < n && image.isDark(row, col + 1)) {
+          col++;
+        }
+        canvas.drawRect(Rect.fromLTWH((start + quiet) * cell, (row + quiet) * cell, (col - start + 1) * cell + 0.3, cell + 0.3), dark);
       }
     }
   }

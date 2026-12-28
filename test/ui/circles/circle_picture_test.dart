@@ -176,6 +176,13 @@ bool isPng(List<int> b) => b.length > 3 && b[0] == 0x89 && b[1] == 0x50;
 Finder _key(String k) => find.byKey(ValueKey(k));
 
 void main() {
+  test('a circle icon and its wide banner keep their manifest dimensions', () {
+    expect(circleFaceSide, 256);
+    expect(circleBannerSide, 480);
+    expect(circleBannerShape, 3);
+    expect(circleBannerSide / circleBannerShape, 160);
+  });
+
   test('a held picture is the same one by its address', () {
     HeldPicture at(int n) => HeldPicture('blob:$n');
     final one = at(1), again = at(1), other = at(2);

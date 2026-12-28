@@ -296,6 +296,36 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a reply removed during editing releases the composer and restores its earlier draft', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    final room = h.room(threaded: true);
+    await h.shoot(tester, HangoutChat(room: room), 'thread-withdrawn', size: SpaceHarness.computer);
+    await tester.tap(find.text('2 replies'));
+    await tester.pumpAndSettle();
+    final panel = find.byType(SpaceThreadPanel);
+    final box = find.descendant(of: panel, matching: find.byType(EditableText));
+    await tester.enterText(box, 'See you at eight');
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: panel, matching: find.byKey(const ValueKey('composer-send'))));
+    await tester.pumpAndSettle();
+    final sent = room.threadOf('1').last;
+    expect(sent.text, 'See you at eight');
+    await tester.enterText(box, 'One more thing');
+    await tester.longPress(find.descendant(of: panel, matching: find.text(sent.text)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(box).controller.text, sent.text);
+    await tester.enterText(box, 'Actually, nine');
+    expect(await room.delete(sent), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('space-editing')), findsNothing);
+    expect(tester.widget<EditableText>(box).controller.text, 'One more thing');
+    expect(room.threadOf('1'), hasLength(2));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   // A thread was drawn from
   // its top and jumped to its end once drawn, but the list had laid out only the rows near its top and guessed the
   // rest's height from them: the jump fell short, and the newest replies were below what was shown.

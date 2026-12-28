@@ -3,6 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';
+import 'package:ghost_messaging/ui/account/entry_flow.dart';
+import 'package:ghost_messaging/ui/inbox/signal_entry.dart' show EntryField;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../support/list_harness.dart';
 
@@ -47,6 +50,25 @@ void main() {
     expect(find.byKey(const ValueKey('welcome-add-referral')), findsNothing);
     expect(find.byKey(const ValueKey('welcome-referral')), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a new account page opened during keyboard submission cancels the old claim and restores editing', (tester) async {
+    final app = AppState();
+    await pumpScreen(tester, await loadSheet(tester), StandaloneWelcome(onDone: () => fail('Replaced sign-up completed')), app);
+    final username = find.byKey(const ValueKey('welcome-username'));
+    await tester.enterText(find.descendant(of: username, matching: find.byType(EditableText)), 'maya');
+    final other = EntryFlow(app);
+    addTearDown(other.close);
+    tester.widget<EntryField>(username).onSubmitted!('maya');
+    await other.begin(core.EntryPage.welcome);
+    await settle(tester);
+    expect(tester.widget<EntryField>(username).disabled, isFalse);
+    expect(find.text('Checking…'), findsNothing);
+    expect((await other.advance(core.EntryEvent.submit))?.action, core.EntryAction.claim);
+    await tester.enterText(find.descendant(of: username, matching: find.byType(EditableText)), 'x');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(find.textContaining('A username is 3 to 20'), findsOneWidget);
   });
 
   for (final direction in TextDirection.values) {

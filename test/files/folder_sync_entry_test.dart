@@ -2,6 +2,7 @@
 // words, the folder chosen shown with its path and state line, a refused folder said why, and Stop syncing.
 import 'dart:async';
 import 'dart:io';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
@@ -146,6 +147,31 @@ void main() {
         expect(path, isNull);
       }
     });
+  });
+
+  testWidgets('replacing the sync target in place reads the new folder choice', (t) async {
+    final picked = Directory('${dir.path}/NewFolder')..createSync();
+    final first = sync();
+    final next = sync();
+    final current = ValueNotifier(first);
+    addTearDown(() {
+      current.dispose();
+      first.stop();
+      next.stop();
+    });
+    await pumpScreen(t, await loadSheet(t), ValueListenableBuilder(
+      valueListenable: current,
+      builder: (_, s, _) => FolderSyncEntry(sync: s),
+    ), AppState(), size: const Size(1100, 800), platform: 'desktop');
+    expect(first.root, isNull);
+    final folder = Directory('${dir.path}/app/folder-sync')..createSync(recursive: true);
+    File('${folder.path}/${core.folderChoiceFile(null)!}').writeAsStringSync(core.folderChoiceWrite(picked.path, null));
+    current.value = next;
+    await t.pump();
+    expect(next.root, picked.path);
+    expect(first.root, isNull);
+    expect(_key('folder-sync'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
   });
 
   testWidgets('a folder picked for one space cannot be attached to a replacement space', (t) async {

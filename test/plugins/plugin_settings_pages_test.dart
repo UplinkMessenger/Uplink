@@ -158,6 +158,19 @@ void main() {
     expect(settingsGroupLabel(pluginPagesGroup), 'Plugins');
   });
 
+  test('reopening Settings uses the current plugin order and fresh page callbacks', () {
+    final registry = PluginRegistry.instance;
+    final first = pluginPages(registry);
+    final again = pluginPages(registry);
+    expect(again.map((s) => (s.id, s.group)), first.map((s) => (s.id, s.group)));
+    expect(again.first.page, isNot(same(first.first.page)));
+    final fewer = PluginRegistry(registry.plugins.where((p) => p.id == 'cleaner' || p.id == 'codes'));
+    addTearDown(fewer.dispose);
+    final subset = pluginPages(fewer);
+    expect(subset.map((s) => s.id), unorderedEquals(['plugin-codes', 'plugin-cleaner']));
+    expect(pluginPages(registry).map((s) => s.id), first.map((s) => s.id));
+  });
+
   testWidgets('Graphite desktop destinations', (tester) async {
     await ready();
     await tester.runAsync(loadWorldOverview);

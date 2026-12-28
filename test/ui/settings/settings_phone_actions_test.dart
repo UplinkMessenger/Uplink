@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/account/computers.dart';
 import 'package:ghost_messaging/ui/inbox/gm_guide_screen.dart';
@@ -236,6 +237,21 @@ void main() {
       await popPage(tester);
     }
     expect(called('requestDefault'), isEmpty);
+  });
+
+  testWidgets('Android call preferences show the sleep restriction only while closed-app calls are enabled', (tester) async {
+    final previous = NativeClient.overrideForTest;
+    addTearDown(() => NativeClient.overrideForTest = previous);
+    NativeClient.overrideForTest = NativeClient.android;
+    model.status = const SmsStatus(isDefault: true, contacts: true, notifications: true, phone: true, battery: false);
+    await show(tester, 'notifications');
+    expect(keyed('stay-reachable-sleep'), findsNothing);
+    await toggle(tester, 'Ring when the app is closed');
+    expect(app.choice('stay_reachable', ''), 'on');
+    expect(find.descendant(of: keyed('stay-reachable-sleep'), matching: find.text('Not allowed')), findsOneWidget);
+    await toggle(tester, 'Ring when the app is closed');
+    expect(app.choice('stay_reachable', ''), 'off');
+    expect(keyed('stay-reachable-sleep'), findsNothing);
   });
 
   testWidgets('when beside Google Messages, notification settings reach Android and can silence duplicate notifications', (tester) async {

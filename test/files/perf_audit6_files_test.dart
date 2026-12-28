@@ -885,6 +885,32 @@ void main() {
       return (made: made, painted: painted);
     }
 
+    testWidgets('a fractional invite code paints every module and the four-module quiet border', (tester) async {
+      const size = 168;
+      await tester.pumpWidget(const Directionality(textDirection: TextDirection.ltr, child: Center(child: QrView(data: link, size: 168))));
+      final cells = code(tester) as QrImage;
+      final recorder = ui.PictureRecorder();
+      tester.widget<CustomPaint>(_qrPaint).painter!.paint(Canvas(recorder), const Size.square(168));
+      final picture = recorder.endRecording();
+      final bytes = await tester.runAsync(() async {
+        final frame = await picture.toImage(size, size);
+        try {
+          return await frame.toByteData();
+        } finally {
+          frame.dispose();
+          picture.dispose();
+        }
+      });
+      final n = cells.moduleCount;
+      int sample(int module) => ((module + 4.5) * size / (n + 8)).floor();
+      for (var r = -4; r < n + 4; r++) {
+        for (var c = -4; c < n + 4; c++) {
+          final dark = r >= 0 && r < n && c >= 0 && c < n && cells.isDark(r, c);
+          expect(bytes!.getUint8((sample(r) * size + sample(c)) * 4), dark ? 0 : 255, reason: 'module $r, $c');
+        }
+      }
+    });
+
     testWidgets('on a page built again ten times', (tester) async {
       var data = address;
       late StateSetter again;

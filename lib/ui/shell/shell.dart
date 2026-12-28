@@ -933,7 +933,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     // The Marketplace's catalog (the plugins from other developers in Settings › Plugins), withdrawals and a developer's
     // own submissions, read a little after starting and every few hours (lib/market/market_state.dart): never under a
     // test, never on an iPhone, which has no store packs.
-    if (launch.market) unawaited(MarketState.instance.start());
+    // MarketState.start checks store availability and the test host before any I/O.
+    unawaited(MarketState.instance.start());
     // What the packs and the Marketplace have to say as it happens: a pack withdrawn (with the way to its page), paused,
     // loaded from the API, and a developer's decisions.
     _notices = [InstalledPlugins.instance.notices.listen(_notice), MarketState.instance.notices.listen(_notice)];

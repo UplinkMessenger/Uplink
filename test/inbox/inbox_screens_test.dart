@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/inbox/bluesky.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
@@ -14,6 +15,7 @@ import 'package:ghost_messaging/plugins/embeds.dart' show EmbedCard;
 import 'package:ghost_messaging/ui/chat/chat_rows.dart' show ChatListView;
 import 'package:ghost_messaging/ui/chat/thread.dart' show LinkedText;
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap, clock;
+import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/chat/composer_box.dart';
 import 'package:ghost_messaging/ui/people/contacts.dart';
 import 'package:ghost_messaging/ui/chat/conversations.dart';
@@ -123,6 +125,17 @@ Future<void> _again(WidgetTester tester, String name, {required bool dark}) asyn
 Future<void> _fonts() async {
   for (final (name, file) in [('Inter Variable', 'assets/fonts/InterVariable-latin.ttf'), ('Arimo', 'assets/fonts/ArimoVariable.ttf'), ('Ghost Emoji Noto', 'assets/emoji/NotoColor.ttf')]) {
     await (FontLoader(name)..addFont(File(file).readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)))).load();
+  }
+}
+
+class _StartingTelegram extends Telegram {
+  @override
+  bool get official => true;
+  @override
+  InboxStep get step => InboxStep.none;
+  @override
+  Future<void> begin() async {
+    state = InboxState.signingIn;
   }
 }
 
@@ -425,6 +438,23 @@ void main() {
       expect(find.text('Coming soon'), findsOneWidget);
       expect(find.text('Sign in'), findsNothing);
     }
+  });
+
+  testWidgets('on a phone Telegram starts before the number field is usable and Connections shows progress', (tester) async {
+    NativeClient.overrideForTest = NativeClient.android;
+    addTearDown(() => NativeClient.overrideForTest = null);
+    final network = _StartingTelegram();
+    addTearDown(network.dispose);
+    Inbox.instance = Inbox.of([network]);
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, TelegramSignInScreen(network: network), AppState());
+    final waiting = find.byWidgetPredicate((w) => w is Boned && w.label == 'Starting Telegram…');
+    expect(waiting, findsOneWidget);
+    expect(find.descendant(of: waiting, matching: find.byType(GlacierInput)).hitTestable(), findsNothing);
+    addInboxSettings();
+    addTearDown(() => SettingsSources.remove(inboxSettingsSections));
+    await pumpScreen(tester, sheet, const SettingsSectionScreen('connections'), AppState());
+    expect(find.descendant(of: find.byKey(const ValueKey('connection-telegram')), matching: find.text('Signing in…')), findsOneWidget);
   });
 
   testWidgets('the networks are under Settings › Connections, each with a page of its own', (tester) async {

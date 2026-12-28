@@ -6,6 +6,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -379,18 +380,24 @@ abstract final class SettingsSources {
   static List<Listenable> get compared => [for (final w in _watch.values) if (w.of != null) ...w.watch];
   static List<Object?> facts(SettingsModel model) => [for (final w in _watch.values) ...?w.of?.call(model)];
 
+  // Only cache the plan. Widget factories supplied by a plugin or a
+  // device can change even when its position and label are unchanged.
+  static ({List<core.SettingsSectionInfo> inputs, bool computer, bool store, List<String> order})? _lastOrder;
+
   /// [own], with every source's sections before and after it, and those not for this kind of device ([here]: a
   /// computer where the phone is reached through a link, a phone otherwise) left out.
   static List<SettingsSection> around(List<SettingsSection> own, {SettingsWhere? here}) {
     here ??= Sms.remote ? SettingsWhere.computer : SettingsWhere.phone;
     final all = [for (final source in _first) ...source(), ...own, for (final source in _after) ...source()];
     final each = {for (final section in all) section.id: section};
-    final order = core.settingsOrder(
-      sections: [for (final section in all) settingsInfo(section)],
-      computer: here == SettingsWhere.computer,
-      store: StoreBuild.on,
-    );
-    return [for (final id in order) each[id]!];
+    final inputs = [for (final section in all) settingsInfo(section)];
+    final computer = here == SettingsWhere.computer;
+    var plan = _lastOrder;
+    if (plan == null || plan.computer != computer || plan.store != StoreBuild.on || !listEquals(plan.inputs, inputs)) {
+      final order = core.settingsOrder(sections: inputs, computer: computer, store: StoreBuild.on);
+      plan = _lastOrder = (inputs: inputs, computer: computer, store: StoreBuild.on, order: order);
+    }
+    return [for (final id in plan.order) each[id]!];
   }
 }
 

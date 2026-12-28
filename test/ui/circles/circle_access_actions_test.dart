@@ -20,6 +20,8 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/soundboard.dart';
 import 'package:ghost_messaging/ui/spaces/automod_screens.dart';
 import 'package:ghost_messaging/ui/circles/access_commands.dart';
+import 'package:ghost_messaging/ui/circles/arrange_spaces.dart';
+import 'package:ghost_messaging/ui/circles/perm_toggle.dart';
 import 'package:ghost_messaging/ui/circles/blend_ui.dart';
 import 'package:ghost_messaging/ui/circles/circle_settings.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
@@ -243,6 +245,26 @@ void main() {
     await changed(tester, (m) => m.directAccess(sam.id, general).isEmpty);
   });
 
+  testWidgets('a complete role command opens review, while suggestions only fill the next argument', (tester) async {
+    await show(tester, matrix: false);
+    final filled = <String>[];
+    var cleared = false;
+    CommandItem command(String input) => accessCommands(host.currentContext!, cs, getCircle(), input, filled.add, () => cleared = true).single;
+    command('/ad').choose();
+    command('/add @sa').choose();
+    command('/check @sam chat.write #gen').choose();
+    expect(filled, ['/add ', '/add @sam ', '/check @sam chat.write #general ']);
+    expect(find.text('Apply changes'), findsNothing);
+    command('/add @sam writers').choose();
+    await settle(tester);
+    expect(find.textContaining('Add role · Writers'), findsOneWidget);
+    expect(getCircle().manifest.rolesOf(sam.id).single.id, guests.id);
+    expect(cleared, isFalse);
+    await tap(tester, find.text('Apply changes'));
+    await changed(tester, (m) => m.rolesOf(sam.id).any((r) => r.id == members.id));
+    expect(cleared, isTrue);
+  });
+
   testWidgets('command suggestions separate identical roles and never execute a partial match', (tester) async {
     await show(tester, matrix: false);
     final manager = Circles.forTest(signer: KeysSigner(owner));
@@ -359,6 +381,34 @@ void main() {
       await tap(tester, key('circle-soundboard'));
       expect(tester.widget<SoundboardScreen>(find.byType(SoundboardScreen)).circle?.seed, circle.seed);
       await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('a recording switch from before revocation cannot enable a plugin', (tester) async {
+      await plugins(tester);
+      final switcher = tester.widget<GlacierSwitch>(toggle('circle-plugin-recordcall'));
+      cs.signerOverride = KeysSigner(NetKeys.generate());
+      switcher.onCheckedChange!(true);
+      await denied(tester, "Couldn't change Record call for the circle");
+      expect(getCircle().manifest.pluginOn('recordcall'), isNot(true));
+    });
+
+    testWidgets('a member can inspect the order of spaces but cannot rearrange or add them', (tester) async {
+      cs.signerOverride = KeysSigner(NetKeys.generate());
+      await cs.settled;
+      await pumpScreen(tester, await loadSheet(tester), ArrangeCircleSpacesScreen(seed: circle.seed), AppState());
+      expect(find.textContaining('can arrange its spaces'), findsOneWidget);
+      expect(key('arrange-new-space'), findsNothing);
+      expect(find.byType(ReorderableDragStartListener), findsNothing);
+    });
+
+    testWidgets('the circle cannot be deleted after losing owner rights during confirmation', (tester) async {
+      await show(tester, section: CircleSettingsSection.members);
+      await tap(tester, key('circle-delete'));
+      expect(find.textContaining('Delete Orbit?'), findsOneWidget);
+      cs.signerOverride = KeysSigner(NetKeys.generate());
+      await tap(tester, find.text('Delete circle').last);
+      await denied(tester, "Couldn't change the circle");
+      expect(getCircle().manifest.version, circle.manifest.version);
     });
 
     testWidgets('a member who loses permission cannot change a plugin or its folder', (tester) async {
@@ -615,6 +665,16 @@ void main() {
       expect(getCircle().manifest.roles.map((r) => r.id), isNot(contains(members.id)));
     });
 
+    testWidgets('a pending role deletion is refused when management rights are lost', (tester) async {
+      await openRole(tester, members, 'Display');
+      await tap(tester, key('role-delete'));
+      expect(find.textContaining('Delete Writers?'), findsOneWidget);
+      cs.signerOverride = KeysSigner(NetKeys.generate());
+      await tap(tester, find.text('Delete role').last);
+      await denied(tester, "Couldn't delete Writers");
+      expect(getCircle().manifest.roles.map((role) => role.id), contains(members.id));
+    });
+
     testWidgets('a renamed or deleted role needs current management rights', (tester) async {
       await openRole(tester, members, 'Display');
       await tap(tester, key('role-rename'));
@@ -676,7 +736,10 @@ void main() {
       await tap(tester, key('circle-settings-space-${general.seed}'));
       final deny = find.descendant(of: key('space-perm-toggle-w'), matching: key('perm-deny'));
       expect(deny, findsOneWidget);
+      final change = tester.widget<PermTriToggle>(key('space-perm-toggle-w')).onChanged!;
       cs.signerOverride = KeysSigner(NetKeys.generate());
+      change(PermOverride.deny);
+      await denied(tester, "Couldn't change write here");
       await cs.settled;
       await settle(tester);
       expect(deny, findsNothing);

@@ -53,6 +53,7 @@ void main() {
     final net = Net.instance;
     final checked = toggle(t, 'pq').checked == true;
     expect(checked, isTrue);
+    expect(protections(net: net), [checked, net.masked, false, toggle(t, 'lock').checked]);
     String? count() => t.widget<RollText>(find.byKey(const ValueKey('security-count'))).text;
     final initial = count();
     var changes = 0;

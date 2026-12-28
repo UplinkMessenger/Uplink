@@ -23,6 +23,12 @@ import 'package:glacier/glacier.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('Nested pages share the group of their top-level destination', () {
+    expect(Analytics.groupOf('files/folder/preview'), 'files');
+    expect(Analytics.groupOf('files'), 'files');
+    expect(Analytics.groupOf(''), isEmpty);
+  });
+
   final sent = <Map<String, Object?>>[];
   Object? refuse;
   setUp(() {

@@ -208,6 +208,18 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('an empty Discord directory explains that there are no threads or forums', (t) async {
+    await showServer(t);
+    final answer = helper.answer;
+    helper.answer = (r) => r['op'] == 'thread_directory' ? [] : answer(r);
+    await choose(t, find.byKey(const ValueKey('workspace-title')));
+    await choose(t, find.text('Threads & forums').last);
+    expect(helper.ops, contains('thread_directory'));
+    expect(find.text('No threads or forums available.'), findsOneWidget);
+    expect(find.byType(DiscordThreadDirectory), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('hiding the selected Discord server closes its shell and Undo returns the rail entry', (t) async {
     await connected(t);
     final previous = Inbox.instance;

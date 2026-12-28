@@ -121,6 +121,29 @@ void main() {
     return row.onPress != null && !row.disabled;
   }
 
+  testWidgets('pasting an empty clipboard asks for a plugin without contacting the reviewer', (tester) async {
+    await named(tester, 'maya');
+    await form(tester);
+    await tester.tap(_key('market-submit-paste'));
+    await settle(tester);
+    expect(find.text("Copy the plugin's words first, then paste them here."), findsOneWidget);
+    expect(_key('market-submit-name'), findsNothing);
+    expect(relay.store.checks, 0);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('returning to a submission uses the newer local development copy', (tester) async {
+    await named(tester, 'maya');
+    state.setFlag('dev_mode', true);
+    final here = await ready();
+    final old = billsPack(id: 'mybills', name: 'First draft');
+    market.submitting = old;
+    await addDev(here, billsPack(id: 'mybills', name: 'New draft'));
+    await form(tester);
+    expect(market.submitting?.name, 'New draft');
+    expect(tester.widget<EditableText>(find.descendant(of: _key('market-submit-name'), matching: find.byType(EditableText))).controller.text, 'New draft');
+  });
+
   testWidgets('before anything: no identity, no username, a blocked account, another server', (tester) async {
     await named(tester, 'maya');
     // A computer that follows its phone has no identity of its own.

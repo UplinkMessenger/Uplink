@@ -197,7 +197,6 @@ class _LiveState extends State<_Live> {
                 title: boneWords(16, i),
                 detail: boneWords(8, i),
                 leading: const AppIcon(Lucide.mic, size: 18, wash: false),
-                onTap: () {},
               ),
             ),
           );
@@ -685,8 +684,8 @@ bool _large(BoxConstraints box) => box.maxWidth >= 380 && box.maxHeight >= 208;
 class _Entry extends StatelessWidget {
   const _Entry({
     required this.title,
-    required this.onTap,
     required this.options,
+    this.onTap,
     this.detail,
     this.leading,
     this.trailing,
@@ -702,7 +701,7 @@ class _Entry extends StatelessWidget {
   final String? does;
   final Widget? leading, trailing, footer;
   final TldrOptions options;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final int lines;
 
   @override

@@ -306,7 +306,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    _running = AppCore.of(AppState.of(context)).running;
+    _running = AppCore.beforeStart(AppState.of(context)).running;
     _list = ChatList(_running, archived: widget.archived)
       ..watching = _watching
       ..addListener(_redraw);

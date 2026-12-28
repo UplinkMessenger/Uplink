@@ -868,7 +868,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               Widget bone(BuildContext context, StandIn b) {
                 final m = InboxMessage(id: b.id, text: b.text, date: b.at, mine: b.mine, sender: b.mine ? '' : b.name);
                 return flat
-                    ? InboxLine(network: _n, chatId: widget.chatId, message: m, first: b.first, myId: '', onMenu: () {}, onReact: (_) {}, onEditedTap: () {})
+                    ? InboxLine.skeleton(network: _n, chatId: widget.chatId, message: m, first: b.first)
                     : _InboxBubble(network: _n, chatId: widget.chatId, message: m, first: b.first, last: b.last, mineBg: mineBg, mineInk: mineInk);
               }
               return _n is ClaudeNetwork
@@ -1449,6 +1449,10 @@ List<Object?> inboxRunOf(InboxNetwork n, String chat, InboxMessage m, String myI
 class InboxLine extends StatelessWidget {
   const InboxLine({super.key, required this.network, required this.chatId, required this.message, required this.first, required this.myId, required this.onMenu, required this.onReact, required this.onEditedTap, this.inThread = false, this.unnamed});
 
+  /// Stand-in lines have no real message to act on.
+  const InboxLine.skeleton({super.key, required this.network, required this.chatId, required this.message, required this.first, this.inThread = false})
+      : myId = '', unnamed = null, onMenu = null, onReact = null, onEditedTap = null;
+
   /// What someone the network gives no name is called: the chat's name, in a chat with one person (a thread's view
   /// draws lines there too); "Someone" where not given.
   final String? unnamed;
@@ -1467,13 +1471,13 @@ class InboxLine extends StatelessWidget {
   final String myId;
 
   /// Pressed and held, or with a mouse's other button; the plus after its reactions.
-  final VoidCallback onMenu;
+  final VoidCallback? onMenu;
 
   /// One of its reactions pressed: yours goes on, or off.
-  final ValueChanged<String> onReact;
+  final ValueChanged<String>? onReact;
 
   /// A press on "(edited)": what it said before.
-  final VoidCallback onEditedTap;
+  final VoidCallback? onEditedTap;
 
   /// Someone else's message that mentions you: by your id on the network, or the username the account here goes by.
   bool get _mentionsMe => core.inboxPing(
@@ -2153,7 +2157,7 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
                 label: 'Starting Telegram…',
                 child: PaneSection(title: boneWords(17), description: const Text('The number of your Telegram account, with its country code. Telegram sends a code to your Telegram app, or by SMS.'), children: [
                   SettingRowBox(child: GlacierInput(placeholder: '+1 555 010 0199', ariaLabel: '', size: GlacierFieldSize.md)),
-                  SettingRow(icon: _icon(Lucide.messageSquare), label: boneWords(13), onPress: () {}),
+                  SettingRow(icon: _icon(Lucide.messageSquare), label: boneWords(13), disabled: true),
                 ]),
               )
             else ...[

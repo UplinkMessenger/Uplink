@@ -58,7 +58,7 @@ void main() {
   });
 
   /// The app's screens with Slack signed in to Acme, its helper answering [answer] beside what every start asks.
-  Future<SpaceHarness> started(WidgetTester tester, {bool archived = false, String topic = '', FakeHelper? link}) async {
+  Future<SpaceHarness> started(WidgetTester tester, {bool archived = false, String topic = '', FakeHelper? link, bool empty = false}) async {
     final h = await SpaceHarness.load(tester);
     copied = [];
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -70,7 +70,7 @@ void main() {
     helper = (link ?? FakeHelper())..linked = true;
     helper.answer = (r) => switch (r['op']) {
           'workspaces' => [acme],
-          'chats' => [
+          'chats' => empty ? [] : [
               {'id': 'T1-C1', 'title': '#general', 'group': true, 'team': 'T1', 'kind': 'channel', 'name': 'general', 'member': true, 'topic': topic, 'archived': archived},
               {'id': 'T1-C4', 'title': '#design', 'group': true, 'team': 'T1', 'kind': 'channel', 'name': 'design', 'member': true},
             ],
@@ -580,6 +580,32 @@ void main() {
       expect(find.textContaining(op == 'pins' ? 'Nothing is pinned here' : 'Nobody found'), findsOneWidget);
     });
   }
+
+  testWidgets('a first channel listing leaves both sidebar sections inert until Slack answers', (tester) async {
+    final waiting = _Waiting('channels');
+    answer = (r) => r['op'] == 'channels' ? [
+      {'id': 'T1-C1', 'name': 'general', 'member': true},
+    ] : null;
+    await started(tester, link: waiting, empty: true);
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), WorkspaceScreen(network: n, workspace: 'T1'), AppState(),
+        size: const Size(520, 1400));
+    await heard(tester);
+    expect(waiting.request, isNotNull);
+    final waitingLists = find.byType(BonedList);
+    expect(tester.widgetList<BonedList>(waitingLists).map((list) => (list.label, list.count)), [
+      ('Loading', 8), ('Loading your conversations…', 4),
+    ]);
+    final rows = tester.widgetList<GlacierPressable>(find.descendant(of: waitingLists, matching: find.byType(GlacierPressable)));
+    expect(rows, hasLength(12));
+    for (final row in rows) {
+      expect(row.onPressed, isNull);
+      expect(row.onLongPress, isNull);
+    }
+    waiting.release();
+    await heard(tester);
+    expect(waitingLists, findsNothing);
+    expect(find.text('general'), findsOneWidget);
+  });
 
   testWidgets('a refused unpin leaves the pin available and explains the refusal', (tester) async {
     answer = (r) => switch (r['op']) {
