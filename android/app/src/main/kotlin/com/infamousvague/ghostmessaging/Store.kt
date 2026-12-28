@@ -763,14 +763,43 @@ class Store(private val context: Context) {
         return out
     }
 
+    /** Only a previously downloaded inbox message can be a repeat. Never match its pending notice or a sent copy. */
+    internal fun previousMms(receipt: MmsInbox.Receipt): Sequence<List<Pdu.Part>> {
+        val ids = ArrayList<Long>()
+        resolver.query(
+            Telephony.Mms.CONTENT_URI, arrayOf("_id", "date", "sub"),
+            "thread_id = ? AND sub_id = ? AND m_id = ? AND msg_box = ? AND m_type = ?",
+            arrayOf(receipt.thread.toString(), receipt.subscription.toString(), receipt.id,
+                Telephony.Mms.MESSAGE_BOX_INBOX.toString(), Pdu.RETRIEVE_CONF.toString()), null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                if (receipt.date != null && (c.isNull(1) || c.getLong(1) != receipt.date)) continue
+                if (c.getString(2)?.takeIf { it.isNotBlank() } != receipt.subject) continue
+                ids.add(c.getLong(0))
+            }
+        }
+        return ids.asSequence().filter { queryMmsSenderSingle(it) == receipt.from }
+            .mapNotNull { storedMmsParts(it, requireComplete = true) }
+    }
+
     /** The parts of the picture message [id] with what is in them, as they would be sent: for sending it again. */
-    fun mmsParts(id: Long): List<Pdu.Part> {
+    fun mmsParts(id: Long): List<Pdu.Part> = storedMmsParts(id, requireComplete = false).orEmpty()
+
+    private fun storedMmsParts(id: Long, requireComplete: Boolean): List<Pdu.Part>? {
         val out = ArrayList<Pdu.Part>()
         resolver.query(Uri.parse("content://mms/part"), arrayOf("_id", "ct", "text", "name", "cl", "cid", "_data"), "mid = ?", arrayOf(id.toString()), "seq ASC")?.use { c ->
             while (c.moveToNext()) {
                 val type = (c.getString(1) ?: "").lowercase()
-                if (type.isEmpty()) continue
-                val data = if (type == "text/plain" && c.getString(2) != null) c.getString(2).toByteArray(Charsets.UTF_8) else (readPart(c.getLong(0)) ?: continue)
+                if (type.isEmpty()) {
+                    if (requireComplete) return null
+                    continue
+                }
+                val inline = type == "text/plain" || (requireComplete && (type.startsWith("text/plain") || type == "application/smil"))
+                val data = if (inline && !c.isNull(2)) c.getString(2).toByteArray(Charsets.UTF_8) else readPart(c.getLong(0))
+                if (data == null) {
+                    if (requireComplete) return null
+                    continue
+                }
                 val place = c.getString(4) ?: c.getString(3)
                 out += Pdu.Part(type, data, name = c.getString(3) ?: place, contentLocation = place, contentId = c.getString(5)?.trim('<', '>'))
             }
@@ -1082,6 +1111,27 @@ class Store(private val context: Context) {
             if (c.moveToFirst()) return Uri.withAppendedPath(Telephony.Mms.CONTENT_URI, c.getLong(0).toString())
         }
         return null
+    }
+
+    /**
+     * Android sets the conversation unread when a pending notice arrives. Deleting that row does not
+     * recompute the flag. Updating its read bit does, but Android checks only MMS, so first rule out
+     * unread SMS. Never mark the conversation or any delivered message read on a carrier replay.
+     */
+    internal fun readRepeatedNotice(notice: Uri) {
+        val id = notice.lastPathSegment?.toLongOrNull() ?: return
+        val thread = threadOfMms(notice)
+        if (thread <= 0) return
+        val hasUnreadText = resolver.query(
+            Telephony.Sms.Inbox.CONTENT_URI, arrayOf("_id"), "thread_id = ? AND read = 0",
+            arrayOf(thread.toString()), null,
+        )?.use { it.moveToFirst() } ?: return
+        if (hasUnreadText) return
+        resolver.update(
+            Telephony.Mms.CONTENT_URI, ContentValues().apply { put("read", 1); put("seen", 1) },
+            "_id = ? AND thread_id = ? AND m_type = ? AND read = 0",
+            arrayOf(id.toString(), thread.toString(), Pdu.NOTIFICATION_IND.toString()),
+        )
     }
 
     fun deleteMms(uri: Uri) { resolver.delete(uri, null, null) }

@@ -604,8 +604,9 @@ class MmsResultReceiver : BroadcastReceiver() {
                 // A fortnight on, it is not coming back: let it go.
                 if (!Core.ask("mms_kept") { i64(f.lastModified()); i64(System.currentTimeMillis()) }.flag()) { f.delete(); File(f.path + ".txt").delete(); continue }
                 try {
-                    if (MmsResultReceiver().keep(context, store, f.readBytes(), about.getOrNull(1)?.ifEmpty { null }, about.getOrNull(2)?.toIntOrNull() ?: defaultSub())) {
-                        about.getOrNull(0)?.takeIf { it.isNotEmpty() }?.let { try { store.deleteMms(Uri.parse(it)) } catch (_: Exception) {} }
+                    val notice = about.getOrNull(0)?.takeIf { it.isNotEmpty() }?.let { Uri.parse(it) }
+                    if (MmsResultReceiver().keep(context, store, f.readBytes(), about.getOrNull(1)?.ifEmpty { null }, about.getOrNull(2)?.toIntOrNull() ?: defaultSub(), notice)) {
+                        notice?.let { try { store.deleteMms(it) } catch (_: Exception) {} }
                         f.delete(); File(f.path + ".txt").delete()
                         DevLog.add(context, "mms", "a picture message that could not be read before has been read and kept")
                         Bus.changed(-1)
@@ -689,7 +690,7 @@ class MmsResultReceiver : BroadcastReceiver() {
                 val pending = goAsync()
                 Thread {
                     try {
-                        if (keep(context, store, bytes, intent.getStringExtra("tid"), sub)) {
+                        if (keep(context, store, bytes, intent.getStringExtra("tid"), sub, notice)) {
                             // The picture is here: its announcement has done its work.
                             notice?.let { val thread = store.threadOfMms(it); store.deleteMms(it); Bus.changed(thread) }
                         } else { kept(context, bytes, notice, intent.getStringExtra("tid"), sub, "it is not a picture message"); MmsPushReceiver.failed(context, notice) }
@@ -729,7 +730,7 @@ class MmsResultReceiver : BroadcastReceiver() {
     }
 
     /** Keeps the picture message in [bytes]; false where they are no picture message, or it could not be kept. */
-    internal fun keep(context: Context, store: Store, bytes: ByteArray, notificationTid: String?, sub: Int): Boolean {
+    internal fun keep(context: Context, store: Store, bytes: ByteArray, notificationTid: String?, sub: Int, notice: Uri? = null): Boolean {
         val m = Pdu.parse(bytes)
         if (m.type != Pdu.RETRIEVE_CONF) return false
         val own = store.ownNumbers()
@@ -743,11 +744,16 @@ class MmsResultReceiver : BroadcastReceiver() {
             texts(others)
         }.list { text() }
         val thread = store.threadFor(unique.ifEmpty { listOf(from) })
-        val row = store.insertMms(
-            Telephony.Mms.MESSAGE_BOX_INBOX, thread, from, m.to, m.cc, m.parts,
-            m.date ?: (System.currentTimeMillis() / 1000), m.subject, m.messageId, m.transactionId ?: notificationTid, sub,
-        )
-        if (row != null) {
+        val saved = MmsInbox.keep(thread, sub, m, store::previousMms) {
+            store.insertMms(
+                Telephony.Mms.MESSAGE_BOX_INBOX, thread, from, m.to, m.cc, m.parts,
+                m.date ?: (System.currentTimeMillis() / 1000), m.subject, m.messageId, m.transactionId ?: notificationTid, sub,
+            ) != null
+        }
+        if (saved == MmsInbox.Result.ALREADY_KEPT && notice != null) {
+            try { store.readRepeatedNotice(notice) } catch (e: Exception) { Log.w(TAG, "repeated notice", e) }
+        }
+        if (saved == MmsInbox.Result.ADDED) {
             // A chat background shared by someone here with the app: the message's picture, or what its words name.
             try {
                 val words = m.parts.filter { it.contentType.startsWith("text/plain") }.joinToString("\n") { String(it.data, Charsets.UTF_8) }
@@ -761,7 +767,7 @@ class MmsResultReceiver : BroadcastReceiver() {
             Bus.changed(thread)
         }
         // Tell the MMSC it came down, or it may send the notification again.
-        val tid = notificationTid ?: m.transactionId ?: return row != null
+        val tid = notificationTid ?: m.transactionId ?: return saved != MmsInbox.Result.FAILED
         try {
             val ack = File(MmsFileProvider.dir(context), "ack-${System.nanoTime()}.pdu")
             ack.writeBytes(Pdu.notifyRespInd(tid))
@@ -770,6 +776,6 @@ class MmsResultReceiver : BroadcastReceiver() {
             }, MUTABLE)
             smsManager(context, sub).sendMultimediaMessage(context, MmsFileProvider.uriFor(context, ack), null, null, pi)
         } catch (e: Exception) { Log.w(TAG, "ack", e) }
-        return row != null
+        return saved != MmsInbox.Result.FAILED
     }
 }
