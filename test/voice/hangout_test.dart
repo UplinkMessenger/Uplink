@@ -449,6 +449,8 @@ void main() {
       // Ann tries Bob's: not hers, she can't.
       final bobs = a.messages.firstWhere((m) => m.text == 'second');
       expect(a.canDelete(bobs), isFalse);
+      expect(a.messageById(bobs.id), same(bobs));
+      expect(a.messageById(null), isNull);
       // Ann deletes her own.
       await a.delete(a.messages.firstWhere((m) => m.text == 'first'));
       await _settle();
@@ -461,6 +463,8 @@ void main() {
       a.delete(bobs);
       await _settle();
       expect(b.messages, isEmpty);
+      expect(a.messageById(bobs.id), isNull);
+      expect(b.messageById(bobs.id), isNull);
       expect(o.messages, isEmpty);
     });
 
@@ -482,6 +486,8 @@ void main() {
       await o.open();
       await a.open();
       await _settle();
+      expect(a.mayWriteIn(null), isTrue);
+      expect(a.mayWriteIn('post'), isTrue);
       // Leaders post, members comment: Send messages taken off members, Comment given.
       final member = o.roster.roleById(Role.member)!;
       expect(await o.saveRole(member.copyWith(perms: ({...member.perms}..remove(Perm.chat))..add(Perm.comment))), isTrue);
@@ -501,6 +507,7 @@ void main() {
       expect(o.reactionsOn(o.messages.firstWhere((m) => m.id == post.id)).map((r) => (r.emoji, r.who.length)), [('🔥', 1)]);
       expect(o.tally(o.messages.firstWhere((m) => m.poll != null)).counts, [1, 0]);
       final mine = a.threadOf(post.id).single;
+      expect(a.messageById(mine.id), same(mine));
       expect(a.canEdit(mine), isTrue, reason: 'her own comment');
       // A build that doesn't look: what she writes in the chat goes out, and nobody shows it; her comment still is.
       final at = DateTime.now().millisecondsSinceEpoch;
@@ -513,6 +520,10 @@ void main() {
       // Saved with Send messages back, the role doesn't name Comment as well (Perm.tidy).
       await o.saveRole(o.roster.roleById(Role.member)!.copyWith(perms: {...o.roster.roleById(Role.member)!.perms, Perm.chat}));
       expect(o.roster.roleById(Role.member)!.perms, {Perm.speak, Perm.video, Perm.chat, Perm.invite});
+      await _settle();
+      expect(a.mayWriteIn(null), isTrue);
+      expect(a.mayWriteIn(post.id), isTrue);
+      expect(a.canEdit(mine), isTrue);
     });
   });
 

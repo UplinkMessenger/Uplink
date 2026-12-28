@@ -61,6 +61,14 @@ class DashboardFilter {
 
   static List<String> terms(String raw) => core.recapInsightTerms(raw);
 
+  /// A plain window has no constraints at all. Keep the day's list intact
+  /// instead of asking the core to accept every single card in every panel.
+  List<TldrCard> cards(List<TldrCard> day) {
+    if (_window.plain) return day;
+    final indexes = core.windowIndexes([for (final card in day) accepts(card)]);
+    return [for (final i in indexes) day[i]];
+  }
+
   final _accepted = Map<TldrCard, bool>.identity();
   bool accepts(TldrCard c) => _accepted[c] ??= core.recapInsightAccepts(
     tile: _tile, now: _time, source: c.sourceId, network: c.networkId, last: c.last.microsecondsSinceEpoch,

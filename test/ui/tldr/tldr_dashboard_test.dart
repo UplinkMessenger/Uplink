@@ -1934,6 +1934,21 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Home keeps an unread snippet when the phone has no message history yet', (tester) async {
+    phone.messages.remove(1);
+    final day = TldrDay(app: AppState()..set('summaries', 'off'))..start();
+    try {
+      await tester.pump();
+      final card = day.cards.singleWhere((c) => c.key == 'text:1');
+      expect(card.lines.single.text, 'Still on for 7?');
+      expect(card.unread, 1);
+      expect(card.events, isEmpty);
+      expect(day.cards.singleWhere((c) => c.key == 'text:2').events, hasLength(4));
+    } finally {
+      day.dispose();
+    }
+  });
+
   testWidgets('a busy Home chat refreshes at the deadline and once after the final message', (tester) async {
     final chat = _BusyChat()..receive();
     Inbox.instance = Inbox.of([chat]);

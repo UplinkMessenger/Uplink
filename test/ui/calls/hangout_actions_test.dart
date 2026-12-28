@@ -121,6 +121,22 @@ void main() {
     return circle;
   }
 
+  testWidgets('a space page and a call hold the same room and only the last release closes it', (t) async {
+    await prepare(t, kind: SpaceKind.text);
+    v.putHangout(room);
+    final page = v.beginHold(room.channel)!;
+    expect(page.room, same(room));
+    expect(room.opened, isTrue);
+    await page.opening;
+    expect(room.messages.last.text, 'Saving you a seat');
+    expect(await v.hold(room.channel), same(room));
+    await v.release(room.channel);
+    expect(room.opened, isTrue);
+    await v.release(room.channel);
+    expect(room.opened, isFalse);
+    expect(room.loadingHistory, isFalse);
+  });
+
   testWidgets('a disconnected empty space explains why it cannot load history', (t) async {
     h = await SpaceHarness.load(t);
     final room = HangoutRoom(
@@ -173,6 +189,7 @@ void main() {
     await room.open();
     final message = HangoutMessage(id: 'note', from: room.me, name: 'Me', text: 'Field notes', at: 1, editable: true);
     await show(t, Center(child: SpaceLine(room: room, message: message, onEdit: () {}, onDelete: () {})));
+    expect(find.byType(ShownWords), findsNothing, reason: 'a local message has no translation to wait for');
     final hover = t.widget<MessageHoverBar>(find.byType(MessageHoverBar));
     expect(hover.onEdit, isNotNull);
     // Access changed after the last frame, before the menu was opened.

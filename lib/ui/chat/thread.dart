@@ -4120,6 +4120,7 @@ class _LinkedTextState extends State<LinkedText> {
   @override
   Widget build(BuildContext context) {
     final words = _words(context);
+    if (_links.isEmpty) return words;
     // A blend's invite among the words: its card under them, with the way to bring a circle in.
     final invite = core.threadBlendInvite([for (final l in _links) l.address]);
     if (invite == null) return words;

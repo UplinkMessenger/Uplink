@@ -15,6 +15,7 @@ import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/shell/nav_bar.dart';
 import 'package:ghost_messaging/ui/people/profile_bubble.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart';
+import 'package:ghost_messaging/ui/settings/settings_panes.dart';
 import 'package:ghost_messaging/ui/settings/settings_profile.dart';
 import 'package:ghost_messaging/ui/settings/settings_shortcuts.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
@@ -50,6 +51,27 @@ void main() {
     Voice.instance.session = null;
   });
 
+  test('direct pages retain every matching destination, parent and search anchor on each device', () {
+    for (final where in [SettingsWhere.phone, SettingsWhere.computer]) {
+      final all = settingsSectionsOn(where);
+      expect(settingsSectionsOn(where, page: 'not-a-section'), isEmpty);
+      for (final id in {for (final section in all) section.id}) {
+        final page = settingsSectionsOn(where, page: id);
+        final parents = {for (final s in all) if (s.id == id && s.inside != null) s.inside!};
+        final expected = all.where((s) => s.id == id || parents.contains(s.id));
+        expect(page.map((s) => (s.id, s.inside, s.apart)), expected.map((s) => (s.id, s.inside, s.apart)), reason: id);
+        final direct = settingsNamed(page, id, model, filtered: true);
+        final full = settingsNamed(all, id, model, filtered: true);
+        expect(direct?.english, full?.english, reason: id);
+        if (direct != null && full != null) {
+          final opened = settingsOpenedAt(direct, model, null, sections: page);
+          final catalog = settingsOpenedAt(full, model, null, sections: all);
+          expect((opened.$1.id, opened.$2), (catalog.$1.id, catalog.$2), reason: id);
+        }
+      }
+    }
+  });
+
   testWidgets('a settings change takes one fresh snapshot of compared sources', (tester) async {
     var value = 'first';
     final reads = <String>[];
@@ -80,6 +102,46 @@ void main() {
     await tester.pump();
     expect(updates, 2);
     expect(reads.last, 'third');
+  });
+
+  testWidgets('reopening settings reads fresh phone values and tracks out-of-order replies', (tester) async {
+    for (final (visit, keyFirst) in [false, false, true].indexed) {
+      final number = Completer<String>();
+      final key = Completer<String>();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+        if (call.method == 'ownNumber') return number.future;
+        if (call.method == 'e2eMine') return key.future;
+        return null;
+      });
+      final page = SettingsModel(app)..start();
+      try {
+        await settle(tester);
+        expect(page.waiting('ownNumber'), isTrue);
+        expect(page.waiting('myKey'), isTrue);
+        final value = '+1555010011$visit';
+        if (keyFirst) {
+          key.complete('key-$visit');
+        } else {
+          number.complete(value);
+        }
+        await tester.pump();
+        expect(page.waiting('ownNumber'), keyFirst);
+        expect(page.waiting('myKey'), !keyFirst);
+        expect(page.ownNumber, keyFirst ? null : value);
+        expect(page.myKey, keyFirst ? 'key-$visit' : null);
+        if (keyFirst) {
+          number.complete(value);
+        } else {
+          key.complete('key-$visit');
+        }
+        await tester.pump();
+        expect((page.ownNumber, page.myKey), (value, 'key-$visit'));
+        expect(page.waiting('ownNumber'), isFalse);
+        expect(page.waiting('myKey'), isFalse);
+      } finally {
+        page.dispose();
+      }
+    }
   });
 
   testWidgets('phone replies that land together publish one snapshot while a slow permission stays pending', (tester) async {

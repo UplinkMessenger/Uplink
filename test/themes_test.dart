@@ -372,6 +372,11 @@ void main() {
             final only = Platform.environment['THEME_SCREENS']?.split(',');
             if (only != null && !only.contains(screen.name)) continue;
             await shootLook(tester, sheet, look, b, screen, write: shots);
+            // The fake phone's alarm must stop before Flutter checks the timers at the end of the test.
+            if (_contactsPhone != null) {
+              await tester.pumpWidget(const SizedBox());
+              await _noFriends();
+            }
           }
         }
       });
@@ -548,15 +553,33 @@ final themeScreens = <ThemeScreen>[
   ...accountThemeScreens,
 ];
 
+({Friends friends, FakePort port})? _contactsPhone;
+
 /// Theo and Sam, friends on Uplink; the phone's contacts name them ('searchContacts' in [_answerChannel]).
-void _twoFriends() {
-  Friends.instance = Friends(FakePort('+15551239999')
+Future<void> _twoFriends() async {
+  final port = FakePort('+15551239999')
     ..stand('+15551230002', friend: 'yes')
-    ..stand('+15551230003', friend: 'yes'));
-  unawaited(Friends.instance.start());
+    ..stand('+15551230003', friend: 'yes');
+  final friends = Friends(port);
+  _contactsPhone = (friends: friends, port: port);
+  Friends.instance = friends;
+  await friends.start();
 }
 
-void _noFriends() => Friends.instance = null;
+// Each visit uses the same identity. Leave the relay before the next visit, or the two simulated phones
+// keep disconnecting each other and retrying in the background for the rest of the run.
+Future<void> _noFriends() async {
+  final phone = _contactsPhone;
+  if (phone == null) return;
+  _contactsPhone = null;
+  final (:friends, :port) = phone;
+  if (identical(Friends.ifStarted, friends)) Friends.instance = null;
+  await friends.shutdown();
+  // Switchboard disposal waits for stream cancellations on the real event loop.
+  await TestWidgetsFlutterBinding.instance.runAsync(port.net.leave);
+  await port.chats.close();
+  await port.chats.seat.end();
+}
 
 /// The Friends chip pressed once Contacts is up, as a finger would.
 void _tapFriendsChipSoon() => WidgetsBinding.instance.addPostFrameCallback((_) {

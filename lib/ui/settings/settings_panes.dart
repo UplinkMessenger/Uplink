@@ -90,6 +90,10 @@ String _onOff(bool on) => on ? 'On' : 'Off';
 /// (SettingsSources: a plugin's page, a computer's own), and those for another kind of device left out.
 List<SettingsSection> get settingsSections => settingsSectionsOn(Sms.remote ? SettingsWhere.computer : SettingsWhere.phone);
 
+/// A page entered directly only needs its own descriptors and any parent
+/// it opens in. The list and search still request the entire catalog.
+List<SettingsSection> settingsSectionsFor(String id) => settingsSectionsOn(Sms.remote ? SettingsWhere.computer : SettingsWhere.phone, page: id);
+
 String settingsGroupLabel(String group) => switch (group) {
       'me' => 'You',
       'preferences' => 'Preferences',
@@ -104,7 +108,7 @@ String settingsGroupLabel(String group) => switch (group) {
 
 /// Collect the platform sources before grouping them. In particular, "phone"
 /// is a provider on desktop and a collection of Android controls on mobile.
-List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
+List<SettingsSection> settingsSectionsOn(SettingsWhere here, {String? page}) {
   final all = SettingsSources.around([...pluginsSettings(), ..._builtIns], here: here);
   final each = {for (final s in all) s.id: s};
   final inputs = [for (final s in all) settingsInfo(s)];
@@ -116,6 +120,9 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
     plan = _lastCatalog = (inputs: inputs, here: here, browser: browser, places: pages, links: links);
   }
   final places = plan.places, linksByParent = plan.links;
+  // Keep every matching location in catalog order, including duplicate
+  // destinations. A parent still builds all its rows from the full plan.
+  final wanted = page == null ? null : {page, for (final p in places) if (p.id == page && p.inside.isNotEmpty) p.inside};
   // A linked part appears both on its parent's page and in the catalog for
   // search and deep links. Share the same descriptor for those two uses.
   final parts = List<SettingsSection?>.filled(places.length, null);
@@ -159,7 +166,7 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
     _ => each[id]!,
   };
   return [
-    for (final (i, p) in places.indexed)
+    for (final (i, p) in places.indexed.where((entry) => wanted == null || wanted.contains(entry.$2.id)))
       if (p.inside.isEmpty)
         listed(p.id)
       else if (p.id == 'privacy')

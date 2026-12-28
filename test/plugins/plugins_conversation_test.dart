@@ -3,7 +3,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
+import 'package:ghost_messaging/plugins/actions.dart' show ActionsPlugin, ActionChips;
 import 'package:ghost_messaging/plugins/conversation.dart';
+import 'package:ghost_messaging/plugins/plugin.dart' show SlotFill, Slots;
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/replies.dart';
 import 'package:ghost_messaging/sms.dart';
@@ -16,6 +18,20 @@ import '../support/test_plugins.dart';
 /// The three slots in a conversation (its header, its composer, a message's menu) as lib/plugins/conversation.dart
 /// answers them, on a page made for the test: lib/ui/chat/thread.dart does not ask for them yet.
 Message _message(String body, {bool outgoing = false}) => Message(id: 1, kind: 'sms', address: outgoing ? '' : '70001', body: body, date: DateTime(2026), outgoing: outgoing, state: 'received');
+
+class _Tickets extends TicketsPlugin {
+  _Tickets({required this.inline});
+  final bool inline;
+
+  @override
+  List<SlotFill> get slots => [
+    for (final fill in super.slots)
+      if (inline || fill.slot == Slots.messageMenu) fill,
+    if (inline) Slots.underMessage.fill((context, place, prefs) => [
+      if (place.tags.detail('ticket') case final number?) Text('Ticket $number'),
+    ]),
+  ];
+}
 
 class _Page extends StatelessWidget {
   const _Page(this.plugins, this.newest);
@@ -39,6 +55,51 @@ void main() {
   late PluginRegistry shipped;
   setUp(() => shipped = PluginRegistry.instance);
   tearDown(() => PluginRegistry.instance = shipped);
+
+  testWidgets('quick actions need no tags, but the menu and newly installed cards still get them', (tester) async {
+    ListPhone([]).install();
+    final menu = _Tickets(inline: false);
+    final registry = PluginRegistry([const ActionsPlugin(), menu]);
+    final plugins = ConversationPlugins(thread: 7, people: () => const [Person(address: '70001')], registry: registry);
+    final state = AppState();
+    final ticket = _message('Your ticket 4411 is ready');
+    await pumpScreen(tester, await loadSheet(tester), _Page(plugins, ticket), state);
+    final context = tester.element(find.byType(_Page));
+    final chips = plugins.under(context, _message('Your code is 482913')).whereType<ActionChips>().single;
+    expect(chips.actions.map((a) => a.label), ['Copy 482913']);
+    expect(menu.asked, 0, reason: 'neither an empty header nor Quick Actions reads tags');
+    expect(plugins.message(context, ticket).map((c) => c.label), ['Copy 4411']);
+    expect(menu.asked, 1);
+
+    final inline = _Tickets(inline: true);
+    expect(registry.replace(inline), isNull);
+    expect(plugins.header(context, newest: ticket).whereType<IconTap>().single.label, 'Copy 4411');
+    expect(plugins.composer(context).whereType<IconTap>().single.label, 'Ask for a ticket');
+    expect(plugins.under(context, ticket).whereType<Text>().single.data, 'Ticket 4411');
+    expect(inline.asked, 2, reason: 'header and message facts are distinct');
+
+    state.setFlag(PluginRegistry.switchKey(inline), false);
+    await settle(tester);
+    expect(plugins.header(context, newest: ticket), isEmpty);
+    expect(plugins.under(context, ticket).whereType<Text>(), isEmpty);
+    expect(registry.uninstall(inline.id), isTrue);
+    expect(plugins.composer(context), isEmpty);
+    expect(plugins.under(context, _message('Your code is 482913')).whereType<ActionChips>(), hasLength(1));
+  });
+
+  testWidgets('empty message slots never classify a visible bubble just to present an empty list', (tester) async {
+    ListPhone([]).install();
+    final menu = _Tickets(inline: false);
+    final plugins = ConversationPlugins(
+      thread: 7, people: () => const [Person(address: '70001')], registry: PluginRegistry([menu]),
+    );
+    final message = _message('Your ticket 4411 is ready');
+    await pumpScreen(tester, await loadSheet(tester), _Page(plugins, message), AppState());
+    final context = tester.element(find.byType(_Page));
+    expect(plugins.under(context, message), isEmpty);
+    expect(menu.asked, 0);
+    expect(plugins.message(context, message).single.label, 'Copy 4411');
+  });
 
   testWidgets('inline times wrap with large text and use the local 24-hour clock', (tester) async {
     tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;

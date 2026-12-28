@@ -312,7 +312,7 @@ class _SettingsSectionScreenState extends State<SettingsSectionScreen> {
     return ListenableBuilder(
       listenable: model,
       builder: (context, _) {
-        final all = settingsSections;
+        final all = settingsSectionsFor(widget.id);
         final section = settingsNamed(all, widget.id, model, filtered: true);
         // A section that is not here (another kind of device's, a plugin's that was switched off): Settings itself.
         // In the frame that is the list this page was opened from, so the page only has to go.

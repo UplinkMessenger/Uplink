@@ -116,7 +116,22 @@ core.PluginPage _facts(GhostPlugin p, PluginRegistry r, [AppState? app]) => (
   callsHere: app != null && Sms.callsHere,
 );
 
-core.PluginPageRule _page(GhostPlugin p, PluginRegistry r, [AppState? app]) => core.pluginPageRule(_facts(p, r, app));
+// A network can connect and a switch can move without a registry edit.
+// Compare the complete rule input on every use. A replacement plugin gets
+// a fresh entry and no cached page, callback or account is kept.
+final _rules = Expando<({core.PluginPage facts, core.PluginPageRule rule})>();
+
+core.PluginPageRule _page(GhostPlugin p, PluginRegistry r, [AppState? app]) {
+  final facts = _facts(p, r, app);
+  final previous = _rules[p];
+  if (previous != null && previous.facts == facts) return previous.rule;
+  final rule = core.pluginPageRule(facts);
+  _rules[p] = (facts: facts, rule: rule);
+  return rule;
+}
+
+final _areas = <core.PluginArea, String>{};
+String _group(core.PluginArea area) => _areas[area] ??= core.registryPreferences(area) ? 'preferences' : pluginPagesGroup;
 
 // Grouping is a property of the registered plugins, independent of the
 // open page. Keep only the last indexes and groups. Always use the live
@@ -127,7 +142,7 @@ List<(int, String)> _groups(List<core.PluginPage> facts) {
   final last = _lastGroups;
   if (last != null && listEquals(last.facts, facts)) return last.groups;
   final pages = core.registryPages(facts.map(core.pluginPageRule).toList());
-  final groups = [for (final i in pages.listed) (i, core.registryPreferences(facts[i].area) ? 'preferences' : pluginPagesGroup)];
+  final groups = [for (final i in pages.listed) (i, _group(facts[i].area))];
   _lastGroups = (facts: facts, groups: groups);
   return groups;
 }
@@ -146,41 +161,50 @@ List<SettingsSection> pluginPages([PluginRegistry? registry]) {
   final r = registry ?? PluginRegistry.instance;
   final plugins = r.plugins;
   final groups = _groups([for (final p in plugins) _facts(p, r)]);
-  return [
-    for (final (p, group) in groups.map((g) => (plugins[g.$1], g.$2)))
-      SettingsSection(
-        id: 'plugin-${p.id}',
-        label: p.settingsPage?.label ?? p.name,
-        icon: _icon(p),
-        hue: p.hue,
-        group: group,
-        when: (m) => _page(p, r, m.app).shown,
-        summary: (m) {
-          if (!r.isOn(p, AppStore(m.app))) return 'Off';
-          final n = p is NetworkPlugin ? p.connection : null;
-          return n != null ? networkSummary(n) : p.settingsPage?.summary?.call(r.prefsOf(p, AppStore(m.app))) ?? p.tagline;
-        },
-        page: (context, m) {
-          final on = r.isOn(p, AppStore(m.app));
-          return [
-            PaneSection(
-              description: p.settingsPage?.intro == null ? null : Text(p.settingsPage!.intro!),
-              children: [
-                SettingRow(
-                  key: ValueKey('plugin-page-switch-${p.id}'),
-                  icon: _icon(p),
-                  label: p.name,
-                  hint: p.scopeHint != null ? Text(p.scopeHint!) : on ? null : Text('Off. ${p.description}'),
-                  control: GlacierSwitch(checked: on, onCheckedChange: (yes) => switchPlugin(context, r, p, yes), ariaLabel: p.name),
-                ),
-              ],
-            ),
-            if (on) ...pluginOwnSettings(context, p, r, m.app),
-          ];
-        },
-      ),
-  ];
+  return [for (final (index, group) in groups) _section(plugins[index], r, group)];
 }
+
+/// A link from another page (Sounds → Quiet hours) needs just its own
+/// plugin's current visibility, summary and destination.
+SettingsSection? pluginSettingsPage(String id, SettingsModel model) {
+  final registry = PluginRegistry.instance;
+  final plugin = registry.plugins.where((p) => p.id == id).firstOrNull;
+  if (plugin == null || !_page(plugin, registry, model.app).listed) return null;
+  final section = _section(plugin, registry, _group(plugin.home.area));
+  return settingsHere(section, model) ? section : null;
+}
+
+SettingsSection _section(GhostPlugin p, PluginRegistry r, String group) => SettingsSection(
+      id: 'plugin-${p.id}',
+      label: p.settingsPage?.label ?? p.name,
+      icon: _icon(p),
+      hue: p.hue,
+      group: group,
+      when: (m) => _page(p, r, m.app).shown,
+      summary: (m) {
+        if (!r.isOn(p, AppStore(m.app))) return 'Off';
+        final n = p is NetworkPlugin ? p.connection : null;
+        return n != null ? networkSummary(n) : p.settingsPage?.summary?.call(r.prefsOf(p, AppStore(m.app))) ?? p.tagline;
+      },
+      page: (context, m) {
+        final on = r.isOn(p, AppStore(m.app));
+        return [
+          PaneSection(
+            description: p.settingsPage?.intro == null ? null : Text(p.settingsPage!.intro!),
+            children: [
+              SettingRow(
+                key: ValueKey('plugin-page-switch-${p.id}'),
+                icon: _icon(p),
+                label: p.name,
+                hint: p.scopeHint != null ? Text(p.scopeHint!) : on ? null : Text('Off. ${p.description}'),
+                control: GlacierSwitch(checked: on, onCheckedChange: (yes) => switchPlugin(context, r, p, yes), ariaLabel: p.name),
+              ),
+            ],
+          ),
+          if (on) ...pluginOwnSettings(context, p, r, m.app),
+        ];
+      },
+    );
 
 /// [p]'s icon for its row: a network's own mark, as Settings › Connections draws it, a pack's own picture, or its icon.
 Widget _icon(GhostPlugin p) {

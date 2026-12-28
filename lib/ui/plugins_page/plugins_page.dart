@@ -18,6 +18,7 @@ import 'dart:async';
 import '../../platform_info.dart';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -77,10 +78,30 @@ const String _store = 'store';
 const String _dev = 'dev';
 
 typedef _Results = ({
-  core.PluginShelves shelves, List<GhostPlugin> all,
+  core.PluginShelves shelves, List<GhostPlugin> all, Map<GhostPlugin, core.ShelfItem> items,
   List<GhostPlugin> every, List<GhostPlugin> found, String? shelf,
   List<GhostPlugin> fromDevelopers, List<GhostPlugin> inDevelopment, List<GhostPlugin> circled,
 });
+
+typedef _CardFacts = ({core.ShelfItem item, bool available, bool blocked, bool network, String? state, bool agreed});
+
+// Keep the core's indexes only. The same ids and placements can now refer
+// to different plugins, listings, versions, callbacks or translated names.
+typedef _ShelfOptions = ({bool market, bool appStore, bool storeAllowed, bool head, String? selected});
+({List<core.ShelfItem> items, _ShelfOptions options, List<int>? matches, core.PluginShelves shelves})? _lastShelf;
+
+core.PluginShelves _shelves(List<core.ShelfItem> items, _ShelfOptions options, List<int>? matches) {
+  final last = _lastShelf;
+  if (last != null && last.options == options && listEquals(last.items, items) && listEquals(last.matches, matches)) {
+    return last.shelves;
+  }
+  final shelves = core.pluginShelves(
+    items: items, market: options.market, appStore: options.appStore, storeAllowed: options.storeAllowed,
+    head: options.head, selected: options.selected, matches: matches,
+  );
+  _lastShelf = (items: items, options: options, matches: matches, shelves: shelves);
+  return shelves;
+}
 
 core.ShelfItem _shelfItem(GhostPlugin p, PluginStore store, PluginRegistry registry) => (
     id: p.id, area: p.home.area, group: core.PluginGroup.values.byName(p.shelf.name),
@@ -215,15 +236,27 @@ class _PluginsPageState extends State<PluginsPage> {
     return position == null ? null : every[position];
   }
 
-  core.ShelfActions _actions(GhostPlugin p) {
+  // Only the cards reuse a previous drawing decision. Menus and presses
+  // always ask the core again. No plugin, listing or account is retained.
+  static final _cards = Expando<({_CardFacts facts, core.ShelfActions actions})>();
+
+  core.ShelfActions _actions(GhostPlugin p, {core.ShelfItem? card}) {
     final network = p is NetworkPlugin ? p.connection : null;
-    final id = packIdOf(p.id);
-    return core.pluginActions(
-      item: _shelfItem(p, AppStore(AppState.of(context)), _registry), available: p.availableHere,
-      blocked: p is ListingPlugin && listingWhyNot(p) != null, network: p is NetworkPlugin,
-      signedIn: core.pluginDisconnect(network?.state.name, false),
-      agreed: p.source != PluginSource.dev || (id != null && InstalledPlugins.instance.mayTurnOnDev(id)),
+    final dev = p.source == PluginSource.dev;
+    final id = dev ? packIdOf(p.id) : null;
+    final _CardFacts facts = (
+      item: card ?? _shelfItem(p, AppStore(AppState.of(context)), _registry), available: p.availableHere,
+      blocked: p is ListingPlugin && listingWhyNot(p) != null, network: p is NetworkPlugin, state: network?.state.name,
+      agreed: !dev || (id != null && InstalledPlugins.instance.mayTurnOnDev(id)),
     );
+    final last = card == null ? null : _cards[p];
+    if (last != null && last.facts == facts) return last.actions;
+    final actions = core.pluginActions(
+      item: facts.item, available: facts.available, blocked: facts.blocked, network: facts.network,
+      signedIn: core.pluginDisconnect(facts.state, false), agreed: facts.agreed,
+    );
+    if (card != null) _cards[p] = (facts: facts, actions: actions);
+    return actions;
   }
 
   @override
@@ -281,7 +314,8 @@ class _PluginsPageState extends State<PluginsPage> {
     _registry.setOn(p, store, true);
   }
 
-  VoidCallback? _addOf(GhostPlugin p) => _actions(p).add == core.ShelfAction.none ? null : () => _add(p);
+  VoidCallback? _addOf(GhostPlugin p, {core.ShelfItem? card}) =>
+      _actions(p, card: card).add == core.ShelfAction.none ? null : () => _add(p);
 
   /// [p]'s switch from its page: a store pack's Remove asks and deletes it, a dev pack's Remove only switches it off
   /// (deleting it is Settings › Developer's), a built-in's is its switch.
@@ -504,21 +538,23 @@ class _PluginsPageState extends State<PluginsPage> {
   _Results _results(PluginStore store) {
     final all = _every();
     final query = _query.trim();
-    final shelves = core.pluginShelves(
-      items: [for (final item in all) _shelfItem(item, store, _registry)],
+    final items = Map<GhostPlugin, core.ShelfItem>.identity();
+    for (final p in all) {
+      items[p] = _shelfItem(p, store, _registry);
+    }
+    final shelves = _shelves([for (final p in all) items[p]!], (
       market: widget.market != null, appStore: StoreBuild.on, storeAllowed: !marketOnIphone,
       head: widget.head, selected: _shelf,
-      matches: query.isEmpty ? null : pluginHits(all, query),
-    );
+    ), query.isEmpty ? null : pluginHits(all, query));
     List<GhostPlugin> take(List<int> indices) => [for (final i in indices) all[i]];
     return (
-      shelves: shelves, all: all, every: take(shelves.every), found: take(shelves.found), shelf: shelves.selected,
+      shelves: shelves, all: all, items: items, every: take(shelves.every), found: take(shelves.found), shelf: shelves.selected,
       fromDevelopers: take(shelves.store), inDevelopment: take(shelves.dev), circled: take(shelves.circles),
     );
   }
 
   List<Widget> _page(BuildContext context, Tokens t, PluginStore store, _Results results, {required bool wide, GhostPlugin? open}) {
-    final (every: _, :found, :shelf, :fromDevelopers, :inDevelopment, :circled, :all, shelves: shown) = results;
+    final (every: _, :found, :shelf, :fromDevelopers, :inDevelopment, :circled, :all, :items, shelves: shown) = results;
     List<GhostPlugin> take(List<int> indices) => [for (final i in indices) all[i]];
     final featured = take(shown.featured);
     final added = take(shown.added);
@@ -535,7 +571,7 @@ class _PluginsPageState extends State<PluginsPage> {
           plugin: p,
           compact: compact,
           added: added.contains(p),
-          onAdd: _addOf(p),
+          onAdd: _addOf(p, card: items[p]!),
           onOpen: () => _openPlugin(p),
           onMenu: () => _cardMenu(p),
           wide: wide,

@@ -11,7 +11,7 @@ import '../../app/keep_running.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../app/native_client.dart';
-import '../../plugins/settings.dart' show pluginPages;
+import '../../plugins/settings.dart' show pluginSettingsPage;
 import '../../sms.dart';
 import '../../app/sounds.dart';
 import '../../store_build.dart';
@@ -140,7 +140,7 @@ List<SettingRow> _activitySwitches(AppState app) => [
 List<Widget> _sounds(BuildContext context, SettingsModel m, OpenSettingsSection openSection) {
   final s = Sounds.instance;
   final t = context.tokens;
-  final quiet = settingsNamed(pluginPages(), 'plugin-quiet', m);
+  final quiet = pluginSettingsPage('quiet', m);
   return [
     if (Sms.remote) ...[
       _NotificationSample(showMessage: m.app.flag('notif_preview')),

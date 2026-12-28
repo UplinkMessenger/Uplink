@@ -158,6 +158,41 @@ void main() {
     expect(settingsGroupLabel(pluginPagesGroup), 'Plugins');
   });
 
+  test('direct plugin links follow switches, fresh summaries, developer mode and removal', () {
+    final model = SettingsModel(state);
+    addTearDown(model.dispose);
+    final registry = PluginRegistry.instance;
+    final quiet = registry.plugins.firstWhere((p) => p.id == 'quiet');
+    SettingsSection? link(String id) {
+      final direct = pluginSettingsPage(id, model);
+      final listed = settingsNamed(pluginPages(), 'plugin-$id', model);
+      expect(direct?.id, listed?.id);
+      expect(direct?.group, listed?.group);
+      expect(direct?.summary?.call(model), listed?.summary?.call(model));
+      return direct;
+    }
+
+    state.set(PluginRegistry.switchKey(quiet), 'on');
+    state.set('plugin_quiet_hours', 'on');
+    expect(link('quiet')!.summary!(model), contains('Strangers quiet at night'));
+    state.set('plugin_quiet_everyone', 'on');
+    expect(link('quiet')!.summary!(model), contains('Quiet 10 PM–7 AM'));
+    state.set(PluginRegistry.switchKey(quiet), 'off');
+    expect(link('quiet')!.summary!(model), 'Off');
+    expect(link('performance'), isNull);
+    state.setFlag('dev_mode', true);
+    expect(link('performance')?.id, 'plugin-performance');
+    state.setFlag('dev_mode', false);
+    expect(link('performance'), isNull);
+    // Built-ins cannot be uninstalled. A registry for a different build
+    // may omit the plugin altogether, and a previously drawn link must go.
+    expect(registry.uninstall('quiet'), isFalse);
+    expect(link('quiet'), isNotNull);
+    PluginRegistry.instance = PluginRegistry(registry.plugins.where((p) => p.id != 'quiet'));
+    addTearDown(PluginRegistry.instance.dispose);
+    expect(link('quiet'), isNull);
+  });
+
   test('reopening Settings uses the current plugin order and fresh page callbacks', () {
     final registry = PluginRegistry.instance;
     final first = pluginPages(registry);

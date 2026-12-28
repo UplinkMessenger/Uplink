@@ -495,7 +495,9 @@ class PluginRegistry with ChangeNotifier {
 
   List<_Entry> _on(PluginStore store, [List<int>? candidates]) {
     final rows = candidates == null ? _entries : [for (final i in candidates) _entries[i]];
-    final active = core.windowIndexes([for (final e in rows) isOn(e.plugin, store)]);
+    final enabled = [for (final e in rows) isOn(e.plugin, store)];
+    if (!enabled.contains(true)) return const [];
+    final active = core.windowIndexes(enabled);
     return [for (final i in active) rows[i]];
   }
 
@@ -684,14 +686,25 @@ class PluginRegistry with ChangeNotifier {
   // Each registered callback has a host-side type as well as a slot name.
   // The requested type is known only here, the core selects the matching
   // positions in registry order. Recheck the live scope on each use.
-  Iterable<(_Entry, F)> _builders<F extends SlotFill>(Slot<Object?> slot, bool Function(GhostPlugin) active) sync* {
+  List<(_Entry, SlotFill)> _fills<F extends SlotFill>(Slot<Object?> slot) {
     final byType = _slots[slot] ??= <Type, List<(_Entry, SlotFill)>>{};
-    final fills = byType[F] ??= [
+    return byType[F] ??= [
       for (final row in core.registryFills(slot.name, [
         for (final e in _entries) [for (final fill in e.slots) fill is F ? fill.slot.name : null],
       ]))
         (_entries[row.entry], _entries[row.entry].slots[row.slot]),
     ];
+  }
+
+  /// Whether a place can be used at all. These inspect registrations, never
+  /// grants or switches. The callback still needs a live check in [_builders].
+  bool hasActions<P>(ActionSlot<P> slot) => _fills<ActionFill<P>>(slot).isNotEmpty;
+
+  bool hasWidgets<P>(WidgetSlot<P> slot, {GhostPlugin? except}) =>
+      _fills<WidgetFill<P>>(slot).any((row) => !identical(row.$1.plugin, except));
+
+  Iterable<(_Entry, F)> _builders<F extends SlotFill>(Slot<Object?> slot, bool Function(GhostPlugin) active) sync* {
+    final fills = _fills<F>(slot);
     final enabled = <_Entry, bool>{};
     for (final (entry, fill) in fills) {
       // An earlier callback may have uninstalled or replaced another entry.

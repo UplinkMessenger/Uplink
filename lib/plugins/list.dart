@@ -5,6 +5,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -322,10 +323,24 @@ class ListPlugins {
 
   int get othersCount => _sorted.others;
 
-  core.PluginListControls _controls(List<PluginSection> sections) => core.pluginListControls(
-    columns: sections.map(_column).toList(), counts: [for (final s in sections) countOf(s.id)],
-    others: _sorted.others, showOthers: othersShown(),
-  );
+  // Picking the rows, drawing the tabs and showing the hidden count can
+  // ask the same question in one build. Compare the actual inputs, since
+  // switches can change without a new sort and plugins can be reordered.
+  ({List<core.PluginColumn> columns, List<int> counts, int others, bool showOthers, core.PluginListControls result})? _lastControls;
+
+  core.PluginListControls _controls(List<PluginSection> sections) {
+    final columns = sections.map(_column).toList();
+    final counts = [for (final s in sections) countOf(s.id)];
+    final others = _sorted.others, showOthers = othersShown();
+    final last = _lastControls;
+    if (last != null && last.others == others && last.showOthers == showOthers &&
+        listEquals(last.columns, columns) && listEquals(last.counts, counts)) {
+      return last.result;
+    }
+    final result = core.pluginListControls(columns: columns, counts: counts, others: others, showOthers: showOthers);
+    _lastControls = (columns: columns, counts: counts, others: others, showOthers: showOthers, result: result);
+    return result;
+  }
 
   List<Conversation> pick(List<Conversation> all, String? section, {required bool searching}) {
     if (_sorted.at.isEmpty) {

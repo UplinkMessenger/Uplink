@@ -498,11 +498,13 @@ class _TldrDashboardState extends State<TldrDashboard> {
         })),
       );
     }
-    List<TldrCard> filtered(TldrWidget id) {
-      final options = _tileSlot(layout, id)?.options;
-      if (options == null) return cards;
-      return _tileRows(cards, DashboardFilter(options, day.now).accepts);
-    }
+    // Give panels with the same settings one view of this reading. Rebuild
+    // it on the next pass so a source change or a moving time window applies.
+    final hasBrief = layout.has(TldrWidget.brief);
+    final now = day.now;
+    final selections = <TldrOptions, List<TldrCard>>{};
+    List<TldrCard> filtered(TldrOptions options) =>
+        selections[options] ??= DashboardFilter(options, now).cards(cards);
     final index = {for (final c in cards) c.key: c};
     List<TldrCard> ofKeys(List<String> keys) => [for (final k in keys) ?index[k]];
     final view = core.dashboardThreads(
@@ -512,13 +514,13 @@ class _TldrDashboardState extends State<TldrDashboard> {
       }]),
       layout: layout.encode(),
       selection: _selection,
-      now: day.now.millisecondsSinceEpoch,
+      now: now.millisecondsSinceEpoch,
     )!;
     final scope = ofKeys(view.all);
     final unread = ofKeys(view.unread);
     final visible = ofKeys(view.visible);
     final selected = index[view.selected];
-    if (_editing == null && layout.has(TldrWidget.brief) && TickerMode.valuesOf(context).enabled) day.focusReplies(selected);
+    if (_editing == null && hasBrief && TickerMode.valuesOf(context).enabled) day.focusReplies(selected);
     final queue = ofKeys(view.queue);
     void mark(List<TldrCard> items) => unawaited(_mark(items, selected, unread));
     void browse() => setState(() => _select(core.TileAction.browse, card: scope.firstOrNull));
@@ -595,7 +597,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                     TldrCardView(
                       key: ValueKey(c.key),
                       card: c,
-                      selected: layout.has(TldrWidget.brief) && c == selected,
+                      selected: hasBrief && c == selected,
                       showMention: onlyMentions,
                       summary: onlyMentions ? null : day.summaryOf(c),
                       draft: _drafts[c.replyKey],
@@ -612,7 +614,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
       );
     }
 
-    late final panels = _projections.read(day.cards, layout, day.now);
+    late final panels = _projections.read(day.cards, layout, now);
     Widget projected(TldrSlot slot, Widget Function(_PanelRows rows) show) => FutureBuilder<_PanelRows>(
       key: ValueKey((panels, slot.key)),
       future: panels,
@@ -623,14 +625,14 @@ class _TldrDashboardState extends State<TldrDashboard> {
       final id = slot.id;
       final options = slot.options;
       final editing = _editing != null;
-      late final filter = DashboardFilter(options, day.now);
+      late final filter = DashboardFilter(options, now);
       late final items = filter.timeline(day.cards);
       // Keep the renderer exhaustive so a newly saved widget always has a view.
       return switch (id) {
         TldrWidget.brief => brief(slot),
         TldrWidget.mentions => inbox(),
         TldrWidget.unread => _Metrics(
-          cards: filtered(id),
+          cards: filtered(options),
           scope: widget.scope,
           source: _source,
           onChanged: _selectSource,
@@ -638,7 +640,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
         TldrWidget.upcoming => _Upcoming(day: day),
         TldrWidget.dms || TldrWidget.circles || TldrWidget.chats || TldrWidget.missed || TldrWidget.recent => _ConversationList(
           id: id,
-          cards: filtered(id),
+          cards: filtered(options),
           onPick: _pickConversation,
         ),
         TldrWidget.live || TldrWidget.seatingChart => _Live(day, editing),
@@ -649,10 +651,10 @@ class _TldrDashboardState extends State<TldrDashboard> {
         TldrWidget.contextZoom => Builder(builder: (context) => _contextZoom(context, items)),
         TldrWidget.linkEchoes => projected(slot, (rows) => _linkEchoes(context, rows.links(slot))),
         TldrWidget.replyBranches => projected(slot, (rows) => _replyBranches(context, rows.trees(slot))),
-        TldrWidget.topicTides => projected(slot, (rows) => _topicTides(context, rows.tides(slot), day.now)),
+        TldrWidget.topicTides => projected(slot, (rows) => _topicTides(context, rows.tides(slot), now)),
         TldrWidget.favorites => _favoritesPanel(day, filter, options, () => _configure(slot)),
         TldrWidget.drafts => _Drafts(
-          _tileRows(day.conversations, filter.accepts),
+          filter.cards(day.conversations),
           _drafts,
           (key) => setState(() => _drafts.remove(key)),
           options,
@@ -667,13 +669,13 @@ class _TldrDashboardState extends State<TldrDashboard> {
         )),
         TldrWidget.trending => projected(slot, (rows) => _Panel(id: id, child: _Topics(rows.topics(slot), options))),
         TldrWidget.followUps => projected(slot, (rows) => _FollowUps(rows.messages(slot), options, day)),
-        TldrWidget.activity => _Panel(id: id, child: _Pulse(items, day.now, options)),
+        TldrWidget.activity => _Panel(id: id, child: _Pulse(items, now, options)),
         TldrWidget.decisions => _Panel(
           id: id,
           child: Builder(builder: (context) => _Decisions(items, options, !editing && Summaries.chosen(day.app) && TickerMode.valuesOf(context).enabled)),
         ),
         TldrWidget.media => projected(slot, (rows) => _Media(rows.messages(slot), options)),
-        TldrWidget.frontPage => _FrontPage(cards: filtered(id), day: day, options: options, still: editing),
+        TldrWidget.frontPage => _FrontPage(cards: filtered(options), day: day, options: options, still: editing),
       };
     }
 
@@ -689,7 +691,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
         ),
         if (core.tileSummary(
           editing: _editing != null, visible: [for (final c in visible) day.summaryOf(c) != null],
-          brief: layout.has(TldrWidget.brief), mentions: layout.has(TldrWidget.mentions),
+          brief: hasBrief, mentions: layout.has(TldrWidget.mentions),
         ))
           Padding(
             padding: EdgeInsetsDirectional.only(start: t.space(1), top: t.space(3)),
@@ -838,7 +840,12 @@ class _ThreadList extends StatelessWidget {
   const _ThreadList();
 
   @override
-  Widget build(BuildContext context) => SliverList.list(children: context.dependOnInheritedWidgetOfExactType<_ThreadRows>()!.rows);
+  Widget build(BuildContext context) => SliverList.list(
+    // _ThreadWindow keeps every row mounted once keyboard focus enters.
+    // Until then a row has no editor or other offscreen state to retain.
+    addAutomaticKeepAlives: false,
+    children: context.dependOnInheritedWidgetOfExactType<_ThreadRows>()!.rows,
+  );
 }
 
 class _Head extends StatelessWidget {

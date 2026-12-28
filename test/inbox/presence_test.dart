@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/friends/presence.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/common/common.dart';
@@ -91,6 +92,20 @@ void main() {
     expect(inbox.presenceOfAddress('+1 (555) 123-0001')!.online, isTrue, reason: 'a text\'s person, on Telegram by their number');
     expect(inbox.presenceOfAddress('+15559990000'), isNull);
     expect(inbox.presenceOfAddress('signal:abc'), isNull, reason: 'a network not here');
+  });
+
+  test('a previously unknown number gains and loses a live network answer', () {
+    final net = _Net();
+    Inbox.instance = Inbox.of([net]);
+    addTearDown(() => Inbox.instance = null);
+    const number = '+1 (555) 123-0001';
+    expect(Presence.of(number), isNull);
+    net.numbers['15551230001'] = '42';
+    expect(Presence.of(number)?.online, isFalse);
+    net.online.add('42');
+    expect(Presence.of(number)?.online, isTrue);
+    net.numbers.clear();
+    expect(Presence.of(number), isNull);
   });
 
   testWidgets('a face shows a dot while its person is online, and loses it when they go', (tester) async {

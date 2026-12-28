@@ -263,6 +263,26 @@ class SettingsModel extends ChangeNotifier {
 
   core.SettingsReads _reads;
 
+  // Opening another section often produces the same sequence of answers.
+  // Reuse only the core's bookkeeping for each question, never a phone
+  // value. A refresh, reordered reply or live event can change any of the
+  // pending rounds even when the question name is unchanged.
+  static final _replies = <String, ({core.SettingsReads before, int round, core.SettingsReadResult result})>{};
+
+  core.SettingsReadResult _reply(String name, int round) {
+    final previous = _replies[name];
+    if (previous != null && previous.round == round) {
+      final before = previous.before;
+      if (before.round == _reads.round && before.started == _reads.started && before.developer == _reads.developer &&
+          listEquals(before.pending, _reads.pending) && listEquals(before.waiting, _reads.waiting)) {
+        return previous.result;
+      }
+    }
+    final result = core.settingsReadResult(state: _reads, name: name, round: round);
+    _replies[name] = (before: _reads, round: round, result: result);
+    return result;
+  }
+
   /// A refused answer also ends the initial wait.
   bool waiting(String what) => core.pageItem(_reads.waiting, what) != null;
 
@@ -314,7 +334,7 @@ class SettingsModel extends ChangeNotifier {
         // Android can deny one setting independently of all the others.
       }
       if (_gone) return;
-      final result = core.settingsReadResult(state: _reads, name: name, round: plan.next.round);
+      final result = _reply(name, plan.next.round);
       _reads = result.next;
       if (result.accept && answered) apply(value);
       if (result.notify) _answered();

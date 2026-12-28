@@ -99,6 +99,7 @@ class Inbox {
     final digits = lookup.digits;
     if (digits == null) return null;
     final seen = [for (final network in ready) ?network.presenceOfNumber(digits)];
+    if (seen.isEmpty) return null;
     final best = linkedBestSeen([for (final p in seen) (online: p.online, last: p.lastSeen?.microsecondsSinceEpoch)]);
     return best == null ? null : seen[best];
   }
