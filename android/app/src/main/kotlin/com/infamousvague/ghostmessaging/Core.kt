@@ -13,7 +13,11 @@ import java.nio.ByteOrder
 object Core {
     init {
         System.loadLibrary("uplink_core")
+        check(contract() != 0) { "The core library failed its contract check" }
     }
+
+    /** The ABI contract hash of the loaded native core library. */
+    external fun contract(): Int
 
     /** What the core's call [name] answers to [request]; null where it has none of that name. */
     private external fun call(name: String, request: ByteArray): ByteArray?
