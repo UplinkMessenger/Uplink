@@ -66,6 +66,9 @@ LucideIcon noteIcon(String note) {
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
   (['open plugins from settings'], Lucide.store),
+  (['hide chats behind a separate pin'], Lucide.lock),
+  (['receiving the same voice mms'], Lucide.mic),
+  (['when you first choose a username'], Lucide.atSign),
   (['in a linked chat'], Lucide.messageSquare),
   (['share encrypted parts of a file'], Lucide.folder),
   (['the optional torrents plugin'], Lucide.magnet),
