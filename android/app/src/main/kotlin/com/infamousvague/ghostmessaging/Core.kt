@@ -11,9 +11,13 @@ import java.nio.ByteOrder
  * since Flutter put it there; what goes in and comes out is written as native/core/src/wire.rs has it.
  */
 object Core {
+    // Matches `native/core/src/contract.rs` (`CONTRACT`). Update when moving the `native/core` pin.
+    private const val CONTRACT: UInt = 0x20e894c8u
+
     init {
         System.loadLibrary("uplink_core")
-        check(contract() != 0) { "The core library failed its contract check" }
+        val got = contract().toUInt()
+        check(got == CONTRACT) { "The core library contract mismatch: expected 0x${CONTRACT.toString(16)}, got 0x${got.toString(16)}" }
     }
 
     /** The ABI contract hash of the loaded native core library. */

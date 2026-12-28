@@ -98,13 +98,14 @@ flutter {
 }
 
 // The tests run on this computer's Java, so they need the core (native/core, Core.kt) built for it.
+val coreTargetDir = file("../../native/core/target")
 val coreForTests = tasks.register<Exec>("coreForTests") {
     workingDir = file("../../native/core")
-    commandLine("cargo", "build", "--quiet", "--profile", "quick", "--locked", "--no-default-features", "--features", "jni")
+    commandLine("cargo", "build", "--quiet", "--profile", "quick", "--locked", "--no-default-features", "--features", "jni", "--target-dir", coreTargetDir.path)
 }
 tasks.withType<Test>().configureEach {
     dependsOn(coreForTests)
-    val built = file("../../native/core/target/quick").path
+    val built = coreTargetDir.resolve("quick").path
     // A new Rust library can change test results even when the Kotlin classes are identical.
     inputs.file(file(built).resolve(System.mapLibraryName("uplink_core")))
     inputs.property("testHub", providers.environmentVariable("GHOST_TEST_HUB").orElse(""))
