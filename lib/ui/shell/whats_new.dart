@@ -65,6 +65,9 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['work apps now sync api keys'], Lucide.shieldCheck),
+  (['add or change a key for sentry'], Lucide.refreshCw),
+  (['circle invites and several settings pages'], Lucide.gauge),
   (['links to notion, sentry, vercel'], Lucide.link),
   (['change a status or take an issue'], Lucide.squarePen),
   (['pick how work links look'], Lucide.layoutList),
