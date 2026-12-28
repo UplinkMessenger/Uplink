@@ -201,6 +201,38 @@ void main() {
   });
 
   group('kept while the words and the choices stand', () {
+    testWidgets('disabled rules leave a cold store idle and clear an answer once connected', (tester) async {
+      _quietChannel();
+      final app = StartupChoices();
+      final store = AppStore(app);
+      final host = FakeHost({_hola: const DeviceTranslation('done', text: _hello, from: 'es')});
+      PluginRegistry.textHost = host;
+      final registry = PluginRegistry([const TranslatePlugin()]);
+      final shown = ShownStore(registry: registry);
+      try {
+        final before = shown.version;
+        for (var i = 0; i < 8; i++) {
+          expect(shown.of(_from(_hola, id: 'sms:$i'), store), isNull);
+        }
+        await tester.idle();
+        expect(shown.version, before, reason: 'no device watch or reset for plain text');
+        expect(host.asked, isEmpty);
+        registry.setOn(const TranslatePlugin(), store, true);
+        expect(shown.of(_from(_hola), store), isNull);
+        await tester.idle();
+        expect(shown.held('sms:1')?.text, _hello);
+        registry.setOn(const TranslatePlugin(), store, false);
+        expect(shown.of(_from(_hola), store), isNull);
+        await tester.idle();
+        expect(shown.held('sms:1'), isNull);
+        expect(host.asked, hasLength(1));
+        expect(app.starts, 0);
+      } finally {
+        shown.dispose();
+        await AppCore.beforeStart(app).end();
+      }
+    });
+
     testWidgets('an early translation survives account startup without starting it during layout', (tester) async {
       _quietChannel();
       final app = StartupChoices()..set('plugin_translate', 'on');
@@ -376,6 +408,34 @@ void main() {
   });
 
   group('inline translations', () {
+    testWidgets('a visible plain message can gain and lose its translation without reopening the chat', (tester) async {
+      _quietChannel();
+      final host = FakeHost({_hola: const DeviceTranslation('done', text: _hello, from: 'es')});
+      PluginRegistry.textHost = host;
+      PluginRegistry.instance = PluginRegistry([const TranslatePlugin()]);
+      final state = AppState();
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        Center(child: ShownWords(
+          facts: _from(_hola),
+          builder: (_, view) => Text(view?.bubble ?? _hola),
+        )),
+        state,
+      );
+      expect(find.text(_hola), findsOneWidget);
+      expect(host.asked, isEmpty);
+      state.set('plugin_translate', 'on');
+      await settle(tester);
+      expect(find.text(_hello), findsOneWidget);
+      expect(find.text(_hola), findsNothing);
+      state.set('plugin_translate', 'off');
+      await settle(tester);
+      expect(find.text(_hola), findsOneWidget);
+      expect(find.text(_hello), findsNothing);
+      expect(host.asked, hasLength(1));
+    });
+
     testWidgets('shows one version and toggles in both directions', (tester) async {
       _quietChannel();
       PluginRegistry.textHost = FakeHost({_hola: const DeviceTranslation('done', text: _hello, from: 'es')});

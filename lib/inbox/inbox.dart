@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show linkedUnset, linkedStartedHere, LinkedStop, linkedStop, LinkedSubset, linkedSubset, linkedPresenceQuery, linkedBestSeen, LinkedAdapter, linkedAdapters, LinkedLaunch, linkedLaunch, linkedStartAfter, linkedStartDue, linkedSwitch, linkedSettled, linkedRetired;
+import 'package:uplink_core/uplink_core.dart' show linkedUnset, linkedStartedHere, LinkedStop, linkedStop, LinkedSlot, LinkedSubset, linkedSubset, linkedPresenceQuery, linkedBestSeen, LinkedAdapter, linkedAdapters, LinkedLaunch, linkedLaunch, linkedStartAfter, linkedStartDue, linkedSwitch, linkedSettled, linkedRetired;
 
 import '../app_state.dart';
 import '../claude/claude_network.dart';
@@ -103,10 +103,26 @@ class Inbox {
     return best == null ? null : seen[best];
   }
 
+  // Rust selects by position. Check the live flags even when an adapter
+  // changed without a notification. Never share a mutable list with a caller.
+  List<LinkedSlot> _slots = const [];
+  final _subsets = <LinkedSubset, List<int>>{};
+
+  bool _unchanged() {
+    if (_slots.length != networks.length) return false;
+    for (var i = 0; i < networks.length; i++) {
+      final n = networks[i], slot = _slots[i];
+      if (slot.soon != n.soon || slot.official != n.official || slot.ready != (n.state == InboxState.ready)) return false;
+    }
+    return true;
+  }
+
   List<InboxNetwork> _subset(LinkedSubset which) {
-    final indices = linkedSubset(which, [
-      for (final n in networks) (soon: n.soon, official: n.official, ready: n.state == InboxState.ready),
-    ]);
+    if (!_unchanged()) {
+      _slots = [for (final n in networks) (soon: n.soon, official: n.official, ready: n.state == InboxState.ready)];
+      _subsets.clear();
+    }
+    final indices = _subsets[which] ??= linkedSubset(which, _slots);
     return [for (final i in indices) networks[i]];
   }
 

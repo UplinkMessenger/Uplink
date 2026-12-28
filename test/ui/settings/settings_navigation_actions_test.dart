@@ -50,6 +50,105 @@ void main() {
     Voice.instance.session = null;
   });
 
+  testWidgets('a settings change takes one fresh snapshot of compared sources', (tester) async {
+    var value = 'first';
+    final reads = <String>[];
+    final events = ValueNotifier(0);
+    List<SettingsSection> source() => const [];
+    SettingsSources.add(source, watch: [events], of: (_) {
+      reads.add(value);
+      return [value];
+    });
+    addTearDown(() {
+      SettingsSources.remove(source);
+      events.dispose();
+    });
+    model.start(readPhone: false);
+    await settle(tester);
+    reads.clear();
+    var updates = 0;
+    model.addListener(() => updates++);
+    value = 'second';
+    app.setFlag('settings_all_plugins', true);
+    expect(reads, ['second']);
+    expect(updates, 1);
+    events.value++;
+    await tester.pump();
+    expect(updates, 1, reason: 'the source still shows the same value');
+    value = 'third';
+    events.value++;
+    await tester.pump();
+    expect(updates, 2);
+    expect(reads.last, 'third');
+  });
+
+  testWidgets('phone replies that land together publish one snapshot while a slow permission stays pending', (tester) async {
+    final number = Completer<String>();
+    final key = Completer<String>();
+    final permission = Completer<Map<String, bool>>();
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method == 'ownNumber') return number.future;
+      if (call.method == 'e2eMine') return key.future;
+      if (call.method == 'status') return permission.future;
+      return null;
+    });
+    model.start();
+    await settle(tester);
+    expect(model.waiting('ownNumber'), isTrue);
+    expect(model.waiting('myKey'), isTrue);
+    final replies = <(String?, String?, bool)>[];
+    model.addListener(() => replies.add((model.ownNumber, model.myKey, model.waiting('status'))));
+    number.complete('+15550100111');
+    key.complete('new key');
+    await tester.pump();
+    expect(replies, [('+15550100111', 'new key', true)]);
+    permission.complete({'isDefault': false, 'contacts': false, 'notifications': true, 'phone': false});
+    await tester.pump();
+    expect(replies, [('+15550100111', 'new key', true), ('+15550100111', 'new key', false)]);
+    expect(model.status?.notifications, isTrue);
+  });
+
+  test('a renamed plugin moves alphabetically and a replacement with the same label takes its place', () {
+    SettingsSection tool(String label) => SettingsSection(
+      id: 'dial', label: label, icon: const SizedBox(), hue: 'blue', group: pluginPagesGroup, page: (_, _) => [Text(label)],
+    );
+    final other = _extra(1);
+    final old = tool('Zed');
+    expect(SettingsSources.around([old, other]), [other, old]);
+    final renamed = tool('Analog');
+    expect(SettingsSources.around([renamed, other]), [renamed, other]);
+    final updated = tool('Analog');
+    expect(SettingsSources.around([updated, other]).first, same(updated));
+  });
+
+  test('a reused destination id still opens its latest visible page after a source changes', () {
+    var visible = false;
+    SettingsSection part(String label, {bool Function(SettingsModel)? when, SettingsWhere where = SettingsWhere.everywhere}) =>
+        SettingsSection(id: 'tools', label: label, icon: const SizedBox(), hue: 'blue', group: 'app', page: (_, _) => [Text(label)], when: when, where: where);
+    final fallback = part('Default');
+    final first = [part('First', when: (_) => visible), fallback];
+    expect(settingsNamed(first, 'tools', model), same(fallback));
+    visible = true;
+    expect(settingsNamed(first, 'tools', model), same(first.first));
+    final replacement = part('Replacement');
+    expect(settingsNamed([replacement, fallback], 'tools', model), same(replacement));
+    final desktop = part('On a computer', where: SettingsWhere.computer);
+    expect(settingsNamed([desktop, fallback], 'tools', model), same(fallback));
+    expect(settingsNamed([_extra(1), replacement], 'tools', model), same(replacement));
+
+    SettingsSection folder(SettingsSection child) => settingsFolded(
+      id: 'group', label: 'Group', icon: const SizedBox(), hue: 'blue', group: 'app', parts: [child],
+    );
+    expect(folder(fallback).when, isNull);
+    visible = false;
+    final conditional = folder(first.first);
+    expect(settingsHere(conditional, model), isFalse);
+    visible = true;
+    expect(settingsHere(conditional, model), isTrue);
+    expect(settingsHere(folder(desktop), model), isFalse);
+    expect(folder(replacement).when, isNull);
+  });
+
   testWidgets('a newer update event and paired-computer list survive slow initial settings reads', (tester) async {
     final update = Completer<Map<String, dynamic>>();
     final computers = Completer<List<Map<String, String>>>();

@@ -105,7 +105,7 @@ String settingsGroupLabel(String group) => switch (group) {
 /// Collect the platform sources before grouping them. In particular, "phone"
 /// is a provider on desktop and a collection of Android controls on mobile.
 List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
-  final all = SettingsSources.around([...pluginsSettings(), ..._sectionsEach()], here: here);
+  final all = SettingsSources.around([...pluginsSettings(), ..._builtIns], here: here);
   final each = {for (final s in all) s.id: s};
   final inputs = [for (final s in all) settingsInfo(s)];
   final browser = Sms.browser;
@@ -116,8 +116,16 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
     plan = _lastCatalog = (inputs: inputs, here: here, browser: browser, places: pages, links: links);
   }
   final places = plan.places, linksByParent = plan.links;
+  // A linked part appears both on its parent's page and in the catalog for
+  // search and deep links. Share the same descriptor for those two uses.
+  final parts = List<SettingsSection?>.filled(places.length, null);
+  SettingsSection part(int index) {
+    final place = places[index];
+    return parts[index] ??= each[place.id]!.within(place.inside, apart: place.apart);
+  }
+
   List<SettingsSection> children(String id) => [
-    for (final i in linksByParent[id] ?? const <int>[]) each[places[i].id]!.within(id, apart: places[i].apart),
+    for (final i in linksByParent[id] ?? const <int>[]) part(i),
   ];
 
   SettingsSection folder(String id, String label, LucideIcon icon, String group) =>
@@ -151,20 +159,31 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
     _ => each[id]!,
   };
   return [
-    for (final p in places)
+    for (final (i, p) in places.indexed)
       if (p.inside.isEmpty)
         listed(p.id)
       else if (p.id == 'privacy')
         SettingsSection(id: p.id, label: 'Privacy', icon: _icon(Lucide.shieldCheck), hue: 'graphite', group: 'system',
           listed: false, inside: p.inside, page: (_, _) => const [])
       else
-        each[p.id]!.within(p.inside, apart: p.apart),
+        part(i),
   ];
 }
 
-core.InspectionBuild get _platform => core.inspectionBuild(
-  browser: Sms.browser, web: PlatformInfo.isWeb, remote: Sms.remote, store: StoreBuild.on,
-);
+final _builds = <({bool browser, bool web, bool remote, bool store}), core.InspectionBuild>{};
+core.InspectionBuild get _platform {
+  final key = (browser: Sms.browser, web: PlatformInfo.isWeb, remote: Sms.remote, store: StoreBuild.on);
+  return _builds[key] ??= core.inspectionBuild(browser: key.browser, web: key.web, remote: key.remote, store: key.store);
+}
+
+// The app's own descriptors use only these two platform choices at creation.
+// Their labels are translated on read, and their when, summary and page
+// callbacks read current state. External sections are collected afresh.
+final _builtInPages = <(bool, bool), List<SettingsSection>>{};
+List<SettingsSection> get _builtIns {
+  final platform = _platform;
+  return _builtInPages.putIfAbsent((platform.rcs, platform.aboutEverywhere), _sectionsEach);
+}
 
 core.SettingsPhoneMenu get _phoneMenu => core.settingsPhoneMenu(
   remote: Sms.remote, store: StoreBuild.on, textsOff: Sms.textsOff, standalone: Sms.standalone,

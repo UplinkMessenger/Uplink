@@ -166,13 +166,17 @@ class InboxChatRow extends StatelessWidget {
   final VoidCallback? onMenu;
   final bool selected;
 
+  // A change to a chat replaces its immutable record. A hover or a change
+  // elsewhere in the list can reuse this record's conversation and caption.
+  static final _rows = Expando<Conversation>();
+
   @override
   Widget build(BuildContext context) {
+    final network = Inbox.instance.named(chat.network);
     if (chat.avatar == null && !chat.group && (chat.network == 'slack' || chat.network == 'discord')) {
-      final helper = Inbox.instance.named(chat.network);
-      if (helper is AccountHelper) helper.requestChatFace(chat.id);
+      if (network is AccountHelper) network.requestChatFace(chat.id);
     }
-    final c = Conversation(
+    final c = _rows[chat] ??= Conversation(
       // The row draws from the conversation alone; the id is only for keys.
       id: -(chat.id.hashCode & 0x3fffffff) - 1,
       date: chat.date,
@@ -182,7 +186,6 @@ class InboxChatRow extends StatelessWidget {
       error: false,
       archived: false,
     );
-    final network = Inbox.instance.named(chat.network);
     // Its network's mark on the corner of the face, so a Telegram or Bluesky chat among the texts says what it is. One
     // person's chats put together wear the mark of where their next message goes (lib/inbox/merged_chats.dart).
     // The Claude chat's face is Claude's own mark already: no mark on its corner.

@@ -443,6 +443,22 @@ void main() {
     });
   }
 
+  testWidgets('an in-place group change keeps the draft when the previous destination accepts it', (t) async {
+    await open(t, person: groupWriter, draft: 'New meeting point');
+    final pending = phone.sending = Completer<void>();
+    await tap(t, _key('send'));
+    expect(phone.args('sendGmGroup').single['conv'], groupWriter.gmGroup);
+    const other = Person(address: _mayaAddress, name: 'Maya', gmGroup: 'gm:shortcut:other');
+    t.widget<ThreadScreen>(find.byType(ThreadScreen)).people[0] = other;
+    pending.complete();
+    await settle(t);
+    expect(words(t), 'New meeting point');
+    await tap(t, _key('send'));
+    expect(phone.args('sendGmGroup').map((args) => args['conv']), [groupWriter.gmGroup, other.gmGroup]);
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
   testWidgets('a Google group text retry removes the failed copy only after acceptance', (t) async {
     await open(t, person: groupWriter, lines: [_line('Keep this group', state: 'failed')]);
     final pending = phone.sending = Completer<void>();

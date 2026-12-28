@@ -57,6 +57,22 @@ class SettingsModel extends ChangeNotifier {
   }
 
   final AppState app;
+
+  // Only cache the device rule and matching positions. A section with the
+  // same id can arrive with a different visibility check or page factory.
+  final _eligible = <(String, SettingsWhere, bool, bool), bool>{};
+  List<String> _ids = const [];
+  final _named = <String, List<int>>{};
+
+  List<int> _positions(List<SettingsSection> all, String id) {
+    final ids = [for (final s in all) s.id];
+    if (!listEquals(_ids, ids)) {
+      _ids = ids;
+      _named.clear();
+    }
+    return _named[id] ??= core.inspectionNamed(ids, id);
+  }
+
   SmsStatus? status;
   String? ownNumber;
   UpdateState update = const UpdateState();
@@ -157,7 +173,8 @@ class SettingsModel extends ChangeNotifier {
   /// message ([SettingsSources.add]'s `of`), and what makes summaries, of each one made and each step of a model's
   /// download, whose cards in Settings › Messages draw themselves again.
   static List<Listenable> get compared => [...SettingsSources.compared, Summaries.instance, Qwen.instance];
-  List<Object?> _facts() => [...SettingsSources.facts(this), oldModelsKept];
+  List<Object?>? _drawingFacts;
+  List<Object?> _facts() => _drawingFacts ?? [...SettingsSources.facts(this), oldModelsKept];
 
   // The same model can later be shared by the index or another section.
   void startPhone() {
@@ -179,6 +196,19 @@ class SettingsModel extends ChangeNotifier {
     if (!_gone) notifyListeners();
   }
 
+  // A batch of phone replies often resolves together. Apply every reply in
+  // order, but take one snapshot of the networks, models and rows for them.
+  // A slow permission or paired-device lookup gets its own notification.
+  bool _answerQueued = false;
+
+  void _answered() {
+    if (_answerQueued) return;
+    _answerQueued = true;
+    scheduleMicrotask(() {
+      if (_answerQueued) _say();
+    });
+  }
+
   /// Whether anything had gone or come by a route when the pages were last told to draw again. That is all they show of
   /// it: Lately, which shows what each message changes, draws itself again (routesLatelyPage).
   bool _used = false;
@@ -190,11 +220,19 @@ class SettingsModel extends ChangeNotifier {
 
   @override
   void notifyListeners() {
+    _answerQueued = false;
     _used = _usedNow;
-    _shown = _shows;
-    _said.clear();
-    _toldAt = clock.now();
-    _look?.drawn();
+    // Both the phone comparison and the watched-source comparison need
+    // the same snapshot. Release it before callbacks can change anything.
+    _drawingFacts = _facts();
+    try {
+      _shown = _shows;
+      _said.clear();
+      _toldAt = clock.now();
+      _look?.drawn();
+    } finally {
+      _drawingFacts = null;
+    }
     super.notifyListeners();
   }
 
@@ -279,7 +317,7 @@ class SettingsModel extends ChangeNotifier {
       final result = core.settingsReadResult(state: _reads, name: name, round: plan.next.round);
       _reads = result.next;
       if (result.accept && answered) apply(value);
-      if (result.notify) _say();
+      if (result.notify) _answered();
     }
 
     final sms = Sms.instance;
@@ -383,6 +421,19 @@ abstract final class SettingsSources {
   // Only cache the plan. Widget factories supplied by a plugin or a
   // device can change even when its position and label are unchanged.
   static ({List<core.SettingsSectionInfo> inputs, bool computer, bool store, List<String> order})? _lastOrder;
+  static final _folders = <String, ({List<core.SettingsVisibility> parts, bool store, bool always})>{};
+  static final _pluginLabels = <String, ({String label, String folded})>{};
+
+  // Both ordering and grouping need the folded label. Match the translated
+  // text as well as the plugin id, so a language change takes effect at once.
+  static String _pluginLabel(SettingsSection section) {
+    final label = section.label;
+    final previous = _pluginLabels[section.id];
+    if (previous != null && previous.label == label) return previous.folded;
+    final folded = fold(label);
+    _pluginLabels[section.id] = (label: label, folded: folded);
+    return folded;
+  }
 
   /// [own], with every source's sections before and after it, and those not for this kind of device ([here]: a
   /// computer where the phone is reached through a link, a phone otherwise) left out.
@@ -396,6 +447,8 @@ abstract final class SettingsSources {
     if (plan == null || plan.computer != computer || plan.store != StoreBuild.on || !listEquals(plan.inputs, inputs)) {
       final order = core.settingsOrder(sections: inputs, computer: computer, store: StoreBuild.on);
       plan = _lastOrder = (inputs: inputs, computer: computer, store: StoreBuild.on, order: order);
+      _folders.clear();
+      _pluginLabels.removeWhere((id, _) => !each.containsKey(id));
     }
     return [for (final id in plan.order) each[id]!];
   }
@@ -404,7 +457,7 @@ abstract final class SettingsSources {
 core.SettingsSectionInfo settingsInfo(SettingsSection section, {String home = ''}) => (
   id: section.id,
   group: section.group,
-  label: section.group == pluginPagesGroup ? fold(section.label) : '',
+  label: section.group == pluginPagesGroup ? SettingsSources._pluginLabel(section) : '',
   device: section.where.name,
   home: home,
 );
@@ -475,7 +528,7 @@ SettingsSection? settingsFirst(Iterable<SettingsSection> sections) {
 
 /// Keep the visibility callbacks lazy. They can read platform state.
 SettingsSection? settingsNamed(List<SettingsSection> all, String id, SettingsModel model, {bool filtered = false}) {
-  for (final i in core.inspectionNamed([for (final s in all) s.id], id)) {
+  for (final i in model._positions(all, id)) {
     final section = all[i];
     if (filtered ? (section.when?.call(model) ?? true) : settingsHere(section, model)) return section;
   }
@@ -484,7 +537,9 @@ SettingsSection? settingsNamed(List<SettingsSection> all, String id, SettingsMod
 
 /// Whether [s] is in Settings on this device as [model] stands: for its kind of device, in this build, and its [when].
 bool settingsHere(SettingsSection s, SettingsModel model) {
-  if (!core.settingsEligible(id: s.id, device: s.where.name, computer: Sms.remote, store: StoreBuild.on)) return false;
+  final key = (s.id, s.where, Sms.remote, StoreBuild.on);
+  final eligible = model._eligible[key] ??= core.settingsEligible(id: s.id, device: s.where.name, computer: Sms.remote, store: StoreBuild.on);
+  if (!eligible) return false;
   return s.when?.call(model) ?? true;
 }
 
@@ -492,17 +547,19 @@ bool settingsHere(SettingsSection s, SettingsModel model) {
 /// keeps its own page and is reached through a row in the group.
 SettingsSection settingsFolded({required String id, required String label, required Widget icon, required String hue, required String group, required List<SettingsSection> parts}) {
   List<SettingsSection> present(SettingsModel m) => [for (final p in parts) if (settingsHere(p, m)) p];
-  final always = core.settingsUnconditional(
-    [for (final part in parts) (id: part.id, device: part.where.name, conditional: part.when != null)],
-    StoreBuild.on,
-  );
+  final inputs = [for (final part in parts) (id: part.id, device: part.where.name, conditional: part.when != null)];
+  var plan = SettingsSources._folders[id];
+  if (plan == null || plan.store != StoreBuild.on || !listEquals(plan.parts, inputs)) {
+    final always = core.settingsUnconditional(inputs, StoreBuild.on);
+    plan = SettingsSources._folders[id] = (parts: inputs, store: StoreBuild.on, always: always);
+  }
   return SettingsSection(
     id: id,
     label: label,
     icon: icon,
     hue: hue,
     group: group,
-    when: always ? null : (m) => present(m).isNotEmpty,
+    when: plan.always ? null : (m) => parts.any((part) => settingsHere(part, m)),
     summary: (m) => switch (id) {
       'you' => _profileName(),
       'alerts' when m.status?.notifications == false => 'Off in Android',
@@ -520,7 +577,7 @@ String _profileName() {
 
 /// Follow nested destinations such as Devices > This phone > Android.
 String? settingsOwner(List<SettingsSection> sections, String? id) =>
-    core.settingsOwner([for (final section in sections) (id: section.id, parent: section.inside)], id);
+    id == null ? null : core.settingsOwner([for (final section in sections) (id: section.id, parent: section.inside)], id);
 
 List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<SettingsSection> parts, {String? title}) {
   if (parts.length == 1 && !parts.single.apart && parts.single.screen == null) return parts.single.page(context, model);

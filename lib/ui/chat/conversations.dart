@@ -52,7 +52,7 @@ import '../../voice/voice.dart';
 import '../../wallet/pay_card.dart' show walletPreview;
 import '../account/account_screens.dart' show ChangePasswordScreen, ShowWordsScreen;
 import '../people/blocking.dart';
-import '../common/boned.dart' show BonedText, boneWords;
+import '../common/boned.dart' show Boned, BonedText, boneWords;
 import 'chat_settings.dart' show ChatSettingsScreen;
 import '../circles/circle_face.dart';
 import '../circles/circle_invite_card.dart' show circleInviteRows;
@@ -578,7 +578,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// their rows show, as the networks are ([_inboxNow]). A task under way says what it is doing every 2.5 seconds,
   /// which no row says, and each saying drew the whole list again (the sixth performance audit, list33).
   late final Look _assisting;
-  List<Object?> _assistantsNow() => [
+  List<Object?> _assistantsNow() => _drawnBesides == null ? const [] : [
         AppCore.clock().day,
         for (final n in ClaudeNetwork.visible) ...[n.id, ChatsSeen(n.shownChats), ChatsSeen(n.archivedChats), n.localList('pinned')],
       ];
@@ -667,9 +667,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   }
 
   Sorted _sort() {
+    final all = _all;
+    // The archive and a still-loading phone have no plugin sections. Clear any
+    // previous classification without preparing facts for every linked chat.
+    if (widget.archived || all == null) return _plugins.sort(null);
     final networkSpam = <String, bool>{};
-    return _plugins.sort(widget.archived ? null : _all,
-        chats: widget.archived ? const [] : _chatFacts(networkSpam), networkSpam: networkSpam);
+    return _plugins.sort(all, chats: _chatFacts(networkSpam), networkSpam: networkSpam);
   }
 
   /// What this list shows of the spaces: the newest message, the counts and how many are in the call of each space of
@@ -687,14 +690,22 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     }
   }
 
+  // Both the tab badge and its voice listener need this same snapshot during
+  // a build. Never retain it between builds or across a voice notification.
+  List<bool>? _liveCircles;
+  List<bool> _circlesInVoice() => [for (final c in Circles.instance.all) Circles.instance.liveSpaces(c).isNotEmpty];
+
   List<Object?> _spokenNow() {
+    // The listener is installed before the first build knows if there is a rail.
+    // Capture its initial snapshot in drawn(), with the right tab and circles.
+    if (_drawnBesides == null) return const [];
     final v = Voice.instance, tab = _section == circlesTab;
     return [
       AppCore.clock().day,
       // By their ids: whoever was heard from last is put at the end of the friends.
       for (final b in _orderedContacts()) (b.id, b.state, b.name, b.username, b.picture),
       ...Groups.instance.all,
-      if (!_railed) for (final c in Circles.instance.all) Circles.instance.liveSpaces(c).isNotEmpty,
+      if (!_railed) ...(_liveCircles ?? _circlesInVoice()),
       for (final c in [...v.channels, if (tab) for (final c in Circles.instance.all) ...c.channels])
         if (!c.hangout) ...[
           c.seed,
@@ -825,7 +836,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   /// The plugins supply their tags. The core puts each row in its tabs and hands the list back in order.
   int _showList(Sorted sorted, {int? countAt}) {
-    final codes = !widget.archived && _codesHost != null;
+    late final codes = !widget.archived && _codesHost != null;
     final sources = _sources;
     if (countAt == null) _stamps = {for (final n in sources) n: n.stamp};
     return _list.show(
@@ -956,10 +967,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// whether whoever wrote is a contact, a group, unread, muted, and whether the newest message is this account's.
   List<({String key, MessageFacts facts})> _chatFacts(Map<String, bool> networkSpam) {
     final chats = <({String key, MessageFacts facts})>[];
-    final checkSpam = _spamHost != null;
+    late final checkSpam = _spamHost != null;
     for (final n in Inbox.instance.ready) {
-      final trusted = checkSpam ? n.localList('notspam') : const <String>{};
       final shown = n.shownChats;
+      if (shown.isEmpty) continue;
+      final trusted = checkSpam ? n.localList('notspam') : const <String>{};
       final rows = core.screenNetworkRows([
         for (final c in shown) (
           network: c.network, id: c.id, workspace: workspaceOnly(c), stranger: c.stranger,
@@ -1233,7 +1245,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       // Counted by how many circles have anyone in voice now, and the invites not yet answered or put off. Not under
       // the rail, which shows the circles itself; their invites are then atop Messages.
       if (!AppShell.railOf(context)) (id: circlesTab, icon: Lucide.circleDot, label: 'Circles', count: core.listCircleCount(
-        live: [for (final c in Circles.instance.all) Circles.instance.liveSpaces(c).isNotEmpty],
+        live: _liveCircles = _circlesInVoice(),
         invites: [for (final i in Circles.instance.invites) i.later],
         offers: [for (final o in Circles.instance.blends.offers) o.later],
       )),
@@ -1241,17 +1253,17 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final kinds = _plugins.kinds;
     // The chats the Human check holds, a line in the filter's menu (lib/plugins/human_check.dart): the button is there
     // for them even where no plugin has a kind.
-    final held = heldCount(Inbox.instance);
-    if (tabs == null && kinds.isEmpty && held == 0) return null;
+    if (tabs == null && kinds.isEmpty && heldCount(Inbox.instance) == 0) return null;
     final only = core.listOnlySection(section: _section, hidden: ListPlugins.hiddenView, kinds: [for (final k in kinds) k.id]);
     return Padding(
       // From the search field's edge, which is the cards' edge too.
       padding: t.graphite ? const EdgeInsets.symmetric(horizontal: 10) : EdgeInsetsDirectional.fromSTEB(t.space(2), 0, t.space(2), t.space(2)),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _heldWatched((context) {
-          final filter = kinds.isEmpty && heldCount(Inbox.instance) == 0
+          final held = heldCount(Inbox.instance);
+          final filter = kinds.isEmpty && held == 0
               ? null
-              : FilterButton(hidden: _plugins.hiddenCount + heldCount(Inbox.instance), only: only, rows: (context) => _filterRows(kinds));
+              : FilterButton(hidden: _plugins.hiddenCount + held, only: only, rows: (context) => _filterRows(kinds));
           final theme = context.dependOnInheritedWidgetOfExactType<InboxBarTheme>();
           if (t.graphite && tabs != null && theme == null) {
             return SplitInboxSelector(tabs: tabs, filter: filter);
@@ -1724,6 +1736,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       _spoken.drawn();
       return page;
     } finally {
+      _liveCircles = null;
       _building = false;
     }
   }
@@ -2783,6 +2796,20 @@ class ConversationRow extends StatelessWidget {
   final bool selecting;
   final bool selected;
 
+  // Loading rows use the same card and text layout. Boned already excludes touch,
+  // keyboard, semantics and hover, so none of their controls are needed yet.
+  Widget _target(BuildContext context, Widget Function(BuildContext, PressState) content) {
+    if (Boned.within(context)) return content(context, const PressState(disabled: true));
+    return MenuTarget(open: onSecondary ?? onLongPress, child: GestureDetector(
+      onLongPress: onLongPress,
+      child: GlacierPressable(
+        onPressed: onPress,
+        semanticLabel: selecting ? '${conversation.title}, ${selected ? 'selected' : 'not selected'}' : null,
+        builder: content,
+      ),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -2790,131 +2817,123 @@ class ConversationRow extends StatelessWidget {
     final unread = c.unread;
     if (isBevelChrome(t)) return _dialup(context, t);
     final face = t.lenOf(t.graphite ? '2.1875rem' : '3rem');
-    return MenuTarget(open: onSecondary ?? onLongPress, child: GestureDetector(
-      onLongPress: onLongPress,
-      // A press with the other button, as a computer's lists have it, where a phone has a long press.
-      child: GlacierPressable(
-        onPressed: onPress,
-        semanticLabel: selecting ? '${c.title}, ${selected ? 'selected' : 'not selected'}' : null,
-        // Each conversation is a card, and the one chosen (the one open on a computer, the ones ticked on a phone)
-        // wears a line round it in the page's ink, white on the dark page. The line's room is always kept, so choosing
-        // one moves nothing.
-        //
-        // Uplink's own look rules its rows instead (`--app-rows: rule`, ink.css; Matt, 2026-12-03, choosing the
-        // Graphite look): flat on the list's tone, the chosen row a solid fill, one under
-        // the pointer a fainter fill. That fill is a card with soft corners, a hair in from the list's sides, and no
-        // line between the rows; a row is
-        // as tall as it was, its words where they were.
-        builder: (context, state) {
-          final ruled = t.raw('app-rows')?.trim() == 'rule';
-          final fill = selected && (t.graphite || t.raw('app-selection-mark') != null) ? t.selection : !ruled
-              ? t.color(state.pressed ? 'app-paper-3' : 'app-paper-2')
-              : (selected || state.pressed ? t.color('app-paper-2') : null);
-          final inset = t.lenOf(t.graphite ? '0.5625rem' : '0.375rem');
-          // The open chat's ground is the list's one mark, and travels to the next chat opened (lib/ui/motion/).
-          // Ticked rows are many, and each keeps its own.
-          final marked = ruled && !selecting;
-          final row = Container(
-            foregroundDecoration: ruled ? t.rowMark(selected, lookCorner(t, '0.75rem')) : null,
-            decoration: ruled
-                ? BoxDecoration(color: marked && selected ? null : fill)
-                : BoxDecoration(
-                    color: fill,
-                    // Its corners under the look's radius scale (square in Dial-Up), and in a look that rules its
-                    // shapes (Sharp) a line round the card where Uplink keeps the room for one clear.
-                    borderRadius: BorderRadius.circular(lookCorner(t, '1rem')),
-                    border: Border.all(color: selected ? t.color('app-ink') : (lookRim(t) == null ? const Color(0x00000000) : t.color('glacier-border-subtle')), width: 2),
-                  ),
-            padding: t.graphite ? const EdgeInsetsDirectional.fromSTEB(10, 9, 10, 9) : ruled ? EdgeInsetsDirectional.fromSTEB(t.space(4) - inset, t.space(3) - 1, t.space(4) - inset, t.space(3) - 1) : EdgeInsets.symmetric(horizontal: t.space(3) - 2, vertical: t.space(3) - 2),
-            child: Row(
-              children: [
-                if (selecting)
-                  PickMark(
-                    on: selected, side: face, ground: t.chosen, edge: t.color('app-ink-4'), line: 2,
-                    // In whichever of black and white reads on it: Graphite's picked ground is nearly white.
-                    tick: PickTick(on: selected, size: 22, width: 2.6, color: inkOn(t.chosen), child: AppIcon(Lucide.check, size: 22, strokeWidth: 2.6, wash: false, color: inkOn(t.chosen))),
-                  )
-                else
-                  MotionCue(
-                    key: ValueKey(c.id),
-                    value: selected,
-                    enabled: selected,
-                    cue: Cue.pulse,
-                    child: this.face?.call(face) ?? Avatar(people: c.people, size: face, badge: badge, badgeRing: fill, inSidebar: true),
-                  ),
-                SizedBox(width: t.graphite ? 11 : t.space(3)),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(children: [
-                        Expanded(
-                          child: Row(children: [
-                            Flexible(child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.lenOf('0.875rem') : t.fontSize('md'), weight: unread ? 'bold' : 'semibold', color: t.color('app-ink')))),
-                            ?nameBadge,
-                            ?typing,
-                            if (_sealedTexts) ...[
-                              SizedBox(width: t.space(1)),
-                              Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3'))),
-                            ],
-                          ]),
-                        ),
-                        if (c.pinned) ...[SizedBox(width: t.space(1)), AppIcon(Lucide.pin, size: 13, color: t.color('app-ink-3'))],
-                        if (c.muted) ...[SizedBox(width: t.space(1)), AppIcon(GhostIcons.bellOff, size: 13, color: t.color('app-ink-3'))],
-                        if (c.blocked) ...[SizedBox(width: t.space(1)), AppIcon(Lucide.ban, size: 13, color: t.danger)],
-                        SizedBox(width: t.space(2)),
-                        if ((live ?? 0) > 0)
-                          Semantics(
-                            label: '$live in voice',
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: t.online)),
-                              SizedBox(width: t.space(1)),
-                              AppIcon(LucideMore.headphones, size: 12, strokeWidth: 2.4, wash: false, color: t.online),
-                              SizedBox(width: 3),
-                              Text('$live', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.online)),
-                            ]),
-                          )
-                        else if (timed)
-                          Text(listWhen(c.date), style: t.graphite ? t.textAt(t.lenOf('0.6875rem'), color: t.color('app-ink-3')) : pageText(t, t.fontSize('xs'), weight: unread ? 'semibold' : 'regular', color: t.color(unread ? 'app-ink' : 'app-ink-3'))),
+    // Each conversation is a card, and the one chosen (the one open on a computer, the ones ticked on a phone)
+    // wears a line round it in the page's ink, white on the dark page. The line's room is always kept, so choosing
+    // one moves nothing.
+    //
+    // Uplink's own look rules its rows instead (`--app-rows: rule`, ink.css; Matt, 2026-12-03, choosing the
+    // Graphite look): flat on the list's tone, the chosen row a solid fill, one under
+    // the pointer a fainter fill. That fill is a card with soft corners, a hair in from the list's sides, and no
+    // line between the rows; a row is
+    // as tall as it was, its words where they were.
+    return _target(context, (context, state) {
+      final ruled = t.raw('app-rows')?.trim() == 'rule';
+      final fill = selected && (t.graphite || t.raw('app-selection-mark') != null) ? t.selection : !ruled
+          ? t.color(state.pressed ? 'app-paper-3' : 'app-paper-2')
+          : (selected || state.pressed ? t.color('app-paper-2') : null);
+      final inset = t.lenOf(t.graphite ? '0.5625rem' : '0.375rem');
+      // The open chat's ground is the list's one mark, and travels to the next chat opened (lib/ui/motion/).
+      // Ticked rows are many, and each keeps its own.
+      final marked = ruled && !selecting;
+      final row = Container(
+        foregroundDecoration: ruled ? t.rowMark(selected, lookCorner(t, '0.75rem')) : null,
+        decoration: ruled
+            ? BoxDecoration(color: marked && selected ? null : fill)
+            : BoxDecoration(
+                color: fill,
+                // Its corners under the look's radius scale (square in Dial-Up), and in a look that rules its
+                // shapes (Sharp) a line round the card where Uplink keeps the room for one clear.
+                borderRadius: BorderRadius.circular(lookCorner(t, '1rem')),
+                border: Border.all(color: selected ? t.color('app-ink') : (lookRim(t) == null ? const Color(0x00000000) : t.color('glacier-border-subtle')), width: 2),
+              ),
+        padding: t.graphite ? const EdgeInsetsDirectional.fromSTEB(10, 9, 10, 9) : ruled ? EdgeInsetsDirectional.fromSTEB(t.space(4) - inset, t.space(3) - 1, t.space(4) - inset, t.space(3) - 1) : EdgeInsets.symmetric(horizontal: t.space(3) - 2, vertical: t.space(3) - 2),
+        child: Row(
+          children: [
+            if (selecting)
+              PickMark(
+                on: selected, side: face, ground: t.chosen, edge: t.color('app-ink-4'), line: 2,
+                // In whichever of black and white reads on it: Graphite's picked ground is nearly white.
+                tick: PickTick(on: selected, size: 22, width: 2.6, color: inkOn(t.chosen), child: AppIcon(Lucide.check, size: 22, strokeWidth: 2.6, wash: false, color: inkOn(t.chosen))),
+              )
+            else
+              MotionCue(
+                key: ValueKey(c.id),
+                value: selected,
+                enabled: selected,
+                cue: Cue.pulse,
+                child: this.face?.call(face) ?? Avatar(people: c.people, size: face, badge: badge, badgeRing: fill, inSidebar: true),
+              ),
+            SizedBox(width: t.graphite ? 11 : t.space(3)),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Expanded(
+                      child: Row(children: [
+                        Flexible(child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.lenOf('0.875rem') : t.fontSize('md'), weight: unread ? 'bold' : 'semibold', color: t.color('app-ink')))),
+                        ?nameBadge,
+                        ?typing,
+                        if (_sealedTexts) ...[
+                          SizedBox(width: t.space(1)),
+                          Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3'))),
+                        ],
                       ]),
-                      SizedBox(height: t.lenOf('0.15rem')),
-                      if (_note case final note?)
-                        // The note as it stands, drawn again as it changes; its last words until it has any. The
-                        // preview takes no taps, so a press anywhere on the row still opens Notes.
-                        ListenableBuilder(
-                          listenable: note,
-                          builder: (context, _) => note.text.trim().isEmpty
-                              ? _words(context, t, c, unread)
-                              : Padding(
-                                  padding: EdgeInsets.only(top: t.lenOf('0.15rem')),
-                                  child: Semantics(
-                                    label: notePreviewWords(note.text),
-                                    child: MarkdownView(key: const ValueKey('notes-peek'), markdown: notePreviewHead(note.text), lines: notePeekLines),
-                                  ),
-                                ),
-                        )
-                      else
-                        _words(context, t, c, unread),
-                    ],
-                  ),
-                ),
-              ],
+                    ),
+                    if (c.pinned) ...[SizedBox(width: t.space(1)), AppIcon(Lucide.pin, size: 13, color: t.color('app-ink-3'))],
+                    if (c.muted) ...[SizedBox(width: t.space(1)), AppIcon(GhostIcons.bellOff, size: 13, color: t.color('app-ink-3'))],
+                    if (c.blocked) ...[SizedBox(width: t.space(1)), AppIcon(Lucide.ban, size: 13, color: t.danger)],
+                    SizedBox(width: t.space(2)),
+                    if ((live ?? 0) > 0)
+                      Semantics(
+                        label: '$live in voice',
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: t.online)),
+                          SizedBox(width: t.space(1)),
+                          AppIcon(LucideMore.headphones, size: 12, strokeWidth: 2.4, wash: false, color: t.online),
+                          SizedBox(width: 3),
+                          Text('$live', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.online)),
+                        ]),
+                      )
+                    else if (timed)
+                      Text(listWhen(c.date), style: t.graphite ? t.textAt(t.lenOf('0.6875rem'), color: t.color('app-ink-3')) : pageText(t, t.fontSize('xs'), weight: unread ? 'semibold' : 'regular', color: t.color(unread ? 'app-ink' : 'app-ink-3'))),
+                  ]),
+                  SizedBox(height: t.lenOf('0.15rem')),
+                  if (_note case final note?)
+                    // The note as it stands, drawn again as it changes; its last words until it has any. The
+                    // preview takes no taps, so a press anywhere on the row still opens Notes.
+                    ListenableBuilder(
+                      listenable: note,
+                      builder: (context, _) => note.text.trim().isEmpty
+                          ? _words(context, t, c, unread)
+                          : Padding(
+                              padding: EdgeInsets.only(top: t.lenOf('0.15rem')),
+                              child: Semantics(
+                                label: notePreviewWords(note.text),
+                                child: MarkdownView(key: const ValueKey('notes-peek'), markdown: notePreviewHead(note.text), lines: notePeekLines),
+                              ),
+                            ),
+                    )
+                  else
+                    _words(context, t, c, unread),
+                ],
+              ),
             ),
-          );
-          return Padding(
-            padding: ruled ? EdgeInsets.symmetric(horizontal: inset, vertical: 1) : EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
-            child: ruled
-                ? TravelMark(
-                    on: marked && selected,
-                    color: fill ?? t.selection,
-                    radius: lookCorner(t, '0.75rem'),
-                    child: ClipRRect(borderRadius: BorderRadius.circular(lookCorner(t, '0.75rem')), child: row),
-                  )
-                : row,
-          );
-        },
-      ),
-    ));
+          ],
+        ),
+      );
+      return Padding(
+        padding: ruled ? EdgeInsets.symmetric(horizontal: inset, vertical: 1) : EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
+        child: ruled
+            ? TravelMark(
+                on: marked && selected,
+                color: fill ?? t.selection,
+                radius: lookCorner(t, '0.75rem'),
+                child: ClipRRect(borderRadius: BorderRadius.circular(lookCorner(t, '0.75rem')), child: row),
+              )
+            : row,
+      );
+    });
   }
 
   /// The row's last words under its name: a draft, a summary, or what was said last, and the unread mark.
@@ -2947,7 +2966,7 @@ class ConversationRow extends StatelessWidget {
           style: pageText(t, t.graphite ? t.lenOf('0.78125rem') : t.fontSize('sm'), weight: unread ? (t.graphite ? 'semibold' : 'medium') : 'regular', color: t.color(unread ? 'app-ink' : t.graphite ? 'app-ink-3' : 'app-ink-2'), height: 1.35),
         ),
       ),
-      _unreadMark(context, t, c, unread),
+      if (unread || !Boned.within(context)) _unreadMark(context, t, c, unread),
     ]);
 
   // Only the visible badge is delayed. Marking a whole section read still
@@ -2991,88 +3010,81 @@ class ConversationRow extends StatelessWidget {
     final c = conversation;
     final unread = c.unread;
     final d = DialupColors.of(t);
-    return MenuTarget(open: onSecondary ?? onLongPress, child: GestureDetector(
-      onLongPress: onLongPress,
-      child: GlacierPressable(
-        onPressed: onPress,
-        semanticLabel: selecting ? '${c.title}, ${selected ? 'selected' : 'not selected'}' : null,
-        builder: (context, state) {
-          final ink = selected ? d.onHighlight : d.ink;
-          final soft = selected ? d.onHighlight : d.inkSoft;
-          final count = unread ? (unreadCount != null && unreadCount! > 0 ? ' (${mentioned ? '@' : ''}$unreadCount)' : (mentioned ? ' (@)' : ' (new)')) : '';
-          final words = c.draft != null && c.draft!.trim().isNotEmpty
-              ? TextSpan(children: [
-                  TextSpan(text: 'Draft: ', style: TextStyle(color: selected ? d.onHighlight : t.danger)),
-                  TextSpan(text: c.draft!.replaceAll('\n', ' ')),
-                ])
-              : summary != null && !c.error
-                  // A summary, marked as the design has it: a soft italic line after a » .
-                  ? TextSpan(text: '» $summary', style: const TextStyle(fontStyle: FontStyle.italic))
-                  : c.error
-                      ? TextSpan(text: 'Not sent', style: TextStyle(color: selected ? d.onHighlight : t.danger))
-                      : TextSpan(text: previewWords(c.snippet));
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              color: selected ? d.highlight : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
-              border: Border(bottom: BorderSide(color: t.color('app-rule'), width: 1)),
+    return _target(context, (context, state) {
+      final ink = selected ? d.onHighlight : d.ink;
+      final soft = selected ? d.onHighlight : d.inkSoft;
+      final count = unread ? (unreadCount != null && unreadCount! > 0 ? ' (${mentioned ? '@' : ''}$unreadCount)' : (mentioned ? ' (@)' : ' (new)')) : '';
+      final words = c.draft != null && c.draft!.trim().isNotEmpty
+          ? TextSpan(children: [
+              TextSpan(text: 'Draft: ', style: TextStyle(color: selected ? d.onHighlight : t.danger)),
+              TextSpan(text: c.draft!.replaceAll('\n', ' ')),
+            ])
+          : summary != null && !c.error
+              // A summary, marked as the design has it: a soft italic line after a » .
+              ? TextSpan(text: '» $summary', style: const TextStyle(fontStyle: FontStyle.italic))
+              : c.error
+                  ? TextSpan(text: 'Not sent', style: TextStyle(color: selected ? d.onHighlight : t.danger))
+                  : TextSpan(text: previewWords(c.snippet));
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected ? d.highlight : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
+          border: Border(bottom: BorderSide(color: t.color('app-rule'), width: 1)),
+        ),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 8, 6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: selecting ? Padding(padding: const EdgeInsets.all(2), child: DialupCheck(checked: selected)) : (face?.call(24) ?? Avatar(people: c.people, size: 24, inSidebar: true)),
             ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 8, 6),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: selecting ? Padding(padding: const EdgeInsets.all(2), child: DialupCheck(checked: selected)) : (face?.call(24) ?? Avatar(people: c.people, size: 24, inSidebar: true)),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Expanded(
-                        child: Row(children: [
-                          Flexible(
-                            child: Text.rich(
-                              TextSpan(children: [TextSpan(text: c.title), if (count.isNotEmpty) TextSpan(text: count)]),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: pageText(t, 16, weight: unread ? 'bold' : 'regular', color: ink),
-                            ),
-                          ),
-                          ?nameBadge,
-                          ?typing,
-                          if (badge != null) ...[const SizedBox(width: 4), SizedBox.square(dimension: 14, child: FittedBox(child: badge))],
-                          if (_sealedTexts) ...[const SizedBox(width: 4), Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: soft))],
-                        ]),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(
+                    child: Row(children: [
+                      Flexible(
+                        child: Text.rich(
+                          TextSpan(children: [TextSpan(text: c.title), if (count.isNotEmpty) TextSpan(text: count)]),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: pageText(t, 16, weight: unread ? 'bold' : 'regular', color: ink),
+                        ),
                       ),
-                      if (c.pinned) ...[const SizedBox(width: 4), AppIcon(Lucide.pin, size: 13, color: soft)],
-                      if (c.muted) ...[const SizedBox(width: 4), AppIcon(GhostIcons.bellOff, size: 13, color: soft)],
-                      if (c.blocked) ...[const SizedBox(width: 4), AppIcon(Lucide.ban, size: 13, color: selected ? d.onHighlight : t.danger)],
-                      if ((live ?? 0) > 0) ...[
-                        const SizedBox(width: 6),
-                        AppIcon(LucideMore.headphones, size: 12, strokeWidth: 2.4, wash: false, color: selected ? d.onHighlight : t.online),
-                        const SizedBox(width: 2),
-                        Text('$live', style: pageText(t, 12, weight: 'bold', color: selected ? d.onHighlight : t.online)),
-                      ] else if (timed) ...[
-                        const SizedBox(width: 6),
-                        Text(listWhen(c.date), style: pageText(t, 12, color: soft)),
-                      ],
+                      ?nameBadge,
+                      ?typing,
+                      if (badge != null) ...[const SizedBox(width: 4), SizedBox.square(dimension: 14, child: FittedBox(child: badge))],
+                      if (_sealedTexts) ...[const SizedBox(width: 4), Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: soft))],
                     ]),
-                    // Its emoji in square pixels where the look draws them so (lib/art/pixel_emoji.dart).
-                    if (loadingPreview)
-                      BonedText(boneWords(22, c.id), label: null, style: pageText(t, 15, height: 1.3))
-                    else Text.rich(
-                      pixelEmojiOn(t) ? TextSpan(children: pixelEmojiSpans([words], pageText(t, 15, color: soft, height: 1.3))) : words,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: pageText(t, 15, color: soft, height: 1.3),
-                    ),
-                  ]),
+                  ),
+                  if (c.pinned) ...[const SizedBox(width: 4), AppIcon(Lucide.pin, size: 13, color: soft)],
+                  if (c.muted) ...[const SizedBox(width: 4), AppIcon(GhostIcons.bellOff, size: 13, color: soft)],
+                  if (c.blocked) ...[const SizedBox(width: 4), AppIcon(Lucide.ban, size: 13, color: selected ? d.onHighlight : t.danger)],
+                  if ((live ?? 0) > 0) ...[
+                    const SizedBox(width: 6),
+                    AppIcon(LucideMore.headphones, size: 12, strokeWidth: 2.4, wash: false, color: selected ? d.onHighlight : t.online),
+                    const SizedBox(width: 2),
+                    Text('$live', style: pageText(t, 12, weight: 'bold', color: selected ? d.onHighlight : t.online)),
+                  ] else if (timed) ...[
+                    const SizedBox(width: 6),
+                    Text(listWhen(c.date), style: pageText(t, 12, color: soft)),
+                  ],
+                ]),
+                // Its emoji in square pixels where the look draws them so (lib/art/pixel_emoji.dart).
+                if (loadingPreview)
+                  BonedText(boneWords(22, c.id), label: null, style: pageText(t, 15, height: 1.3))
+                else Text.rich(
+                  pixelEmojiOn(t) ? TextSpan(children: pixelEmojiSpans([words], pageText(t, 15, color: soft, height: 1.3))) : words,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: pageText(t, 15, color: soft, height: 1.3),
                 ),
               ]),
             ),
-          );
-        },
-      ),
-    ));
+          ]),
+        ),
+      );
+    });
   }
 }
 

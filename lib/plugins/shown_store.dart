@@ -82,9 +82,13 @@ class ShownStore extends ChangeNotifier {
   /// they are. Asks them where they have not been asked about these words with these choices.
   ShownText? of(MessageFacts facts, PluginStore store) {
     if (!core.shownIncoming(facts.outgoing, facts.text)) return null;
+    final rules = registry.textRules(store);
+    // Most bubbles have no enabled text rules. A cold store has no tickets
+    // to cancel or answers to clear, so leave the device and its watch idle.
+    // Once connected, still tell the core when the last rule is disabled.
+    if (rules.isEmpty && _running == null) return null;
     final running = _connect(store);
     final key = keyOf(facts);
-    final rules = registry.textRules(store);
     final had = _held[key];
     final keep = core.shownPreview(enabled: rules.isNotEmpty, previous: had?.text, text: facts.text);
     if (keep == null) return null;

@@ -230,6 +230,34 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   }
 
+  testWidgets('an inbox row reuses its conversation until its chat changes', (tester) async {
+    final chats = _chats('signal', 1);
+    Inbox.instance = Inbox.of([_Net('signal', 'Signal', chats)..listStore = app]);
+    final chat = ValueNotifier(chats.single);
+    final selected = ValueNotifier(false);
+    addTearDown(chat.dispose);
+    addTearDown(selected.dispose);
+    await pumpScreen(tester, await loadSheet(tester), Center(
+      child: ListenableBuilder(
+        listenable: Listenable.merge([chat, selected]),
+        builder: (context, _) => InboxChatRow(chat: chat.value, selected: selected.value, onPress: () {}),
+      ),
+    ), app);
+    ConversationRow row() => tester.widget(find.byType(ConversationRow));
+    final first = row().conversation;
+    selected.value = true;
+    await tester.pump();
+    expect(row().selected, isTrue);
+    expect(row().conversation, same(first));
+    chat.value = chat.value.copyWith(title: 'Renamed', snippet: 'Hello', unread: 4);
+    await tester.pump();
+    final changed = row().conversation;
+    expect(changed.title, 'Renamed');
+    expect(changed.snippet, 'Hello');
+    expect(changed.unread, isTrue);
+    await close(tester);
+  });
+
   group('convlist2: a network that says something changed', () {
     testWidgets('nothing the list draws changed: how often the list and its rows are built', (tester) async {
       final net = _Net('signal', 'Signal', _chats('signal', 30))..listStore = app;

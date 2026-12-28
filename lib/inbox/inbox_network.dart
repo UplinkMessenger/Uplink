@@ -723,7 +723,16 @@ abstract class InboxNetwork extends ChangeNotifier {
   String? get helperName => null;
 
   /// Its helper is not on this computer yet and would be fetched first: switching it on downloads it.
-  bool get wanting => linkedWantsHelper(state, helperName != null && HelperStore.instance.offers(helperName!));
+  bool get wanting {
+    final helper = helperName;
+    final view = state, offered = helper != null && HelperStore.instance.offers(helper);
+    return _wanted[(view, offered)] ??= linkedWantsHelper(view, offered);
+  }
+
+  // A card asks the same questions for its label, hint and actions. Re-read
+  // live inputs (including overrides) but reuse the finite Rust answers.
+  static final _wanted = <(InboxState, bool), bool>{};
+  static final _connections = <(bool, bool, InboxState, bool, bool), bool>{};
 
   /// Its helper keeps ending on this device (lib/inbox/helper_watch.dart): [error] says so, signed in or not.
   bool get troubled => false;
@@ -742,12 +751,34 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Stop the process on disconnect even when sign-in was never completed.
   Future<void> releaseRuntime() async {}
 
-  bool get canConnect => linkedCanConnect(soon: soon, enabled: enabled, view: state, wanting: wanting, fetching: fetching != null);
+  bool get canConnect {
+    final inputs = (soon, enabled, state, wanting, fetching != null);
+    return _connections[inputs] ??= linkedCanConnect(
+      soon: inputs.$1, enabled: inputs.$2, view: inputs.$3, wanting: inputs.$4, fetching: inputs.$5,
+    );
+  }
 
   /// Whether this plugin network is switched on (Settings › Connections › Plugins, kept per network). Official ones are
   /// always on. An unset switch reads as off; `Inbox.start` settles it once on upgrade, keeping a network already
   /// signed in.
-  bool get enabled => linkedEnabled(official: official, view: state, choice: listStore?.choice(linkedSwitch(id, true).key, '') ?? '');
+  bool get enabled {
+    final app = listStore;
+    if (app != null && _switchFor != id) {
+      _switchKey = linkedSwitch(id, true).key;
+      _switchFor = id;
+    }
+    final choice = app?.choice(_switchKey, '') ?? '';
+    final view = state, builtIn = official;
+    final last = _enabled;
+    if (last != null && last.view == view && last.official == builtIn && last.choice == choice) return last.on;
+    final on = linkedEnabled(official: builtIn, view: view, choice: choice);
+    _enabled = (view: view, official: builtIn, choice: choice, on: on);
+    return on;
+  }
+
+  String? _switchFor;
+  late String _switchKey;
+  ({InboxState view, bool official, String choice, bool on})? _enabled;
 
   /// Reactions can be put on its messages ([react]), and which: the first few are offered in a row.
   bool get canReact => false;

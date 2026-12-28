@@ -343,7 +343,19 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// More than one person here, or a group of friends: senders are named, and there is no encryption to read.
   bool get _group => _place.group;
-  String? get _gmGroup => gmGroupOf(_people);
+
+  // The header, composer and every row ask for the route. Resolve the Google
+  // group once for this audience. Person is immutable, but the list supplied
+  // by the caller can have entries replaced or reordered in place.
+  ({List<Person> people, String? google})? _lastAudience;
+  ({List<Person> people, String? google}) get _audience {
+    final last = _lastAudience;
+    if (last != null && listEquals(last.people, _people)) return last;
+    final people = List<Person>.unmodifiable(_people);
+    return _lastAudience = (people: people, google: gmGroupOf(people));
+  }
+
+  String? get _gmGroup => _audience.google;
 
   /// The group of friends this conversation is (lib/friends/groups.dart), where it is one: as the phone's own
   /// groups have it, or (on a computer, and before those are read) by the id its conversation carries.
@@ -356,9 +368,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// The same addressees drive typing, presence and the delayed-send menu.
   core.ChatDestinations get _dest {
-    final group = _ghost?.id ?? _groupId;
+    final ghost = _ghost;
+    final group = ghost?.id ?? _groupId;
     final friend = _people.length == 1 && Friends.instance.isFriend(_people.first.address);
-    final key = (_people, widget.earlier, widget.validateDraft != null, group, _ghost?.gone, _gmGroup, Sms.remote, friend);
+    final key = (_audience, widget.earlier, widget.validateDraft != null, group, ghost?.gone, Sms.remote, friend);
     if (_destinationKey != key) {
       _destinations = core.chatDestinations(chat: _route, group: group, friend: friend, labels: [for (final p in _people) p.label]);
       _destinationKey = key;
@@ -413,7 +426,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   // Row builders read this same snapshot without asking the core for every row.
   core.ChatView get _place {
-    final key = (_people, widget.earlier, _isGhost, _ghost?.gone, _gmGroup, Sms.remote);
+    final ghost = _ghost;
+    final key = (_audience, widget.earlier, ghost != null || _groupId != null, ghost?.gone, Sms.remote);
     if (_viewOf != key) {
       _view = core.chatView(_route);
       _viewOf = key;
@@ -1789,7 +1803,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   late ({Buddy? callable, Buddy? send}) _partnerPair;
   ({Buddy? callable, Buddy? send}) get _partnersHere {
     final buddies = Buddies.instance.all, group = _group, own = Sms.ownNetwork;
-    final key = (_people, group, buddies, own);
+    final key = (_audience, group, buddies, own);
     if (_partnerKey != key) {
       ThreadScreen.debugPartnerLookups++;
       _partnerPair = _partners(_people, group, buddies, own);
@@ -1902,7 +1916,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   final _fileCards = ThreadFileCards();
 
   FileCard? _fileCardOf(Message m) {
-    if (!_byName || !_cards(m).file) return null;
+    if (!_cards(m).file || !_byName) return null;
     return _fileCards.read(m.key, m.body, m.outgoing ? 'me' : m.address, m.date.millisecondsSinceEpoch);
   }
 
@@ -1995,10 +2009,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// every other message, which is drawn as its words.
   ({SoulsCard card, Buddy friend})? _soulsCardOf(Message m) {
     if (!_cards(m).gift) return null;
-    final card = SoulsCard.of(m.body);
-    if (card == null) return null;
     final friend = _soulsFriend;
-    return friend == null ? null : (card: card, friend: friend);
+    if (friend == null) return null;
+    final card = SoulsCard.of(m.body);
+    return card == null ? null : (card: card, friend: friend);
   }
 
   /// The souls card the message at [i] of [msgs] (newest first) is. Who sent to whom is who wrote the message, never
@@ -2258,13 +2272,14 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// A message still being read: this conversation's own bubble with stand-in words, drawn in bones (lib/ui/common/boned.dart).
   Widget _bone(BuildContext context, StandIn m) {
     final from = Person(address: '', name: m.name);
+    final place = _place;
     return _Bubble(
       message: Message(id: -1 - m.i, kind: 'sms', address: '', body: m.text, date: m.at, outgoing: m.mine, state: 'sent'),
-      flat: _flatChat,
-      sender: _group && !m.mine && m.first ? m.name : null,
-      senderPerson: (_flatChat || _group) && !m.mine ? from : null,
-      showFace: _group && !m.mine && m.last,
-      group: _group,
+      flat: place.flat,
+      sender: place.group && !m.mine && m.first ? m.name : null,
+      senderPerson: (place.flat || place.group) && !m.mine ? from : null,
+      showFace: place.group && !m.mine && m.last,
+      group: place.group,
       top: m.first,
       bottom: m.last,
       status: m.last ? messageWhen(m.at) : null,
@@ -2293,14 +2308,19 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Someone with no address is called [nameless].
   List<RailMark> _marksOf(List<Message> msgs, {String nameless = ''}) {
     final one = _people.length == 1 ? _people.first.label : null;
-    List<RailMark> make(Map<String, bool> blocked) => [
-          for (final m in msgs)
-            ChatMapData.text(
-              m,
-              _senders[m.address]?.label ?? one ?? (m.address.isEmpty ? nameless : m.address),
-              blocked: m.outgoing ? null : (blocked[m.address] ??= Buddies.instance.isBlockedAddress(m.address)),
-            ),
-        ];
+    List<RailMark> make(Map<String, bool> blocked) {
+      // Resolve each writer's display name once per pass through the history.
+      final names = <String, String>{};
+      String name(String address) => names[address] ??= _senders[address]?.label ?? one ?? (address.isEmpty ? nameless : address);
+      return [
+        for (final m in msgs)
+          ChatMapData.text(
+            m,
+            m.outgoing ? 'You' : name(m.address),
+            blocked: m.outgoing ? null : (blocked[m.address] ??= Buddies.instance.isBlockedAddress(m.address)),
+          ),
+      ];
+    }
     final from = (msgs, _senders.length, one, nameless);
     if (from != _markedFrom || _markedBlocked.entries.any((e) => Buddies.instance.isBlockedAddress(e.key) != e.value)) {
       ThreadScreen.debugMarksMade += msgs.length;
@@ -2395,10 +2415,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// its bubble, the line over the first new one, the day over the day's first.
   List<Widget> _row(Tokens t, ChatBackground background, List<Message> msgs, int i) {
     final busy = background.busy;
+    final group = _group;
     final items = <Widget>[];
       final row = _chat.rows[i], m = row.message, look = row.look;
       final flat = _asLine(m);
-      if (!_notes && _cards(m).vault) {
+      if (_cards(m).vault && !_notes) {
         final card = vaultMessage(context, m.body, _soulsFriend, m.outgoing);
         if (card != null) {
           items.add(card);
@@ -2476,7 +2497,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       final under = m.state == 'sending' || m.state == 'waiting' ? const <Widget>[] : [?badge, ..._plugins.under(context, m)];
       if (under.isNotEmpty) {
         items.add(Padding(
-          padding: EdgeInsetsDirectional.only(start: flat ? FlatLine.wordsLeft(t) : m.outgoing ? t.lenOf('3rem') : t.space(3) + (_group ? t.lenOf('2.1rem') : 0), end: flat || m.outgoing ? t.space(3) : t.lenOf('3rem'), top: t.space(1), bottom: t.space(1)),
+          padding: EdgeInsetsDirectional.only(start: flat ? FlatLine.wordsLeft(t) : m.outgoing ? t.lenOf('3rem') : t.space(3) + (group ? t.lenOf('2.1rem') : 0), end: flat || m.outgoing ? t.space(3) : t.lenOf('3rem'), top: t.space(1), bottom: t.space(1)),
           child: Align(
             alignment: m.outgoing && !flat ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
             child: OnBackground(busy: busy, child: Column(crossAxisAlignment: m.outgoing && !flat ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: under)),
@@ -2485,10 +2506,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       }
       final sent = ChatMapData.said(m);
       final facts = _wordsFacts(m, sent);
-      final sender = _group && !m.outgoing && firstOfRun ? (_senders[m.address]?.label ?? m.address) : null;
+      final sender = group && !m.outgoing && firstOfRun ? (_senders[m.address]?.label ?? m.address) : null;
       final senderPerson = flat && !m.outgoing
           ? (_senders[m.address] ?? (_people.length == 1 ? _people.first : Person(address: m.address)))
-          : (_group && !m.outgoing ? _senders[m.address] : null);
+          : (group && !m.outgoing ? _senders[m.address] : null);
       final status = _statusText(row);
       final reactions = look.reactions;
       final edited = m.edited ? (look.corrected ? 'Edited · correction sent' : 'Edited') : null;
@@ -2505,7 +2526,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         of: [
           // A picture or a file whose bytes were not there is asked for again as its row is built (Sms.part).
           if (m.attachments.isNotEmpty) Object(),
-          _around, t, m, flat, firstOfRun, lastOfRun, _group, !background.isNone, busy, sender, senderPerson, status, edited, highlighted, lit, concealed, gone,
+          _around, t, m, flat, firstOfRun, lastOfRun, group, !background.isNone, busy, sender, senderPerson, status, edited, highlighted, lit, concealed, gone,
           // An effect plays as its bubble is first drawn.
           if (sent.bubble != null) play,
           // What nobody tells this page of, asked at each build as the bubble would: what can be done from here, what the
@@ -2515,7 +2536,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           if (facts != null) ShownStore.instance.of(facts, AppStore(AppState.of(context))),
           if (!flat && m.outgoing) myBubble(t, AppState.of(context), widget.thread),
           if (flat && firstOfRun) ...[messageWhen(m.date), if (m.outgoing) Me.instance.pictureSharp],
-          if (!m.outgoing && (flat ? firstOfRun : _group && lastOfRun)) _faceNow(senderPerson),
+          if (!m.outgoing && (flat ? firstOfRun : group && lastOfRun)) _faceNow(senderPerson),
           for (final r in reactions) ...[r.emoji, r.by, _reactorName(r.by)],
         ],
         builder: (_) => Poof(
@@ -2533,9 +2554,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         flat: flat,
         sender: sender,
         senderPerson: senderPerson,
-        speaker: _speakerOf(m),
-        showFace: _group && !m.outgoing && lastOfRun,
-        group: _group,
+        speaker: m.attachments.isEmpty ? null : _speakerOf(m),
+        showFace: group && !m.outgoing && lastOfRun,
+        group: group,
         top: firstOfRun,
         bottom: lastOfRun,
         status: status,
@@ -2568,7 +2589,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         busy: busy,
         thread: widget.thread,
       ))))));
-      if (_group && look.newFrom) items.add(Padding(key: const ValueKey('new-messages'), padding: EdgeInsets.symmetric(horizontal: t.space(3)), child: NewMessagesDivider(mark: m.key)));
+      if (group && look.newFrom) items.add(Padding(key: const ValueKey('new-messages'), padding: EdgeInsets.symmetric(horizontal: t.space(3)), child: NewMessagesDivider(mark: m.key)));
       if (look.day) items.add(_dayOver(msgs, i, busy: busy));
     return items;
   }
@@ -2642,7 +2663,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     Widget lineAt(int i) {
       ThreadScreen.debugLinesMade++;
       final row = _chat.rows[i], m = row.message;
-      if (!_notes && _cards(m).vault) {
+      if (_cards(m).vault && !_notes) {
         final card = vaultMessage(context, m.body, _soulsFriend, m.outgoing);
         if (card != null) return dayOver(row, card);
       }
@@ -3362,9 +3383,9 @@ class _Bubble extends StatelessWidget {
       bottomRight: Radius.circular(out && !bottom ? small : big),
     );
     // Your own bubbles: this conversation's colour, else everywhere's (Settings › Appearance).
-    final (mine, onMine) = myBubble(t, app, thread);
-    final ground = out && !flat ? (failed ? t.failedGround : mine) : theirBubble(t, onBackground: onBackground);
-    final ink = out && !flat && !failed ? onMine : t.color('app-ink');
+    final mine = out && !flat && !failed ? myBubble(t, app, thread) : null;
+    final ground = mine?.$1 ?? (out && !flat ? t.failedGround : theirBubble(t, onBackground: onBackground));
+    final ink = mine?.$2 ?? t.color('app-ink');
     // A look that rims bubbles (Sharp) rims a failed one of yours in the failure's red, as its dark half's
     // near-black failed ground already got a rim and its light half's pink one did not.
     final failedRim = failed && theirRim(t) != null ? Border.all(color: t.danger, width: 1.5) : null;
@@ -3376,7 +3397,7 @@ class _Bubble extends StatelessWidget {
     final emojis = m.attachments.isEmpty && !unopened && app.bigEmoji ? emojiOnly(body) : 0;
     final jumbo = emojis >= 1 && emojis <= 3;
     final photos = _phonePhotos(m);
-    final loud = unopened ? 0.0 : core.windowLoudness(sent.bubble);
+    final loud = unopened || sent.bubble == null ? 0.0 : core.windowLoudness(sent.bubble);
 
     final content = <Widget>[
       for (final a in m.attachments)
@@ -3705,7 +3726,7 @@ class _Pill extends StatelessWidget {
   }
 }
 
-List<Attachment> _phonePhotos(Message m) => [for (final a in m.attachments) if (a.isImage && !a.isSticker) a];
+List<Attachment> _phonePhotos(Message m) => m.attachments.isEmpty ? const [] : [for (final a in m.attachments) if (a.isImage && !a.isSticker) a];
 
 /// Keep retry on a failed send and the file action for formats the phone can't draw.
 Widget _phoneStack(Message m, List<Attachment> photos, {required Color ground, required Color ink, String? title, VoidCallback? onRetry}) =>

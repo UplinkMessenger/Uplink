@@ -208,11 +208,11 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   final HelperService service;
 
   @override
-  String get id => service.id;
+  late final String id = service.id;
   @override
   String get name => service.name;
   @override
-  String get helperName => service.helper;
+  late final String helperName = service.helper;
   @override
   LinkedService? get there => service.network;
 
