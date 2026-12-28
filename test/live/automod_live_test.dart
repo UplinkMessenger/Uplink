@@ -5,6 +5,7 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_relay/automod/automod.dart';
+import 'package:uplink_core/uplink_core.dart' as core show Action;
 import 'package:ghost_messaging/voice/hangout.dart';
 
 import 'circles_live_kit.dart';
@@ -62,9 +63,9 @@ void main() {
     expect(s.reviewable, isEmpty, reason: 'Sam moderates nothing');
     final held = {for (final h in o.reviewable) h.message.text: h.verdict.action};
     for (final bad in blocked) {
-      expect(held[bad], AutomodAction.block, reason: 'the owner is shown "$bad" as blocked');
+      expect(held[bad], core.Action.block, reason: 'the owner is shown "$bad" as blocked');
     }
-    expect(held['you are a stupid bitch'], AutomodAction.hold);
+    expect(held['you are a stupid bitch'], core.Action.hold);
 
     // The owner lets the held one through: everyone sees it, and Maya's mark goes.
     expect(await o.approve(o.reviewable.firstWhere((h) => h.message.text == 'you are a stupid bitch')), isTrue);
@@ -107,7 +108,7 @@ void main() {
     expect(words(s), isNot(contains('holy shit')));
     expect(words(s), isNot(contains('spoilers: he dies')));
     final held = {for (final h in o.reviewable) h.message.text: h.verdict.action};
-    expect(held['holy shit'], AutomodAction.block);
-    expect(held['spoilers: he dies'], AutomodAction.hold);
+    expect(held['holy shit'], core.Action.block);
+    expect(held['spoilers: he dies'], core.Action.hold);
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 4)));
 }
