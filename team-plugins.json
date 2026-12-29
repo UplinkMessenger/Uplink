@@ -1,8 +1,8 @@
 {
   "repo": "team-plugins",
-  "run": "52430655279",
-  "sha": "be14cc653f2bd24ab15943cb18f61311d9b3912b",
-  "ended": "2026-12-29T02:08:37.000Z",
+  "run": "52433108850",
+  "sha": "2de8b9699faaa58f2d8c5e98ec4414dd825e7560",
+  "ended": "2026-12-29T02:27:34.000Z",
   "conclusion": "success",
   "rows": [
     {
@@ -18,6 +18,10 @@
         },
         {
           "name": "Validate all published manifests against their source",
+          "state": "passed"
+        },
+        {
+          "name": "Check streaming tools and their embedded logos",
           "state": "passed"
         }
       ],
