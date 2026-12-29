@@ -36,6 +36,34 @@ class VerifiedNumbers extends ChangeNotifier {
   /// needs asking and when an old answer expires or a failed read can be retried.
   bool? of(String id, {String? username}) => face(id, username)?.verified;
 
+  // Unlike phone verification, a registration is for one exact alias on
+  // one identity. Rust also invalidates its answer on expiry and disconnect.
+  Timer? _refresh;
+  int? _next;
+
+  bool registered(String id, String username) {
+    if (id.isEmpty || username.length < 3 || username.length > 20 || username.contains('@') ||
+        username.contains('#') || username.codeUnits.any((c) => c > 127)) {
+      return false;
+    }
+    final row = face(id, username);
+    final until = row?.premiumUntil;
+    if (row == null || !row.premium || until == null || row.face.id != id || row.face.username != username.toLowerCase()) return false;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (until <= now || until - now > Duration.millisecondsPerMinute) return false;
+    // One wake-up for the earliest visible mark, including while the native
+    // event loop was suspended. A redraw only requests still-visible faces.
+    if (_next == null || _next! > until) {
+      _refresh?.cancel();
+      _next = until;
+      _refresh = Timer(Duration(milliseconds: until - now), () {
+        _next = null;
+        if (hasListeners) notifyListeners();
+      });
+    }
+    return true;
+  }
+
   core.FaceBadges? face(String id, String? username) {
     final face = (id: id, username: username?.toLowerCase() ?? '');
     if (_drawn.isEmpty) scheduleMicrotask(_show);
@@ -57,6 +85,7 @@ class VerifiedNumbers extends ChangeNotifier {
       reset();
       _core = engine;
       _feed = engine.faceBadges().listen((changes) {
+        if (!identical(engine, _core)) return;
         if (changes.replace) _shown.clear();
         for (final one in changes.rows) {
           _shown[one.face] = one;
@@ -69,6 +98,8 @@ class VerifiedNumbers extends ChangeNotifier {
 
   @visibleForTesting
   void reset() {
+    _refresh?.cancel();
+    _next = null;
     _shown.clear();
     _drawn.clear();
     _core = null;

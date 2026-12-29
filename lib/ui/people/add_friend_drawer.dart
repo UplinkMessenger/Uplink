@@ -17,6 +17,7 @@ import '../../stardust/stardust_here.dart';
 import '../../stardust/stardust_v2.dart';
 import '../../store_build.dart';
 import '../common/common.dart';
+import 'premium_username_badge.dart';
 import 'profile.dart' show chainWarning;
 import 'referral_page.dart' show InviteCodeCard, ReferralPage;
 import 'username_friends.dart' show IntroductionsRow, openIntroductions;
@@ -302,6 +303,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
     if (name != null) {
       final choice = _choice(name);
       final relay = core.screenUsernameRelay(name);
+      final id = _found == BuddyLookup.someone && relay == null ? _buddies.foundIdOf(name) : null;
       final (sub, action) = switch (choice.action) {
         'looking' => ('Looking…', null),
         'nobody' => ('Nobody has this username', null),
@@ -326,7 +328,10 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
           SizedBox(width: t.space(3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(bareName(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium')),
+              Row(children: [
+                Flexible(child: Text(bareName(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium'))),
+                if (id != null && id.isNotEmpty) PremiumUsernameBadge(id: id, username: name),
+              ]),
               if (_found == null)
                 BonedText('On Uplink', label: 'Looking…', style: pageText(t, t.fontSize('sm')))
               else

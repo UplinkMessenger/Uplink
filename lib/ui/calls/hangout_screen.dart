@@ -123,6 +123,7 @@ import '../chat/message_hover_bar.dart';
 import '../chat/mention_field.dart';
 import '../chat/poll_card.dart';
 import '../people/verified_badge.dart';
+import '../people/premium_username_badge.dart';
 import '../chat/paste_images.dart';
 import '../chat/thread.dart' show LinkedText;
 import '../chat/schedule_ui.dart';
@@ -4282,7 +4283,16 @@ class SpaceComposerState extends State<SpaceComposer> {
       Unfold(ms: Pace.small, child: _command
           ? AccessSuggestions(items: _commands, index: _commandIndex, close: _text.clear, controller: _commandScroll)
           : _query != null && _found.isNotEmpty
-              ? MentionSuggestions(people: _found, chosen: _chosen, onPick: _pickMention, inkOf: (p) => spaceNameInk(t, widget.room, p.id))
+              ? MentionSuggestions(
+                  people: _found, chosen: _chosen, onPick: _pickMention, inkOf: (p) => spaceNameInk(t, widget.room, p.id),
+                  usernameBadge: (p) {
+                    final room = widget.room;
+                    final me = p.id == room.me;
+                    final username = me ? room.username : room.present[p.id]?.username ?? room.usernames[p.id];
+                    if (p.id.isEmpty || username == null || username != p.username) return null;
+                    return PremiumUsernameBadge(id: p.id, username: username, me: me, size: 14);
+                  },
+                )
               : null),
       if (!_command) EmojiSuggestions(suggester: _shortcodes),
       SyncedDraft(chat: 'space:${widget.room.channel.chatRoom}:${widget.thread ?? ''}', controller: _text,

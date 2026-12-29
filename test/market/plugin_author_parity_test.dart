@@ -13,6 +13,7 @@ void main() {
         'tool' => kit.starterTool,
         'music' => kit.starterMusic,
         'sounds' => kit.starterBoard,
+        'usernames' => kit.starterUsernames,
         _ => throw StateError('Unknown author template'),
       };
       final source = template('devstarter');

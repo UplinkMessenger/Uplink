@@ -1,0 +1,112 @@
+import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+
+import '../../art/app_icon.dart';
+import '../../kit/settings_type.dart';
+import '../../l10n/words.dart';
+import '../../me/verified_numbers.dart';
+import '../../me/me.dart';
+import '../../net/net.dart';
+import '../common/common.dart';
+import '../shell/nav_bar.dart' show HoverTip;
+import 'premium_mark.dart';
+
+/// Display only a directory-confirmed match of the account and this exact
+/// alias. A display name, a verified phone or a paid hold grants no check.
+class PremiumUsernameBadge extends StatelessWidget {
+  const PremiumUsernameBadge({super.key, required this.id, this.username, this.me = false, this.size = 16, this.numbers});
+  final String id;
+  final String? username;
+  final bool me;
+  final double size;
+  final VerifiedNumbers? numbers;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = username;
+    final identity = me ? Net.instance.id ?? '' : id;
+    if (identity.isEmpty || name == null || name.isEmpty || name.contains('#') || name.contains('@')) return const SizedBox.shrink();
+    final source = numbers ?? VerifiedNumbers.instance;
+    return ListenableBuilder(
+      listenable: source,
+      builder: (context, _) {
+        if (!source.registered(identity, name)) return const SizedBox.shrink();
+        final title = 'Premium username'.t;
+        final hint = '@{name} is registered on Monad and linked to this account. The check only applies to this username.'.tf({'name': name});
+        return Padding(
+          key: ValueKey('premium-$identity-$name'),
+          padding: EdgeInsetsDirectional.only(start: context.tokens.space(1)),
+          child: HoverTip(
+            message: title,
+            child: GlacierPressable(
+              semanticLabel: title,
+              onPressed: () => showChoices(
+                context,
+                title: title,
+                header: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                  child: Text(hint, style: pageText(context.tokens, 15, height: 1.4)),
+                ),
+                choices: [Choice('Done'.t, Lucide.check, () {})],
+              ),
+              builder: (context, _) => PremiumMark(size: size * 1.18),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A migrated free name always includes its assigned digits until the
+/// current account has a fresh registration for this particular spelling.
+String? myShownUsername(Me me) {
+  final numbered = me.freeUsername;
+  if (numbered == null) return me.username;
+  final parsed = core.directoryName(numbered);
+  if (parsed == null) return null;
+  final registered = VerifiedNumbers.instance.registered(Net.instance.id ?? '', parsed.base);
+  return core.directoryDisplay(base: parsed.base, suffix: registered ? null : parsed.suffix, migrated: true, collectible: registered);
+}
+
+/// Keep the check attached to the handle, before presence or room details.
+/// Leave ordinary text and its accessibility label intact without a badge.
+class ProfileHandleText extends StatelessWidget {
+  const ProfileHandleText(this.line, {super.key, this.labelKey, this.mark, required this.style, this.maxLines = 1});
+  final String line;
+  final Key? labelKey;
+  final PremiumUsernameBadge? mark;
+  final TextStyle style;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final badge = mark;
+    final plain = Text(line, key: labelKey, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: style);
+    if (badge == null || badge.username == null || !line.startsWith('@')) return plain;
+    final name = badge.username!;
+    final end = name.length + 1;
+    if (line != '@$name' && !line.startsWith('@$name · ')) return plain;
+    final source = badge.numbers ?? VerifiedNumbers.instance;
+    return ListenableBuilder(
+      listenable: source,
+      builder: (context, _) {
+        if (!source.registered(badge.me ? Net.instance.id ?? '' : badge.id, name)) return plain;
+        return Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: line.substring(0, end)),
+              WidgetSpan(alignment: PlaceholderAlignment.middle, child: badge),
+              TextSpan(text: line.substring(end)),
+            ],
+          ),
+          key: labelKey,
+          maxLines: maxLines,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
+      },
+    );
+  }
+}

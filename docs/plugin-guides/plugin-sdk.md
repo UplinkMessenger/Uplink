@@ -4,6 +4,10 @@ Use a **portable plugin** for an installable feature that fits an existing host 
 
 [Team plugins](https://github.com/UplinkMessenger/team-plugins) is the source for Vault, Drop, Share Location, Power Typing and Personal Spaces. Its build verifies the manifests and packages independently. Uplink tests the host contracts with synthetic inputs.
 
+## Username marketplace
+
+The [username marketplace guide](username-marketplace.md) covers the portable `usernames.open` template and the typed Flutter interface for a reviewed marketplace. A portable tool can open Uplink's own username page after a user action. The Flutter interface requires a separately configured host for quotes, consent and settlement.
+
 ## Image generation over MCP
 
 Starting with 0.15.19, a portable package can request only `mcp.images` and supply a single [image service profile](https://github.com/UplinkMessenger/plugin-kit/blob/main/README.md#mcp-image-providers). The manifest owns the provider identity, HTTPS endpoint, sign-in metadata, tool selection, PNG icon and optional PNG cover. Reviewers need a compatible client. Verify the exact hosts, authorization issuer, ownership, public client IDs, cost, logo rights and image tool behavior before signing.
@@ -56,7 +60,7 @@ A `.uplinkplugin` is one JSON object with `format: "uplink-plugin/1"`, normal li
 
 | Module | Behavior and authority | Examples |
 | --- | --- | --- |
-| `tool` | `ui.tool` opens an app-rendered page in any of `list.header`, `conversation.composer`, `workspace.menu`, `workspace.chat.header` and `call.controls`. Local tools read their own inputs and page state. A button changes state or requests `copy`. Call tools can request media grants as described below. | [Meeting timer](https://github.com/UplinkMessenger/plugins/blob/main/examples/roundtable.uplinkplugin) |
+| `tool` | `ui.tool` opens an app-rendered page in any of `list.header`, `conversation.composer`, `workspace.menu`, `workspace.chat.header` and `call.controls`. Local tools read their own inputs and page state. A button changes state or requests `copy`. Call tools can request media grants as described below. A username tool requests only `ui.tool` and `usernames.open` for a handoff from `list.header`. | [Meeting timer](https://github.com/UplinkMessenger/plugins/blob/main/examples/roundtable.uplinkplugin) |
 | `spaces` | `ui.spaces` creates device-local Slack and Discord collections. Require `channels` and optionally include `pins`, `notes`, `tasks` and `quiet`. A pack receives no provider data. | [Personal Spaces](https://github.com/UplinkMessenger/team-plugins/blob/main/personal-spaces/personalspaces.uplinkplugin) |
 | `messages` | `sms.read` enables existing phrase rules, settings, tabs, actions and incoming rules. Up to eight computed tags can read normalized `text`, `tag.name` and `has.name` for phrase tags. `ui.card` displays a named detail below the original message with attribution. Other effects retain their own permissions. | [Bills](https://github.com/UplinkMessenger/plugins/blob/main/examples/bills.uplinkplugin), [Parcels](https://github.com/UplinkMessenger/plugins/blob/main/examples/parcels.uplinkplugin), [My Turn](https://github.com/UplinkMessenger/plugins/blob/main/examples/myturn.uplinkplugin) |
 | `form` | `write` only. One to eight typed fields in a template. The selected Slack or Discord destination and combined draft are previewed before insertion. The user sends it. | [Example note](https://github.com/UplinkMessenger/plugins/blob/main/examples/draftdemo.uplinkplugin) |

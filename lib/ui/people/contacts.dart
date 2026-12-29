@@ -26,6 +26,7 @@ import '../inbox/inbox_ui.dart' show inboxMark, openInboxChat;
 import '../look/interaction_motion.dart';
 import '../shell/nav_bar.dart' show HoverTip;
 import '../chat/notes_screen.dart';
+import 'premium_username_badge.dart';
 import 'profile_card.dart' show FaceToProfile;
 import 'referral_page.dart' show InviteCodeCard;
 import 'people_lookup.dart';

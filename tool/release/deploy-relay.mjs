@@ -102,6 +102,14 @@ const KNOWN = {
   // the password's salted hash, and the Uplink usernames that may sign in.
   GHOST_ADMIN_USER: /^[a-z0-9-]{3,40}$/,
   GHOST_ADMIN_HASH: /^[0-9a-f]{32}:[0-9a-f]{64}$/,
+  GHOST_TAGGED_NAMES: /^[01]$/,
+  GHOST_TRUSTED_NAMES: /^[a-z0-9._]{3,20}(,[a-z0-9._]{3,20})*$/,
+  GHOST_USERNAME_HOLDS: /^[01]$/,
+  GHOST_COLLECTIBLE_START_MS: /^[1-9][0-9]{12}$/,
+  GHOST_NAMES_CHAIN_CONTRACT: /^0x[0-9a-fA-F]{40}$/,
+  GHOST_COLLECTIBLE_CONTRACT: /^0x[0-9a-fA-F]{40}$/,
+  GHOST_COLLECTIBLE_FROM_BLOCK: /^[1-9][0-9]{0,15}$/,
+  GHOST_COLLECTIBLE_RPC: /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~-]*)*(,https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~-]*)*)+$/,
   GHOST_ADMIN_NAMES: /^[a-z0-9._]{3,20}(,[a-z0-9._]{3,20})*$/,
   // Files spaces' limits (services/relay/lib/files.dart `FilesConfig.fromEnvironment`, which lists the same names in
   // FilesConfig.names): bytes for the sizes, counts, days and hours for the rest. Each has a default where it is not

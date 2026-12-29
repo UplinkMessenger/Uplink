@@ -12,11 +12,30 @@ import '../../me/me.dart';
 import '../../sms.dart';
 import '../common/common.dart';
 import 'person_reach.dart' show openReach;
+import 'premium_username_badge.dart';
 import 'profile_card.dart' show ProfileSubject, showProfile;
 import '../../l10n/words.dart';
 import '../../stardust/pay_to_dm.dart';
 
 part 'introductions_ui.dart';
+
+/// A one-to-one chat can have a display name, a company label or a bare
+/// username. Only use the exact address and its accepted Uplink account.
+PremiumUsernameBadge? conversationUsernameBadge(List<Person> people, String shown, {bool addressLine = false}) {
+  if (people.length != 1) return null;
+  final person = people.single;
+  final address = person.address;
+  if (!address.startsWith('@') || person.gmGroup != null || person.business?.isNotEmpty == true) return null;
+  final buddy = Buddies.instance.byAddress(address);
+  if (buddy == null || buddy.state != 'yes' || buddy.id.isEmpty || address != '@${buddy.username}') return null;
+  if (buddy.username.contains('@') || buddy.username.contains('#')) return null;
+  if (addressLine || person.name == null || person.name!.isEmpty) {
+    if (shown != address) return null;
+  } else if (buddy.name.isNotEmpty || shown != buddy.username || person.name != buddy.username) {
+    return null;
+  }
+  return PremiumUsernameBadge(id: buddy.id, username: buddy.username);
+}
 
 /// The line under a friend request: what they said of themselves, or what the relay's directory said of the username
 /// they gave where it hasn't said it is theirs (Buddy.check; found in review, 2026-11-23), which is all a request not
@@ -85,6 +104,7 @@ class _UsernameFriendsState extends State<UsernameFriends> {
             for (final r in unpaid)
               _Row(
                 key: ValueKey('request-${r.username}'),
+                account: r.checked ? r : null,
                 name: r.shown,
                 title: r.shown,
                 sub: requestLine(r),
@@ -105,6 +125,7 @@ class _UsernameFriendsState extends State<UsernameFriends> {
             for (final a in b.asked)
               _Row(
                 icon: Lucide.clock,
+                account: a,
                 title: a.shown,
                 said: 'Friend request sent'.t,
                 onPress: () => showChoices(context, title: 'Take back your request to @${a.username}?', choices: [
@@ -144,6 +165,7 @@ class PaidRequests extends StatelessWidget {
           for (final r in paid)
             _Row(
               key: ValueKey('paid-${r.username}'),
+              account: r.checked ? r : null,
               name: r.shown,
               title: r.shown,
               sub: 'Paid {n} stardust to reach you'.tf({'n': '${p.paidFor(r)!.count}'}),
@@ -166,7 +188,8 @@ class PaidRequests extends StatelessWidget {
 /// A line as the Contacts list draws its people: a face (or a mark), a name and a line under it, and what goes at the
 /// end. Held, or pressed with a mouse's other button, it does what a press does.
 class _Row extends StatelessWidget {
-  const _Row({super.key, required this.title, this.sub, this.said, this.name, this.icon, required this.onPress, this.trailing});
+  const _Row({super.key, required this.title, this.sub, this.said, this.name, this.icon, required this.onPress, this.trailing, this.account});
+  final Buddy? account;
   final String title;
   final String? sub;
 
@@ -191,13 +214,33 @@ class _Row extends StatelessWidget {
             child: Center(child: AppIcon(icon ?? Lucide.userPlus, size: 18, color: t.color('app-ink'))),
           );
     final vertical = t.space(2) + 2;
+    final user = account;
+    final titleText = Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium'));
+    final titleIsHandle = user != null && user.id.isNotEmpty && user.name.isEmpty && title == user.username;
+    Widget subtitle(String text) {
+      final style = pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'));
+      if (user != null && user.id.isNotEmpty && !titleIsHandle) {
+        final handle = '@${user.username}';
+        if (text == handle || text == '$handle · ${user.bio}') {
+          return Text.rich(TextSpan(children: [
+            TextSpan(text: handle),
+            WidgetSpan(alignment: PlaceholderAlignment.middle, child: PremiumUsernameBadge(id: user.id, username: user.username, size: 14)),
+            TextSpan(text: text.substring(handle.length)),
+          ]), semanticsLabel: text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+        }
+      }
+      return Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+    }
     final body = Row(children: [
       face,
       SizedBox(width: t.space(3)),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium')),
-          if (sub case final sub?) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+          if (titleIsHandle)
+            Row(children: [Flexible(child: titleText), PremiumUsernameBadge(id: user.id, username: user.username)])
+          else
+            titleText,
+          if (sub case final sub?) subtitle(sub),
         ]),
       ),
       if (trailing != null) ...[SizedBox(width: t.space(2)), trailing!],

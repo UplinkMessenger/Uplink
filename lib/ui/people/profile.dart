@@ -31,6 +31,7 @@ import '../settings/settings_profile.dart';
 import '../account/sign_up_from.dart';
 import 'special_badges.dart';
 import 'username_editor.dart';
+import 'collectible_names.dart';
 import 'username_friends.dart' show acceptRequest, requestLine;
 import '../../kit/semantic_colors.dart';
 import '../../l10n/words.dart';
@@ -213,6 +214,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
+    if (Me.instance.reachable) Me.instance.freeName().ignore();
     // Your look beside the page, where the window has room for it: changed there while this page shows it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) openLookAside(context);
@@ -356,15 +358,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ],
                       // Before a username is claimed, the profile can be filled in from an account the person has:
                       // its name, status and picture set, its username offered.
-                      if (me.username == null) ...[
+                      if (me.username == null && me.freeUsername == null) ...[
                         SignUpFromSection(onFilled: _fill),
                         SizedBox(height: t.space(6)),
                       ],
                       PaneSection(
                         title: 'Username',
-                        description: me.username == null ? Text(usernameWords(null, taken: me.nameTaken)) : null,
+                        description: me.username == null && me.freeUsername == null ? Text(usernameWords(null, taken: me.nameTaken)) : null,
                         children: [
                           usernameRow(context, suggestion: _suggestion),
+                          collectibleNamesRow(context),
                           // Usernames as records on Monad (lib/me/name_chain.dart): where this one stands there.
                           // With Monad's mark, and once it is there the transaction on the explorer (name_on_monad.dart).
                           if (me.ownChain != null) OwnNameOnMonadRow(state: me.ownChain!, username: me.username!),

@@ -9,6 +9,7 @@ import '../../me/cosmetics.dart';
 import '../look/cosmetics_ui.dart';
 import '../name_tags/name_tags.dart' show NameTag, nameplateStyle;
 import '../shell/nav_bar.dart' show HoverTip;
+import 'premium_username_badge.dart';
 
 /// Graphite's shared profile header. A personal photo or equipped banner
 /// always takes precedence over the default panorama.
@@ -26,6 +27,7 @@ class ProfilePanorama extends StatelessWidget {
     this.copy,
     this.faceAction,
     this.usernameKey,
+    this.usernameMark,
     this.framed = false,
   });
 
@@ -40,6 +42,7 @@ class ProfilePanorama extends StatelessWidget {
   /// An action on your own card. Keep the full width for names and badges below it.
   final Widget? faceAction;
   final Key? usernameKey;
+  final PremiumUsernameBadge? usernameMark;
   final VoidCallback onClose;
   final bool framed;
 
@@ -63,7 +66,7 @@ class ProfilePanorama extends StatelessWidget {
         children: [
           name,
           const SizedBox(height: 4),
-          Text(subtitle, key: usernameKey, maxLines: 2, overflow: TextOverflow.ellipsis,
+          ProfileHandleText(subtitle, labelKey: usernameKey, maxLines: 2, mark: usernameMark,
               style: pageText(t, 12.5, height: 1.4, color: const Color(0xFFDDDDE3))),
         ],
       )),

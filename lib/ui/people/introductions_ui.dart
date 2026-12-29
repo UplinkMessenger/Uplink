@@ -276,6 +276,7 @@ class _IntroductionsPageState extends State<IntroductionsPage> {
       for (final b in choices)
           _Row(
             key: ValueKey('intro-friend-${b.id}'),
+            account: b,
             name: b.shown,
             title: b.shown,
             sub: '@${b.username}',

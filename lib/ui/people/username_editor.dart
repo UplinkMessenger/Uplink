@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
+import 'premium_username_badge.dart';
+import 'free_username.dart';
 import '../../friends/buddies.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
@@ -16,13 +18,16 @@ import 'profile.dart' show ProfileModal;
 
 /// Profile and Account share one explicit save, separate from the display name.
 SettingRow usernameRow(BuildContext context, {String? suggestion}) {
-  final current = Me.instance.username;
+  final current = myShownUsername(Me.instance);
   return SettingRow(
     key: const ValueKey('edit-username'),
     icon: const AppIcon(Lucide.atSign, size: 18),
-    label: current == null ? 'Choose a username' : 'Change username',
-    value: current != null ? Text('@$current') : suggestion == null ? null : Text('@$suggestion'),
-    onPress: () => _editUsername(context, suggestion),
+    label: Me.instance.freeUsername != null ? 'Username' : current == null ? 'Choose a username' : 'Change username',
+    value: current != null ? Row(mainAxisSize: MainAxisSize.min, children: [
+      Flexible(child: Text('@$current', maxLines: 1, overflow: TextOverflow.ellipsis)),
+      PremiumUsernameBadge(id: '', username: current, me: true),
+    ]) : suggestion == null ? null : Text('@$suggestion'),
+    onPress: () => Me.instance.freeUsername == null ? _editUsername(context, suggestion) : openFreeUsername(context, current ?? ''),
   );
 }
 

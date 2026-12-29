@@ -16,6 +16,7 @@ export 'package:uplink_icons/app_icon.dart' show LucideIcon;
 export 'package:uplink_plugin_kit/manifest.dart' show SettingOption;
 
 export 'plugin_note.dart' show PluginChatNote;
+export 'username_marketplace.dart';
 
 // --- what a plugin is shown ------------------------------------------------------------------------------------------
 

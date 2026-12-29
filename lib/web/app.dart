@@ -6,7 +6,10 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../ui/common/common.dart' show RightClick;
+import '../ui/common/common.dart' show RightClick, push;
+import '../ui/people/collectible_names.dart';
+import '../me/username_approval_link.dart';
+import '../ui/people/username_approval_qr.dart';
 import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../app/app_seen.dart';
@@ -421,13 +424,43 @@ class WebHome extends StatefulWidget {
   State<WebHome> createState() => _WebHomeState();
 }
 
+String? reservationFromFragment(String fragment) {
+  if (!fragment.startsWith('reserve=') || fragment.length > 28) return null;
+  final input = fragment.substring(8);
+  final name = core.collectibleName(input);
+  return name != null && !name.protected && name.name == input ? input : null;
+}
+
 class _WebHomeState extends State<WebHome> {
+  // Accept one prefilled name after normal sign-in. No arbitrary route,
+  // lookup, approval or payment can be triggered by the URL.
+  late UsernameApprovalLink? _approval = UsernameApprovalLink.fromFragment(Browser.instance.address.fragment);
+  late String? _reservation = reservationFromFragment(Browser.instance.address.fragment);
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([Me.instance, Account.instance]),
         builder: (context, _) {
           // The username is how anyone reaches someone here.
           if (Me.instance.username == null) return StandaloneWelcome(onDone: () => setState(() {}));
+          final approval = _approval;
+          if (approval != null) {
+            _approval = null;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && Me.instance.username != null && !approval.expired) {
+                push<void>(context, (_) => UsernameApprovalReview(link: approval));
+              }
+            });
+          }
+          final name = _reservation;
+          if (name != null) {
+            _reservation = null;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && Me.instance.username != null) {
+                push<void>(context, (_) => CollectibleNamesPage(initialName: name));
+              }
+            });
+          }
           return const AppShell(key: ValueKey('browser'));
         },
       );

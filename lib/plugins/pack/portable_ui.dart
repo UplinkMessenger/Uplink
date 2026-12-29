@@ -5,6 +5,7 @@ import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'checked.dart';
 
+import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
@@ -52,7 +53,11 @@ class PortableCard extends StatelessWidget {
 /// Without a host callback this is an isolated preview in the review,
 /// submission and development screens. It cannot copy to the real clipboard.
 class PortableToolPage extends StatefulWidget {
-  const PortableToolPage({super.key, required this.pack, this.active, this.copy, this.media});
+  const PortableToolPage({super.key, required this.pack, this.active, this.copy, this.media, this.openUsernames});
+
+  /// Supplied by a verified installation only. The destination replaces this
+  /// tool on its route, with no result channel back to the pack.
+  final Widget Function(String name, bool Function() stillAllowed)? openUsernames;
   final CallMediaGrant? media;
   final PluginPack pack;
   final bool Function()? active;
@@ -107,6 +112,33 @@ class _PortableToolPageState extends State<PortableToolPage> {
   bool get active => widget.active?.call() ?? true;
 
   String? notice;
+  String _username = '';
+  Widget? _directory;
+  AppState? _app;
+  String? _account;
+  bool _expired = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.openUsernames == null) return;
+    final app = AppState.of(context);
+    _app ??= app;
+    _account ??= app.choice('acct_address', '');
+    if (!identical(app, _app) || _account != app.choice('acct_address', '')) _expired = true;
+  }
+
+  void _openUsernames() {
+    final open = widget.openUsernames;
+    if (open == null || !active || _directory != null || widget.active == null) return;
+    final app = AppState.of(context);
+    bool allowed() => mounted && !_expired && active && identical(app, _app) && _account == app.choice('acct_address', '');
+    if (!allowed()) return;
+    // Pass only what the person typed, never a computed line or plugin state.
+    final page = open(_username, allowed);
+    setState(() => _directory = page);
+  }
+
   bool busy = false;
   Listenable? _changes;
   core.PackPreviewState _preview = (playing: true, queue: const []);
@@ -126,6 +158,7 @@ class _PortableToolPageState extends State<PortableToolPage> {
 
   // Keep just the latest value for each field until the preview is due or a button uses it.
   void _edit(String key, String text) {
+    if (session.tool.usernameInput == key) _username = text;
     if (_edits.isEmpty) {
       WidgetsBinding.instance.scheduleFrameCallback((_) {
         if (mounted && _edits.isNotEmpty) setState(_apply);
@@ -412,6 +445,7 @@ class _PortableToolPageState extends State<PortableToolPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_directory case final page? when !_expired && active) return page;
     final t = context.tokens;
     final tool = session.tool;
     if (tool.music != null && active) session.updateMusic(snapshot);
@@ -430,11 +464,15 @@ class _PortableToolPageState extends State<PortableToolPage> {
           child: ListView(
             padding: EdgeInsets.all(t.space(4)),
             children: [
-              if (!active)
+              if (_expired || !active)
                 Text('This plugin is no longer active.'.t, style: caption)
               else ...[
                 Text(
-                  tool.usesCall
+                  tool.usernameInput != null
+                      ? widget.openUsernames == null
+                            ? 'Preview only. Username lookup requires an approved plugin.'.t
+                            : 'Uplink checks availability. This plugin receives no results.'.t
+                      : tool.usesCall
                       ? widget.media == null
                             ? 'Preview only. Music uses sample data and sounds play locally.'
                             : 'Controls for this call. Closing the page clears the fields. Music continues until stopped.'
@@ -452,11 +490,11 @@ class _PortableToolPageState extends State<PortableToolPage> {
                   ),
                 for (final field in tool.inputs.entries) ...[
                   SizedBox(height: t.space(4)),
-                  Text(field.value, style: value),
+                  Text(field.key == tool.usernameInput ? 'Username'.t : field.value, style: value),
                   SizedBox(height: t.space(1)),
                   GlacierInput(
                     key: ValueKey('tool-input-${field.key}'),
-                    ariaLabel: field.value,
+                    ariaLabel: field.key == tool.usernameInput ? 'Username'.t : field.value,
                     autoCorrect: false,
                     maxLength: ToolSession.inputLimit,
                     onChange: (text) => _edit(field.key, text),
@@ -531,6 +569,11 @@ class _PortableToolPageState extends State<PortableToolPage> {
                         ),
                       ),
                     ),
+                  ),
+                if (tool.usernameInput != null && widget.openUsernames != null)
+                  Padding(
+                    padding: EdgeInsets.only(top: t.space(3)),
+                    child: _control('Look up in Uplink'.t, Lucide.search, _openUsernames, key: 'tool-username-open'),
                   ),
                 if (preview != null) PortableCard(name: 'Clipboard preview'.t, detail: preview!),
               ],

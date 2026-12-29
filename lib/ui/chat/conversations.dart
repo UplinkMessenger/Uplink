@@ -90,7 +90,7 @@ import '../space_designs/space_design.dart';
 import 'swipe_actions.dart';
 import '../tldr/tldr_dashboard.dart' show TldrDashboard;
 import '../shell/update_banner.dart';
-import '../people/username_friends.dart' show PaidRequests;
+import '../people/username_friends.dart' show PaidRequests, conversationUsernameBadge;
 import '../calls/voice_screen.dart';
 import '../calls/watched.dart' show Look;
 import '../shell/window_chrome.dart' show MacChrome;
@@ -2835,6 +2835,12 @@ class ConversationRow extends StatelessWidget {
   /// The outgoing service beside a linked contact's name.
   final Widget? nameBadge;
 
+  Widget? _titleBadge(BuildContext context) {
+    final c = conversation;
+    if (nameBadge != null || c.name != null || c.group || Boned.within(context)) return nameBadge;
+    return conversationUsernameBadge(c.people, c.title);
+  }
+
   /// What its unread texts come to, in a line, by the phone's own model (lib/ai/summaries.dart): shown in place of the
   /// last words, marked as a summary.
   final String? summary;
@@ -2869,6 +2875,7 @@ class ConversationRow extends StatelessWidget {
     final c = conversation;
     final unread = c.unread;
     if (isBevelChrome(t)) return _dialup(context, t);
+    final titleBadge = _titleBadge(context);
     final face = t.lenOf(t.graphite ? '2.1875rem' : '3rem');
     // Each conversation is a card, and the one chosen (the one open on a computer, the ones ticked on a phone)
     // wears a line round it in the page's ink, white on the dark page. The line's room is always kept, so choosing
@@ -2925,7 +2932,7 @@ class ConversationRow extends StatelessWidget {
                     Expanded(
                       child: Row(children: [
                         Flexible(child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.lenOf('0.875rem') : t.fontSize('md'), weight: unread ? 'bold' : 'semibold', color: t.color('app-ink')))),
-                        ?nameBadge,
+                        ?titleBadge,
                         ?typing,
                         if (_sealedTexts) ...[
                           SizedBox(width: t.space(1)),
@@ -3061,6 +3068,7 @@ class ConversationRow extends StatelessWidget {
   /// shows the well's grey. The network's mark, too small for the corner of so small a face, follows the name.
   Widget _dialup(BuildContext context, Tokens t) {
     final c = conversation;
+    final titleBadge = _titleBadge(context);
     final unread = c.unread;
     final d = DialupColors.of(t);
     return _target(context, (context, state) {
@@ -3104,7 +3112,7 @@ class ConversationRow extends StatelessWidget {
                           style: pageText(t, 16, weight: unread ? 'bold' : 'regular', color: ink),
                         ),
                       ),
-                      ?nameBadge,
+                      ?titleBadge,
                       ?typing,
                       if (badge != null) ...[const SizedBox(width: 4), SizedBox.square(dimension: 14, child: FittedBox(child: badge))],
                       if (_sealedTexts) ...[const SizedBox(width: 4), Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: soft))],

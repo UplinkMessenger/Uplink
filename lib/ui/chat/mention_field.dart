@@ -124,8 +124,10 @@ class MentionController extends MarkdownController {
 /// username where they have one. A press, Enter or Tab puts the one chosen in; the arrows move the choice and Escape
 /// closes the list ([MentionKeys]).
 class MentionSuggestions extends StatelessWidget {
-  const MentionSuggestions({super.key, required this.people, required this.chosen, required this.onPick, this.inkOf, this.faceOf});
+  const MentionSuggestions({super.key, required this.people, required this.chosen, required this.onPick, this.inkOf, this.faceOf, this.usernameBadge});
   final Widget? Function(MentionPerson person)? faceOf;
+  /// Only Uplink spaces bind these ids to Uplink usernames. Linked inboxes keep their own identities.
+  final Widget? Function(MentionPerson person)? usernameBadge;
   final List<MentionPerson> people;
   final int chosen;
   final ValueChanged<MentionPerson> onPick;
@@ -174,6 +176,7 @@ class MentionSuggestions extends StatelessWidget {
           if ((p.username ?? '').isNotEmpty) ...[
             SizedBox(width: t.space(2)),
             Flexible(child: Text('@${p.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
+            ?usernameBadge?.call(p),
           ],
           if (p.here) ...[
             SizedBox(width: t.space(2)),

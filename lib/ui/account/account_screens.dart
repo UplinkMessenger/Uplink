@@ -39,6 +39,7 @@ import '../inbox/sign_in_asks.dart';
 import '../inbox/signal_entry.dart';
 import 'verification_code.dart';
 import '../people/username_editor.dart';
+import '../people/collectible_names.dart';
 import '../shell/window_chrome.dart' show MacChrome;
 import '../../l10n/words.dart';
 import '../../store_build.dart';
@@ -133,6 +134,7 @@ Widget _accountSection(BuildContext context, String operatingSystem) {
             control: _CopyButton(text: address),
           ),
         if (options.showUsername) usernameRow(context),
+        if (options.showUsername) collectibleNamesRow(context),
         // A sign-in by password on a device the account doesn't know, waiting for an answer (lib/ui/inbox/sign_in_asks.dart):
         // here too, for where its sheet was put away unanswered.
         for (final ask in account.asks)

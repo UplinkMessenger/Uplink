@@ -8,3 +8,7 @@ Use this package for reviewed Flutter code built into an Uplink distribution. Th
 4. Import the entry point in [bundled.dart](../../lib/plugins/bundled.dart) and add its instance to `shippedPlugins`. Earlier classifiers have priority. Check store eligibility, reserved names, platform requirements and consent. Run `flutter test test/plugins/plugin_kit_lists_test.dart test/plugins/plugin_release_test.dart` and review intentional inventory changes.
 
 The package exposes the app's trusted plugin interface. Treat implementations as application code during review. Downloaded files cannot instantiate their own Flutter classes. See the [architecture and migration guide](../../docs/plugin-guides/plugin-sdk.md).
+
+## Username marketplace
+
+Use the [typed interface](lib/username_marketplace.dart) with a host injected into the [example](example/username_marketplace.dart). You can exercise the flow with a fake implementation. Live requests require a reviewed host integration. See [Building a username marketplace](../../docs/plugin-guides/username-marketplace.md) for the host requirements and the portable search handoff.

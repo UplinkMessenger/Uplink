@@ -12,6 +12,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
+import 'premium_username_badge.dart';
 import '../../games/game_activity.dart';
 import '../../friends/buddies.dart';
 import '../../inbox/inbox.dart';
@@ -687,9 +688,11 @@ class _ProfileCardState extends State<_ProfileCard> {
           : ProfileFace(name: name, picture: _picture, file: n?.avatar, size: face),
     ));
     final marks = <Widget>[
-      if (known) VerifiedBadge(id: g.id, username: g.username, me: g.me, size: 20, special: false),
+      if (known) VerifiedBadge(id: g.id, username: g.username, me: g.me, size: 20, special: false, premium: false),
       if (g != null && g.buttons.vouch) VouchMark(buddy: g.me ? null : g.buddy),
     ];
+    final usernameMark = known && username.isNotEmpty
+        ? PremiumUsernameBadge(id: g.id, username: username, me: g.me) : null;
     final handle = username.startsWith('@') ? username : '@$username';
     final body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       if (graphite)
@@ -712,6 +715,7 @@ class _ProfileCardState extends State<_ProfileCard> {
               face: KeyedSubtree(key: const ValueKey('profile-face'), child: portrait),
               dot: mode == null ? null : ModeMark(mode: mode, size: 17),
               name: PanoramaName(name.isEmpty ? 'Someone'.t : name, dress: dress, marks: marks),
+              usernameMark: usernameMark,
               subtitle: [if (username.isNotEmpty) handle, ?where, if (presence.isNotEmpty) presence, if (n?.bot == true) 'bot'].join(' · '),
               leading: widget.more!.isEmpty ? null : Builder(builder: (trigger) => PanoramaButton(
                 key: const ValueKey('profile-more'), icon: Lucide.ellipsis, label: 'More profile actions', onPressed: () => _more(trigger),
@@ -771,7 +775,7 @@ class _ProfileCardState extends State<_ProfileCard> {
             ),
             ...marks,
           ]),
-          if (!graphite && sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+          if (!graphite && sub.isNotEmpty) ProfileHandleText(sub, mark: usernameMark, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
           if (graphite && bio.isNotEmpty)
             Text(bio, style: pageText(t, 13.5, color: const Color(0xFFD1D1D6), height: 1.52))
           else if (graphite && _looking && who.network != null)

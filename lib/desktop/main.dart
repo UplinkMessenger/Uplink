@@ -144,13 +144,14 @@ Future<void> desktopMain({
   String? folder,
   bool? bonjour,
   bool updates = true,
+  Widget? home,
   Future<VoidCallback> Function(DesktopLaunch) startServices = startDesktopServices,
   DesktopSplashWindow splashWindow = const (inset: DeskWindow.splashInset, expand: DeskWindow.expandSplash),
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
   PicturesAway.start();
   try {
-    await _startDesktop(peers: peers, folder: folder, bonjour: bonjour, updates: updates, startServices: startServices, splashWindow: splashWindow);
+    await _startDesktop(home: home, peers: peers, folder: folder, bonjour: bonjour, updates: updates, startServices: startServices, splashWindow: splashWindow);
   } on KeychainUnavailable {
     runApp(StoreUnreadableNotice(device: PlatformInfo.isMacOS ? 'Mac' : 'computer', keychain: true));
   } on DeskProfileUnavailable catch (error) {
@@ -166,6 +167,7 @@ Future<void> desktopMain({
 String? _isolatedKeptBase;
 
 Future<void> _startDesktop({
+  Widget? home,
   List<Peer>? peers,
   String? folder,
   bool? bonjour,
@@ -322,7 +324,7 @@ Future<void> _startDesktop({
     await checkAtLaunch(macUpdates, step);
   }
   step.value = (words: 'Starting Uplink', progress: null);
-  final desktop = DesktopApp(review: alone ? review : null, sheet: sheet, state: state, link: link, calls: calls, store: store, envPeers: envPeers, updates: macUpdates, accents: accents);
+  final desktop = DesktopApp(home: home, review: alone ? review : null, sheet: sheet, state: state, link: link, calls: calls, store: store, envPeers: envPeers, updates: macUpdates, accents: accents);
   final afterLaunch = await startServices((desktop: desktop, alone: alone, own: own, ownDir: ownDir, step: step, inset: inset));
   // Loaded: the window its own size again, and the app in it; on its own with no username yet, the small window for
   // signing up or in (lib/desktop/window_size.dart).
@@ -681,7 +683,9 @@ void _takeMe(AppState state, Object? me, {bool onlyMissing = false}) {
 /// pairing wizard, the welcome or the frame as things stand ([DeskHome]).
 class DesktopApp extends StatefulWidget {
   final ReviewSync? review;
-  const DesktopApp({super.key, this.review, required this.sheet, required this.state, required this.link, required this.calls, required this.store, this.envPeers = const [], this.updates, this.accents, this.relaunch});
+  /// An isolated development entry point can exercise a page before account setup.
+  final Widget? home;
+  const DesktopApp({super.key, this.home, this.review, required this.sheet, required this.state, required this.link, required this.calls, required this.store, this.envPeers = const [], this.updates, this.accents, this.relaunch});
   final TokenSheet sheet;
 
   /// The stylesheets with the bubble colour chosen everywhere as the accent (lib/appearance/accent.dart); [sheet] alone where
@@ -897,7 +901,7 @@ class _DesktopAppState extends State<DesktopApp> {
                 ),
               )))),
             )),
-            home: const DeskHome(),
+            home: widget.home ?? const DeskHome(),
           ),
         ),
       )),

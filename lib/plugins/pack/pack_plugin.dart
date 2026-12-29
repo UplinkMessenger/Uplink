@@ -8,6 +8,7 @@ import 'package:uplink_plugin_sdk/plugin_icon.dart';
 
 import '../../art/app_icon.dart';
 import '../../sms.dart';
+import '../../ui/people/collectible_names.dart';
 import '../plugin.dart';
 import '../live/host.dart';
 import '../live/page.dart';
@@ -18,6 +19,7 @@ import '../registry.dart';
 import 'call_media.dart';
 import 'format.dart';
 import 'gated_host.dart';
+import 'installed.dart';
 import 'portable_ui.dart';
 import 'review.dart';
 
@@ -312,6 +314,25 @@ class PackPlugin extends UplinkPlugin {
 
   String? cardFor(MessageFacts facts, TagSet tags) => _show(facts, tags, PluginPrefs.none)?.card;
 
+  /// Only the installed, signed copy can launch Uplink's own page. This
+  /// check is repeated on each use, including while the page is still open.
+  bool _canOpenUsernames() {
+    if (source != PluginSource.reviewed || pack.tool?.usernameInput == null || !pack.permissions.contains(PackPermission.usernames)) return false;
+    final installed = InstalledPlugins.instance;
+    final entry = installed.storeOf(pack.id);
+    return installed.loaded &&
+        entry != null &&
+        identical(entry.plugin, this) &&
+        entry.running &&
+        entry.problem == null &&
+        entry.revoked == null &&
+        entry.approval?.plugin == pack.id &&
+        entry.approval?.version == pack.version &&
+        entry.approval?.sha256 == entry.sha256 &&
+        digest == entry.sha256 &&
+        !installed.isRevoked(pack.id, entry.sha256);
+  }
+
   List<PluginAction> _toolActions(Object place, PluginPrefs prefs) {
     final session = prefs is PluginSession ? prefs : null;
     final step = core.packHostTool(step: _layout.tool, paused: _paused, session: session != null);
@@ -333,10 +354,12 @@ class PackPlugin extends UplinkPlugin {
           // a WidgetBuilder or get the original host through its session.
           final gated = GatedHost(host, plugin: this, thread: -1);
           final progress = ProgressHost.forPlugin(this);
+          final usernames = _canOpenUsernames();
           final planner = PortableToolPage(
             pack: pack,
             media: grant,
-            active: active,
+            active: usernames ? () => active() && _canOpenUsernames() : active,
+            openUsernames: usernames ? (name, allowed) => CollectibleNamesPage(initialName: name, stillAllowed: allowed) : null,
             copy: (text) {
               if (active()) gated.copy(text, say: 'Copied');
             },

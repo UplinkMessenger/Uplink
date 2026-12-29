@@ -119,6 +119,11 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
       if (has('effects.colour')) const PluginReach(Lucide.palette, 'Read the theme accent color'),
     ];
   }
+  if (has('tool.usernames')) {
+    return const [
+      PluginReach(Lucide.search, 'Open the Uplink username directory', 'Only when you choose. The plugin receives no search results, account details or wallet access.'),
+    ];
+  }
   if (has('tool') || has('tool.call')) {
     if (liveProvider(pack) case final provider?) {
       return [
@@ -215,6 +220,7 @@ List<String> packAdds(PluginPack pack, {String? here}) {
         'core vault' => const ['Uplink Vault in Plugin settings', 'Share secret in the chat bar'],
         'effects' => const ['Typing effects in chats'],
         'tool.in' => ['A button in ${ToolSlot.values.firstWhere((s) => s.wire == value).label}'],
+        'tool.usernames' => const ['Username lookup in Uplink'],
         'tool.sounds' => ['$value sound pads'],
         'tool.music' => const ['Shared music controls in circle calls'],
         'form' => const ['A Slack or Discord composer form'],

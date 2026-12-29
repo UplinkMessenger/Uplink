@@ -118,6 +118,7 @@ import '../people/photo_stack.dart';
 import 'picture_overlay.dart' show pictureEnding, pictureFile, showPictureOverlay;
 import 'poof.dart';
 import '../people/profile_card.dart';
+import '../people/username_friends.dart' show conversationUsernameBadge;
 import 'reaction_stickers.dart';
 import 'report_sheet.dart';
 import '../account/safety_number_ui.dart';
@@ -2140,12 +2141,16 @@ class _ThreadScreenState extends State<_ThreadScreenContent> with WidgetsBinding
       callable: _callable != null, gone: ghost?.gone, block: Sms.can('setBlocked'),
     ));
     final groupMenu = t.graphite && _group;
+    final titleBadge = _group || widget.earlier || _isGhost ? null : conversationUsernameBadge(_people, title);
+    final titleText = Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold'));
     final label = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
+      if (titleBadge == null) titleText else Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: titleText), titleBadge]),
       if (subtitle != null)
         Row(mainAxisSize: MainAxisSize.min, children: [
           if (_e2e.on && !_group) ...[AppIcon(Lucide.lock, size: 11, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3')), const SizedBox(width: 3)],
           Flexible(child: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
+          if (titleBadge == null && !_group && !widget.earlier && !_isGhost && !_e2e.on)
+            ?conversationUsernameBadge(_people, subtitle, addressLine: true),
         ]),
     ]);
     final who = Avatar(people: _people, size: t.lenOf('2.1rem')), friend = _callable;

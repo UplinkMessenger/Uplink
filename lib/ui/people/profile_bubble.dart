@@ -17,6 +17,7 @@ import 'package:glacier/glacier.dart';
 import '../look/interaction_motion.dart';
 
 import '../../art/app_icon.dart';
+import 'premium_username_badge.dart';
 import '../../app/island_notice.dart';
 import '../../app_state.dart';
 import '../../kit/gradient_fill.dart';
@@ -435,7 +436,9 @@ class _PeekState extends State<_Peek> {
   }
 
   void _copyUsername() {
-    final name = '@${Me.instance.username}';
+    final username = myShownUsername(Me.instance);
+    if (username == null) return;
+    final name = '@$username';
     unawaited(Clipboard.setData(ClipboardData(text: name)));
     widget.close();
     if (widget.host.mounted) toast(widget.host, 'Copied $name');
@@ -448,6 +451,7 @@ class _PeekState extends State<_Peek> {
       listenable: Listenable.merge([Me.instance, SpecialBadges.instance]),
       builder: (context, _) {
         final me = Me.instance;
+        final username = myShownUsername(me);
         final mode = me.presenceMode;
         final dress = me.cosmetics;
         final name = me.shownName;
@@ -455,7 +459,7 @@ class _PeekState extends State<_Peek> {
         final ringW = t.lenOf('0.3125rem');
         final bannerH = t.lenOf('4.75rem');
         final ground = t.color('glacier-bg');
-        final hues = PluginHues.of(t, hueFor(me.username ?? (name.isEmpty ? 'me' : name)));
+        final hues = PluginHues.of(t, hueFor(username ?? (name.isEmpty ? 'me' : name)));
         final shell = AppShell.maybeOf(widget.host);
         final wallet = StoreBuild.on || shell == null ? null : _ProfileWallet(onPressed: () {
           widget.close();
@@ -482,11 +486,12 @@ class _PeekState extends State<_Peek> {
               face: DressedFace(size: face, cosmetics: dress, face: ProfileFace(name: name, picture: me.pictureOwn, size: face)),
               dot: MotionCue(cue: Cue.pulse, value: mode, child: ModeMark(key: ValueKey('profile-peek-mark-$mode'), mode: mode, size: 17)),
               name: PanoramaName(name.isEmpty ? 'You'.t : name, dress: dress, peek: true, marks: [
-                if (me.username != null) VerifiedBadge(id: '', username: me.username!, me: true, size: 20, special: false),
+                if (username != null) VerifiedBadge(id: '', username: username, me: true, size: 20, special: false, premium: false),
                 if (specialBadgesOf(me.special).isNotEmpty) _badgePick(t),
               ]),
               usernameKey: const ValueKey('profile-peek-username'),
-              subtitle: [me.username == null ? 'No username yet'.t : '@${me.username}', profileModeLabel(mode).t].join(' · '),
+              usernameMark: PremiumUsernameBadge(id: '', me: true, username: username),
+              subtitle: [username == null ? 'No username yet'.t : '@$username', profileModeLabel(mode).t].join(' · '),
               onClose: widget.close,
               leading: PanoramaButton(
                 key: const ValueKey('profile-peek-banner-change'),
@@ -494,8 +499,8 @@ class _PeekState extends State<_Peek> {
                 label: 'Change your banner',
                 onPressed: () => setState(() => _banners = !_banners),
               ),
-              copy: me.username == null ? null : PanoramaButton(
-                key: const ValueKey('profile-peek-copy'), icon: Lucide.copy, label: 'Copy @${me.username}', square: true, onPressed: _copyUsername,
+              copy: username == null ? null : PanoramaButton(
+                key: const ValueKey('profile-peek-copy'), icon: Lucide.copy, label: 'Copy @$username', square: true, onPressed: _copyUsername,
               ),
             )
           else
@@ -577,14 +582,13 @@ class _PeekState extends State<_Peek> {
                         )
                       : NameEffectText(name.isEmpty ? 'You' : name, key: const ValueKey('profile-peek-name'), id: dress.name, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink'))),
                 ),
-                if (me.username != null) VerifiedBadge(id: '', username: me.username!, me: true, size: 20, special: false),
+                if (username != null) VerifiedBadge(id: '', username: username, me: true, size: 20, special: false, premium: false),
                 if (specialBadgesOf(me.special).isNotEmpty) _badgePick(t),
               ]),
-              if (!t.graphite) Text(
-                me.username == null ? 'No username yet' : '@${me.username}',
-                key: const ValueKey('profile-peek-username'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              if (!t.graphite) ProfileHandleText(
+                username == null ? 'No username yet' : '@$username',
+                labelKey: const ValueKey('profile-peek-username'),
+                mark: PremiumUsernameBadge(id: '', me: true, username: username),
                 style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
               ),
               if (_banners) _bannerPick(t),
@@ -654,11 +658,11 @@ class _PeekState extends State<_Peek> {
                     unawaited(showSouls(host));
                   },
                 ),
-                if (!t.graphite && me.username != null)
+                if (!t.graphite && username != null)
                   _PeekRow(
                     key: const ValueKey('profile-peek-copy'),
                     icon: AppIcon(Lucide.copy, size: 18, color: t.color('app-ink-2')),
-                    label: 'Copy @${me.username}',
+                    label: 'Copy @$username',
                     onPress: _copyUsername,
                   ),
               ]),

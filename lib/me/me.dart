@@ -284,6 +284,7 @@ class Me extends ChangeNotifier {
     _routes?.removeListener(_attach);
     _profile?.end();
     _app = app;
+    _freeUsername = null;
     _hub = hub();
     _ownHub = core == null;
     _seat = core ?? _hub?.core;
@@ -306,6 +307,7 @@ class Me extends ChangeNotifier {
       unawaited(start(_app!, _routes!, _hubNow!, needHub: _needHub));
       return;
     }
+    _freeUsername = null;
     _hub = hub;
     _mine.engine.profileHub(hub?.link).ignore();
   }
@@ -777,6 +779,30 @@ class Me extends ChangeNotifier {
     return (ids: result.ids.toSet(), names: result.names.toSet());
   }
 
+  // A numbered handle is display and discovery data only. Never write it
+  // into me_username, which legacy sign-in and publisher checks still read.
+  String? _freeUsername;
+  String? get freeUsername => _freeUsername;
+
+  Future<core.TaggedReply?> _tagged(String typed, String op) async {
+    final frame = core.directoryRequest(typed, op);
+    if (frame == null || !started) return null;
+    final seat = _profile, hub = _hub, account = _app?.choice('acct_address', '');
+    final reply = await _ask(frame, reply: 'tagged');
+    if (seat != _profile || hub != _hub || account != _app?.choice('acct_address', '')) return null;
+    return core.directoryReply(typed: typed, op: op, reply: reply);
+  }
+
+  Future<String?> freeName({String? claim}) async {
+    final reply = await _tagged(claim ?? '', claim == null ? 'mine' : 'claim');
+    if (reply != null && _freeUsername != reply.name) {
+      _freeUsername = reply.name;
+      notifyListeners();
+    }
+    return reply?.name;
+  }
+
+  // Rust routes exact four-digit lookups to the authenticated directory.
   Future<({String id, String key})?> whois(String name) => _mine.whois(tidyHandle(name));
   NameOnChain? chainSaid(String name) => _profile?.verdicts[tidyHandle(name)];
   String? get ownChain => _view.chain;

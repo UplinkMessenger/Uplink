@@ -260,7 +260,7 @@ ${RENAMES}
 	# (60 s for the whole of one, 30 s without a byte), for the same reason. 10MiB, not 10MB: Caddy reads MB as 1,000,000 bytes, and
 	# the relay holds Files' pieces and the market's bodies to 10 << 20 = 10,485,760 bytes, which a body between the two
 	# passed there and was cut here (review, 2026-11-20).
-	@files path /files /files/* /share /share/* /rewards /rewards/* /feedback /bounty /souls/* /market /market/* /peek /peek/* /usage /chain /mesh /vpn /vpn/* /stardust /stardust/* /proofs /proofs/*
+	@files path /files /files/* /share /share/* /rewards /rewards/* /feedback /bounty /souls/* /market /market/* /usernames/lookup /usernames/challenge /usernames/confirm /peek /peek/* /usage /chain /mesh /vpn /vpn/* /stardust /stardust/* /proofs /proofs/*
 	handle @files {
 		request_body {
 			max_size 10MiB
@@ -361,7 +361,7 @@ ${RENAMES}
 	handle @relay {
 		reverse_proxy 127.0.0.1:18787
 	}
-	@files path /files /files/* /share /share/* /rewards /rewards/* /feedback /bounty /souls/* /market /market/* /peek /peek/* /usage /chain /mesh /vpn /vpn/* /stardust /stardust/* /proofs /proofs/*
+	@files path /files /files/* /share /share/* /rewards /rewards/* /feedback /bounty /souls/* /market /market/* /usernames/lookup /usernames/challenge /usernames/confirm /peek /peek/* /usage /chain /mesh /vpn /vpn/* /stardust /stardust/* /proofs /proofs/*
 	handle @files {
 		request_body {
 			max_size 10MiB
@@ -417,7 +417,7 @@ ${RENAMES}
 		reverse_proxy 127.0.0.1:18787
 	}
 	# Files, feedback and the Marketplace (services/relay/lib/market.dart), as above; a body that stops coming is the market's to end.
-	@files path /files /files/* /share /share/* /rewards /rewards/* /feedback /bounty /souls/* /market /market/* /peek /peek/* /usage /chain /mesh /vpn /vpn/* /stardust /stardust/* /proofs /proofs/*
+	@files path /files /files/* /share /share/* /rewards /rewards/* /feedback /bounty /souls/* /market /market/* /usernames/lookup /usernames/challenge /usernames/confirm /peek /peek/* /usage /chain /mesh /vpn /vpn/* /stardust /stardust/* /proofs /proofs/*
 	handle @files {
 		request_body {
 			max_size 10MiB
@@ -487,7 +487,7 @@ ${name === RELAYS_NAME ? `	@uplinkbots path /bots/v1/*
 	handle @relay {
 		reverse_proxy 127.0.0.1:18787
 	}
-	@files path /files /files/* /share /share/* /rewards /rewards/* /feedback /bounty /souls/* /market /market/* /peek /peek/* /usage /chain /mesh /vpn /vpn/* /stardust /stardust/* /proofs /proofs/*
+	@files path /files /files/* /share /share/* /rewards /rewards/* /feedback /bounty /souls/* /market /market/* /usernames/lookup /usernames/challenge /usernames/confirm /peek /peek/* /usage /chain /mesh /vpn /vpn/* /stardust /stardust/* /proofs /proofs/*
 	handle @files {
 		request_body {
 			max_size 10MiB

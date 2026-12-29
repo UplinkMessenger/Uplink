@@ -414,10 +414,19 @@ class _ContactTile extends StatelessWidget {
     final services = [for (final r in ways) _routeName(person, r)];
     final line = sub.isNotEmpty ? sub : services.join(' · ');
     final title = Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold'));
-    final subtitle = Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')));
+    final description = Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')));
     // The loading list uses the same row and card geometry. Its stand-in
     // numbers have no profiles, presence to observe or controls to focus.
     final loading = Boned.within(context);
+    // Only the Uplink route carries an account, never a linked network's lookalike handle.
+    final buddy = !loading && person.friend && !preferred && line.startsWith('@') && line == person.number && ways.any((r) => r.address == line)
+        ? Buddies.instance.standingFor(line) : null;
+    final subtitle = buddy != null && buddy.id.isNotEmpty && line == '@${buddy.username}'
+        ? Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: description),
+            PremiumUsernameBadge(id: buddy.id, username: buddy.username, size: 14),
+          ])
+        : description;
     Widget avatar(bool active) {
       final picture = Avatar(people: [face], size: card ? 68 : grouped ? 36 : 44, presence: !loading);
       if (loading) return picture;
