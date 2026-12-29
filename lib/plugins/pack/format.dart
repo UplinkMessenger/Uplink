@@ -11,6 +11,8 @@ import '../../platform_info.dart';
 import '../../sms.dart';
 import '../../store_build.dart' show appStoreBuild;
 import '../plugin.dart';
+import '../live/catalog.dart';
+import '../live/provider.dart';
 import '../progress/catalog.dart';
 import '../torrents.dart';
 
@@ -118,6 +120,17 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
     ];
   }
   if (has('tool') || has('tool.call')) {
+    if (liveProvider(pack) case final provider?) {
+      return [
+        PluginReach(provider.access == LiveAccess.local ? Lucide.eye : Lucide.globe, provider.reachTitle, provider.reachDetail),
+        if (provider.access == LiveAccess.post)
+          const PluginReach(Lucide.messageSquare, 'Automatic posts in one Space', 'A local agent sends updates to everyone in the Space you choose.'),
+        if (provider.access == LiveAccess.moderate)
+          const PluginReach(Lucide.messageSquare, 'Optional Space commands', 'A local agent checks new messages for commands from you and your chosen moderators. Everyone in that Space can see replies.'),
+        const PluginReach(Lucide.lock, 'Save this connection on this device', 'Disconnect to remove the saved credentials and revoke Space access.'),
+        const PluginReach(Lucide.copy, 'Copy offline tool results on request'),
+      ];
+    }
     if (progressProvider(pack) case final provider?) {
       return [
         PluginReach(Lucide.globe, 'Optional public stats checks', 'When you start tracking, Uplink sends the names you register to ${provider.service} and saves levels on this device.'),
@@ -190,6 +203,7 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
 List<String> packAdds(PluginPack pack, {String? here}) {
   final at = here ?? packHere();
   return [
+    if (liveProvider(pack) != null) 'An optional live connection on this device',
     if (progressProvider(pack) != null) 'Player tracking and automatic level-up cards',
     for (final (:name, :value) in PackProgram.of(pack).disclosures(at).adds)
       ...switch (name) {

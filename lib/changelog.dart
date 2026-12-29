@@ -25,6 +25,10 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.17.4', '2026-12-28', [
+    'Uplink now supports live connections for approved plugins. You choose which Space can receive posts or moderator replies.',
+    'The Twitch, YouTube Live and OBS plugins are in review. They can announce a stream with a voice invite, queue viewer questions or remind you to silence notifications on desktop.',
+  ]),
   ReleaseNotes('0.17.3', '2026-12-28', [
     'Keep direct messages visible on desktop after reading them or when your phone goes offline.',
     'Get ready for Old School RuneScape level-up cards in a Space you choose. The updated plugin can track players on this device or keep checking while everyone is offline.',

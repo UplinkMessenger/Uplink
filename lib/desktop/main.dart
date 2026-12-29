@@ -81,6 +81,7 @@ import 'wake_watch.dart';
 import '../friends/people.dart';
 import '../perf/pictures_away.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins;
+import '../plugins/live/host.dart';
 import '../plugins/progress/host.dart';
 import '../plugins/plugin_sync.dart' show PluginSync;
 import '../plugins/human_check.dart' show startHumanCheck;
@@ -451,6 +452,7 @@ Future<VoidCallback> startDesktopServices(
       case core.DeskConnect.gateway:
         await startAgentsGateway(state);
         ProgressHost.start(state);
+        LiveHost.start(state);
       case core.DeskConnect.signIns:
         CurlSync.instance.begin(state);
       case core.DeskConnect.pull:
@@ -735,6 +737,7 @@ class _DesktopAppState extends State<DesktopApp> {
   @override
   void initState() {
     super.initState();
+    LiveHost.navigator = _navigator;
     FilesShareIn.navigateWith(_navigator);
     SignInAsks.navigateWith(_navigator);
     PhoneCodeWindow.navigateWith(_navigator);
