@@ -782,7 +782,10 @@ class Me extends ChangeNotifier {
   // A numbered handle is display and discovery data only. Never write it
   // into me_username, which legacy sign-in and publisher checks still read.
   String? _freeUsername;
-  String? get freeUsername => _freeUsername;
+  String? get freeUsername {
+    final current = _view.username;
+    return _freeUsername ?? (current.contains('#') ? current : null);
+  }
 
   Future<core.TaggedReply?> _tagged(String typed, String op) async {
     final frame = core.directoryRequest(typed, op);

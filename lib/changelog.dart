@@ -25,6 +25,13 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.17.5', '2026-12-29', [
+    'Where registration is open, check a premium username from your profile and reserve it for ten minutes for free.',
+    'New free usernames include four digits, like @maya#1023. Existing names keep their current spelling for 90 days after registration opens.',
+    'Register an eligible username in your Uplink wallet for 1 MON plus network fees. Link it to your account with a separate confirmation.',
+    'Tap the check beside a premium username to see which name is registered on Monad.',
+    'On Android and desktop, you can sign in to the YouTube Live plugin with Google and connect Twitch without entering a client ID.',
+  ]),
   ReleaseNotes('0.17.4', '2026-12-28', [
     'Uplink now supports live connections for approved plugins. You choose which Space can receive posts or moderator replies.',
     'The Twitch, YouTube Live and OBS plugins are in review. They can announce a stream with a voice invite, queue viewer questions or remind you to silence notifications on desktop.',

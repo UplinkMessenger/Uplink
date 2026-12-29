@@ -15,7 +15,7 @@ typedef UsernamePayment = ({
 });
 typedef ApproveUsernamePayment = Future<bool> Function(UsernamePayment payment);
 
-Future<bool> approveUsernamePayment(BuildContext context, UsernamePayment q) async {
+Future<bool> approveUsernamePayment(BuildContext context, UsernamePayment q, {bool binding = false, bool mainnet = false}) async {
   if (DateTime.now().millisecondsSinceEpoch >= q.expires) return false;
   final t = context.tokens;
   final price = '${q.amount} ${q.token}';
@@ -31,7 +31,9 @@ Future<bool> approveUsernamePayment(BuildContext context, UsernamePayment q) asy
   );
   await showChoices(
     context,
-    title: q.allowance
+    title: binding
+      ? 'Link @{name} to this account?'.tf({'name': q.name})
+      : q.allowance
       ? 'Allow {amount} for @{name}?'.tf({'amount': price, 'name': q.name})
       : 'Mint @{name}?'.tf({'name': q.name}),
     header: Padding(
@@ -41,14 +43,14 @@ Future<bool> approveUsernamePayment(BuildContext context, UsernamePayment q) asy
         row('From wallet'.t, q.wallet, address: true),
         row('Username contract'.t, q.contract, address: true),
         row(q.allowance ? 'Spending limit'.t : 'Registration fee'.t, price),
-        row('Network fee'.t, '${coinsWords(q.gas)} MON'),
+        row(mainnet ? 'Maximum network fee'.t : 'Network fee'.t, '${coinsWords(q.gas)} MON'),
         if (q.token == 'MON')
           row('Total'.t, total),
       ]),
     ),
     choices: [
       Choice(q.allowance ? 'Sign approval'.t : 'Sign and pay {amount}'.tf({'amount': total}), Lucide.penLine, () => accepted = true,
-        hint: q.allowance ? 'You’ll approve the mint separately.'.t : 'The username will belong to this wallet.'.t),
+        hint: binding ? 'People can find your account by this username.'.t : q.allowance ? 'You’ll approve the mint separately.'.t : 'The username will belong to this wallet.'.t),
       Choice('Cancel'.t, Lucide.x, () {}),
     ],
   );

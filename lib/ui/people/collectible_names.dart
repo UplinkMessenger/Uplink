@@ -6,6 +6,9 @@ import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../account/account.dart';
+import '../../store_build.dart';
+import '../../wallet/username_chain.dart';
+import '../../wallet/username_purchase.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../me/me.dart';
@@ -99,6 +102,11 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
   String _symbol = 'MON';
   final _minted = <String, String>{};
   Timer? _expiry;
+  String? _registered, _transaction, _report;
+  bool _linked = false, _submitted = false;
+  bool get _native => widget.local == null && !StoreBuild.on && widget.stillAllowed == null;
+  bool get _hasToken => _registered != null && _registered == _result?.name;
+
 
   @override
   void dispose() {
@@ -110,6 +118,8 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
   void _reset() {
     _expiry?.cancel();
     _result = null;
+    _registered = _transaction = _report = null;
+    _linked = _submitted = false;
     _error = null;
   }
 
@@ -159,10 +169,102 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
       final expires = result.expires;
       if (expires != null) {
         _expiry = Timer(Duration(milliseconds: expires - now), () {
-          if (mounted) setState(() => _result = core.collectibleStatus(typed: text, op: op, reply: reply, now: expires));
+          if (mounted && !_busy && !_hasToken && !_submitted) {
+            setState(() => _result = core.collectibleStatus(typed: text, op: op, reply: reply, now: expires));
+          }
         });
       }
     });
+    // A buyer can return later to finish linking a purchased or gifted alias.
+    final seen = _result;
+    if (_native && op == 'lookup' && seen != null &&
+        const {'taken', 'held', 'owned', 'available', 'priority', 'busy'}.contains(seen.status)) {
+      final purchase = UsernamePurchase.current(() => mounted && identical(_result, seen) && _allowed);
+      if (purchase == null) return;
+      try {
+        final owned = await purchase.ownership(seen.name);
+        if (!mounted || !identical(_result, seen) || _busy || owned.owner == null) return;
+        setState(() {
+          _expiry?.cancel();
+          _registered = seen.name;
+          if (owned.owner!.toLowerCase() == purchase.buyer) {
+            _linked = owned.identity == purchase.identity.id;
+            _report = _linked ? 'Linked to your account.'.t : 'Your wallet owns this username.'.t;
+          } else {
+            _linked = true;
+            _report = 'Someone already uses @{name}.'.tf({'name': seen.name});
+          }
+        });
+      } catch (_) {
+        // Never show a paid mark or infer ownership from an unavailable read.
+      }
+    }
+  }
+
+  Future<void> _pay({required bool bind}) async {
+    final result = _result;
+    if (_busy || !_native || !_allowed || result == null || _submitted ||
+        (bind ? !_hasToken || _linked : _hasToken || result.status != 'held')) {
+      return;
+    }
+    final purchase = UsernamePurchase.current(() => mounted && identical(_result, result) && _allowed);
+    if (purchase == null) {
+      setState(() => _error = 'Select your Uplink wallet to continue.'.t);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final confirmed = await purchase.transact(
+        name: result.name,
+        expires: bind ? null : result.expires,
+        approve: (review, fee) async {
+          if (!mounted || !_allowed) return false;
+          return approveUsernamePayment(context, (
+            name: review.name, wallet: review.wallet, contract: review.contract, token: 'MON',
+            amount: bind ? '0' : '1', network: 'Monad', units: BigInt.parse(review.value),
+            gas: fee, allowance: false, expires: review.deadline! * 1000,
+          ), binding: bind, mainnet: true);
+        },
+        submitted: (hash) {
+          if (mounted) {
+            setState(() {
+            _transaction = hash;
+            _submitted = true;
+            _report = 'Waiting for confirmation…'.t;
+          });
+          }
+        },
+      );
+      if (!mounted || !purchase.allowed() || confirmed == null) return;
+      _expiry?.cancel();
+      setState(() {
+        _registered = result.name;
+        _submitted = false;
+        _linked = bind;
+        _report = bind ? 'Linked to your account.'.t : 'Your wallet owns this username.'.t;
+      });
+    } on InsufficientUsernameFunds {
+      if (mounted) setState(() => _error = 'Your Uplink wallet needs more MON to cover the payment and network fee.'.t);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = _submitted
+        ? 'Check this transaction in your wallet before trying again.'.t
+        : 'Couldn’t verify this reservation. Check again.'.t);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+        _busy = false;
+        if (!_hasToken && !_submitted && (result.expires ?? 0) <= DateTime.now().millisecondsSinceEpoch) {
+          _reset();
+          _error = 'The hold expired. Check availability again.'.t;
+        }
+      });
+      }
+    }
   }
 
   Future<void> _local(LocalNameCheckout local, String text, String op) async {
@@ -217,6 +319,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
   String get _message {
     final result = _result;
     if (_error != null) return _error!;
+    if (_report != null) return _report!;
     if (result == null) return 'Use 3–20 letters, numbers, dots or underscores.'.t;
     final name = result.name;
     return switch (result.status) {
@@ -245,8 +348,8 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final reserve = _result?.canReserve == true;
-    final held = _result?.status == 'held';
+    final reserve = !_hasToken && !_submitted && _result?.canReserve == true;
+    final held = !_hasToken && !_submitted && _result?.status == 'held';
     return GhostPage(
       title: 'Premium username'.t,
       titleLeading: const PremiumMark(size: 24),
@@ -318,6 +421,27 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
                 ),
               ]),
             ],
+            if (_native && !_submitted && (held || (_hasToken && !_linked))) ...[
+              const SizedBox(height: 16),
+              PaneSection(
+                footer: Text(_hasToken
+                  ? 'Link this username to your Uplink account. You only pay the network fee.'.t
+                  : 'Review the exact fee before signing. This hold stays with your wallet until it expires.'.t),
+                children: [
+                  SettingRow(
+                    key: const ValueKey('mainnet-username-action'),
+                    label: _hasToken ? 'Link username' : 'Review payment',
+                    value: _hasToken ? null : const Text('1 MON'),
+                    disabled: _busy,
+                    onPress: () => _pay(bind: _hasToken),
+                  ),
+                ],
+              ),
+            ],
+            if (_transaction case final hash?) ...[
+              const SizedBox(height: 12),
+              Text(hash, textDirection: TextDirection.ltr, style: pageText(t, 12, mono: true)),
+            ],
             if (held && _symbol == 'MON') ...[
               const SizedBox(height: 18),
               UsernameApprovalQr(name: _result!.name, expires: _result!.expires!, local: widget.local != null, stillAllowed: () => _allowed),
@@ -333,7 +457,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
               const SizedBox(height: 20),
               freeUsernameSection(context, initial: _field.text, disabled: _busy),
             ],
-            if (widget.local == null && (held || reserve)) ...[
+            if (widget.local == null && !_native && (held || reserve)) ...[
               const SizedBox(height: 14),
               Text('A hold expires automatically. Permanent minting on Monad isn’t open yet.'.t,
                 style: pageText(t, 13, color: t.color('app-ink-2'), height: 1.45)),

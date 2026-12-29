@@ -2,7 +2,7 @@
 
 Start with the [portable author kit](../../packages/uplink_plugin_kit) to put a username search field in the Messages header. Use the [Flutter SDK](../../packages/uplink_plugin_sdk) if you need a listings page, prices or an inventory of names. Custom Flutter code goes through app review and ships in the client.
 
-**Mainnet is blocked pending verified deployment and integration.** The website is a Monad testnet preview (chain ID `10143`) for lookups and short holds. It cannot charge, mint or trade. Use matching checkouts of the app, Rust core and author kit. Prototype the Flutter interface against a fake host. Live trading still requires the verified contract deployment, an active registrar, directory integration and native review and settlement services.
+The [username portal](https://uplinkmessenger.com/usernames/) uses Monad mainnet (chain ID 143) for wallet proofs. It can check a name or hold it for ten minutes. It cannot spend money. In Uplink, signed-in holders can review registration in their Uplink wallet and separately approve linking the name. Always handle a disabled directory, inactive registrar or unsupported wallet by keeping payment controls unavailable. The plugin SDK does not grant direct custody or signing access.
 
 ## Showing a registered name
 
@@ -16,7 +16,7 @@ A free handle includes a stable four-digit tag. Two people can use `@maya#1023` 
 
 When a user enters a tagged handle in a collectible search, explain the difference and wait for them to enter the bare name themselves. Never strip a tag to create a search, checkout request, QR code or mint target. The registration directory makes the final eligibility decision.
 
-Existing holders have **90 days of mint priority from activation**. During this period unclaimed names are closed to public registration. Treat a directory `priority` response as closed. Show no public checkout or wallet prompt. Day 91 does not trigger an automatic sweep, release or reassignment. Always query the directory again before offering a reservation.
+Existing holders have **90 days of mint priority from activation**. During this period unclaimed names are closed to public registration. Treat a directory `priority` response as closed. Show no public checkout or wallet prompt. When the window expires, free names gain a stable four-digit suffix. The original account retains its upgrade rights. Only unclaimed names open to public registration. Always query the directory again before offering a reservation.
 
 ## Build a searchable plugin
 
@@ -79,7 +79,7 @@ The host adapter accepts separate grants for lookup, sharing selected names and 
 - One wallet can hold several premium aliases. A person can choose one bound alias as primary. A transfer clears the old binding. The recipient must prove control and bind the name to their own identity. The original account keeps its messages, verification, contacts, keys and permissions.
 - Wallet ownership and sales can be public on-chain. The [existing username record](../payments/onchain-usernames.md) has a different privacy model. Its identity key rotation must never be used for a sale.
 
-## Planned Monad mainnet terms
+## Monad mainnet terms
 
 Target chain ID **143**. Keep all live payment controls disabled until the host verifies the network, deployed contracts, accepted tokens and registrar activation. A testnet hold neither authorizes a mainnet transaction nor establishes mainnet ownership.
 

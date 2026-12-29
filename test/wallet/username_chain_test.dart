@@ -1,0 +1,355 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/wallet/username_chain.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+
+const _wallet = '0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf';
+const _time = 1800000000;
+const _seconds = 90 * 86400;
+const _mon = '1000000000000000000';
+final _transaction = '0x${'ab' * 32}';
+final _head = '0x${'cd' * 32}';
+final _mined = '0x${'ef' * 32}';
+final _holder = '0x${'60'.padLeft(64, '0')}${'0' * 192}';
+final _key = core.publicKey(Uint8List(32)..last = 1)!;
+final _accountNonce = core.collectibleNonceRead(_key)!;
+final _lookup = core.collectibleRead('alice', 'lookup')!;
+final _mintNonce = core.collectibleRead('alice', 'mintNonce')!;
+final _bindingNonce = core.collectibleRead('alice', 'bindingNonce')!;
+final _held = core.collectibleRead('alice', 'holder')!;
+
+String _hex(int n) => '0x${n.toRadixString(16)}';
+String _word(String n) => '0x${n.substring(2).padLeft(64, '0')}';
+final _network = (
+  chain: 143,
+  contract: '0x914c2cc6966be297b95217a4eac0799e6896afbf',
+  registrar: '0xd137a62792c41f2b3eee86d766e38a4944f20d52',
+  usdc: '0x754704bc059f8c67012fed69bc8a327a5aafb603',
+);
+const _directory = '0xc7d1a734ebe3dfffa1327dcfaa1df4558a13d8ea';
+const _treasury = '0xbeb2836305ef8a5d8968200e344c8cc709252a45';
+
+core.CollectibleReview _mint({int chain = 143, String? target, String? approval}) => (
+  action: 'mint',
+  name: 'alice',
+  chain: chain,
+  contract: target ?? _network.contract,
+  wallet: _wallet,
+  other: null,
+  price: core.collectibleMintQuote(143, 'MON'),
+  currency: '0x${'0' * 40}',
+  value: _mon,
+  data: '0xabcdef01',
+  approvalData: approval,
+  deadline: _time + 300,
+  identity: null,
+  clearsBinding: false,
+  sale: null,
+);
+
+typedef _Request = ({String method, List<Object?> params, bool relay, bool second});
+
+/// Both transports terminate here. A mock submission never goes to an RPC server.
+class _Nodes {
+  int now = _time;
+  final log = <_Request>[];
+  final fields = <String, String>{
+    '0x02fb0c5e': _word('0x1'),
+    '0xc41c2f24': _word(_directory),
+    '0x2b20e397': _word(_network.contract),
+    '0x238ac933': _word(_network.registrar),
+    '0x66ad2ed6': _word(_hex(_time + _seconds)),
+    '0xc002d23d': _word('0xde0b6b3a7640000'),
+    '0x3e413bee': _word(_network.usdc),
+    '0x61d027b3': _word(_treasury),
+    _lookup: '0x${'0' * 512}',
+    _mintNonce: _word('0x5'),
+    _bindingNonce: _word('0x7'),
+    _held: _holder,
+    _accountNonce: _word('0x9'),
+  };
+  final receipt = <String, String>{
+    'transactionHash': _transaction,
+    'from': _wallet.toLowerCase(),
+    'to': _network.contract,
+    'status': '0x1',
+    'blockNumber': '0x63',
+    'blockHash': _mined,
+  };
+  Object? Function(_Request, Object?)? alter;
+  int status = 200;
+  Map<String, Object?> envelope = {};
+  late final chain = UsernameChain(
+    direct: (node, body) => _post(node, body, false),
+    via: (node, body) => _post(node, body, true),
+    now: () => now * 1000,
+  );
+
+  Future<core.WebSaid> _post(Uri node, String body, bool relay) async {
+    expect(node, anyOf(Uri.https('rpc.monad.xyz'), Uri.https('rpc1.monad.xyz')));
+    final frame = jsonDecode(body) as Map;
+    expect(frame['jsonrpc'], '2.0');
+    expect(frame['id'], 1);
+    final request = (
+      method: frame['method'] as String,
+      params: frame['params'] as List<Object?>,
+      relay: relay,
+      second: node.host == 'rpc1.monad.xyz',
+    );
+    log.add(request);
+    final answer = _answer(request);
+    final result = alter == null ? answer : alter!(request, answer);
+    final data = {'jsonrpc': '2.0', 'id': 1, 'result': result, ...envelope};
+    return (body: utf8.encode(jsonEncode(data)), status: status, passed: null);
+  }
+
+  Object? _answer(_Request request) {
+    final args = request.params;
+    switch (request.method) {
+      case 'eth_chainId':
+        return '0x8f';
+      case 'eth_getBlockByNumber':
+        final height = args.first == 'finalized' ? (request.second ? '0x65' : '0x64') : args.first;
+        return {'number': height, 'timestamp': _hex(_time), 'hash': height == '0x63' ? _mined : _head};
+      case 'eth_call':
+        final call = args.first as Map;
+        final data = call['data'] as String;
+        expect(call['to'], {_held, _accountNonce, '0x2b20e397'}.contains(data) ? _directory : _network.contract);
+        expect(args.last, {'blockHash': _head, 'requireCanonical': true});
+        return fields[data]!;
+      case 'eth_getTransactionCount':
+        expect(args, [_wallet, 'pending']);
+        return '0x3';
+      case 'eth_estimateGas':
+        return _hex(request.second ? 100001 : 90000);
+      case 'eth_gasPrice':
+        return _hex(request.second ? 3000000000 : 4000000001);
+      case 'eth_getBalance':
+        expect(args, [_wallet, 'latest']);
+        return '0x200000000000000000';
+      case 'eth_sendRawTransaction':
+        return _transaction;
+      case 'eth_getTransactionReceipt':
+        expect(args, [_transaction]);
+        return receipt;
+      default:
+        fail('Unexpected RPC ${request.method}');
+    }
+  }
+
+  Future<NameState> read() => chain.snapshot('alice', _wallet);
+  Future<bool> finalized() => chain.finalizedReceipt(_transaction, _wallet);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final denied = throwsA(anyOf(isA<FormatException>(), isA<StateError>()));
+
+  test('snapshot reads every pin and account nonce at the lower common finalized height', () async {
+    final nodes = _Nodes();
+    final state = await nodes.chain.snapshot('alice', _wallet, nonceCall: _accountNonce);
+    expect(state.context.network, _network);
+    expect(state.context.alias, (name: 'alice', reply: nodes.fields[_lookup]!));
+    expect(state.context.wallet, _wallet);
+    expect(state.context.now, _time * 1000);
+    expect(state.nonce, _word('0x5'));
+    expect(state.priorityEnd, _time + _seconds);
+    expect(state.holder, _holder);
+    expect(state.accountNonce, 9);
+    expect(nodes.log.every((it) => !it.relay && !jsonEncode(it.params).toLowerCase().contains(_wallet.toLowerCase())), isTrue);
+    for (final second in [false, true]) {
+      final calls = nodes.log.where((it) => it.second == second);
+      expect(calls.where((it) => it.method == 'eth_getBlockByNumber').map((it) => it.params), [
+        ['finalized', false],
+        ['0x64', false],
+      ]);
+      expect(
+        calls.where((it) => it.method == 'eth_call').map((it) => (it.params.first as Map)['data']),
+        unorderedEquals(nodes.fields.keys.where((it) => it != _bindingNonce)),
+      );
+    }
+  });
+
+  test('a real core binding review with checksummed addresses uses the binding nonce and no MON', () async {
+    final nodes = _Nodes();
+    nodes.fields[_lookup] = [_word(_wallet), '0' * 64, '1'.padLeft(64, '0'), '1'.padLeft(64, '0'), '0' * 256].join();
+    final state = await nodes.chain.snapshot('alice', _wallet, bind: true);
+    expect(state.nonce, _word('0x7'));
+    expect(state.accountNonce, 0);
+    const deadline = _time + 300;
+    final words = core.collectibleBindingWords(context: state.context, nonce: state.nonce, deadline: deadline)!;
+    final review = core.collectibleBind(
+      context: state.context,
+      nonce: state.nonce,
+      deadline: deadline,
+      key: _key,
+      signature: core.sign(Uint8List(32)..last = 1, words)!,
+    )!;
+    expect(review.contract.toLowerCase(), _network.contract);
+    await nodes.chain.quote(review);
+    final gas = nodes.log.firstWhere((it) => it.method == 'eth_estimateGas');
+    expect((gas.params.single as Map)['value'], '0x0');
+  });
+
+  test('inactive or changed deployment, price, invalid nonce and malformed lookup all fail closed', () async {
+    for (final key in [
+      '0x02fb0c5e',
+      '0xc41c2f24',
+      '0x2b20e397',
+      '0x238ac933',
+      '0x66ad2ed6',
+      '0xc002d23d',
+      '0x3e413bee',
+      '0x61d027b3',
+      _lookup,
+      _mintNonce,
+    ]) {
+      final nodes = _Nodes();
+      nodes.fields[key] = key == _mintNonce ? '0x${'z' * 64}' : _word('0x0');
+      await expectLater(nodes.read(), denied, reason: key);
+    }
+    final early = _Nodes();
+    early.fields['0x66ad2ed6'] = _word(_hex(_time + _seconds + 1));
+    await expectLater(early.read(), denied);
+  });
+
+  test('one wrong chain, divergent header or contract answer prevents checkout', () async {
+    for (final fault in ['eth_chainId', 'eth_getBlockByNumber', 'eth_call']) {
+      final nodes = _Nodes()
+        ..alter = (r, value) {
+          if (!r.second || r.method != fault) return value;
+          if (fault == 'eth_chainId') return '0x279f';
+          if (fault == 'eth_getBlockByNumber') return {...value as Map, 'hash': _mined};
+          return (r.params.first as Map)['data'] == _mintNonce ? _word('0x6') : value;
+        };
+      await expectLater(nodes.read(), denied, reason: fault);
+    }
+  });
+
+  test('snapshot expires both before and during the reads', () async {
+    for (final age in [-4, 31]) {
+      final stale = _Nodes()..now = _time + age;
+      await expectLater(stale.read(), denied);
+      expect(stale.log.any((it) => it.method == 'eth_call'), isFalse);
+    }
+    final slow = _Nodes();
+    slow.alter = (r, value) {
+      if (r.method == 'eth_call') slow.now = _time + 31;
+      return value;
+    };
+    await expectLater(slow.read(), denied);
+  });
+
+  test('price and gas use the higher response, rounded up, with no direct funding request', () async {
+    final nodes = _Nodes();
+    final fees = await nodes.chain.quote(_mint());
+    expect(fees, (gas: 115002, tip: 2000000000, maxFee: 4400000002, nonce: 3));
+    expect(nodes.log, hasLength(8));
+    expect(nodes.log.every((it) => it.relay), isTrue);
+    for (final call in nodes.log.where((it) => it.method == 'eth_estimateGas')) {
+      expect(call.params.single, {'from': _wallet, 'to': _network.contract, 'data': '0xabcdef01', 'value': '0xde0b6b3a7640000'});
+    }
+    for (final bad in [_mint(chain: 10143), _mint(target: _directory), _mint(approval: '0x00')]) {
+      await expectLater(nodes.chain.quote(bad), denied);
+    }
+    expect(nodes.log, hasLength(8));
+  });
+
+  test('both pending nonces must agree and either node can report insufficient balance', () async {
+    final nodes = _Nodes()..alter = (r, value) => r.method == 'eth_getTransactionCount' && r.second ? '0x4' : value;
+    await expectLater(nodes.chain.quote(_mint()), denied);
+    final need = BigInt.parse(_mon) + BigInt.from(115002) * BigInt.from(4400000002);
+    for (final second in [false, true]) {
+      nodes.alter = (r, value) => r.method == 'eth_getBalance' && r.second == second ? '0x${(need - BigInt.one).toRadixString(16)}' : value;
+      await expectLater(nodes.chain.quote(_mint()), throwsA(isA<InsufficientUsernameFunds>()));
+    }
+    nodes.alter = (r, value) => r.method == 'eth_getBalance' ? '0x${need.toRadixString(16)}' : value;
+    expect((await nodes.chain.quote(_mint())).nonce, 3);
+  });
+
+  test('gas bounds and canonical RPC quantities are enforced before arithmetic', () async {
+    final wrap = ((BigInt.one << 64) + BigInt.from(2500000)) ~/ BigInt.from(115);
+    for (final (method, value) in [
+      ('eth_estimateGas', '0x0'),
+      ('eth_estimateGas', _hex(1500000)),
+      ('eth_estimateGas', '0x${wrap.toRadixString(16)}'),
+      ('eth_gasPrice', _hex(1000000000)),
+      ('eth_gasPrice', _hex(250000000000)),
+      ('eth_getTransactionCount', '0x03'),
+      ('eth_getBalance', '9000000000000000000'),
+    ]) {
+      final nodes = _Nodes()..alter = (r, answer) => r.method == method ? value : answer;
+      await expectLater(nodes.chain.quote(_mint()), denied, reason: '$method $value');
+    }
+  });
+
+  test('submission goes through one relay call and accepts only the signed transaction hash', () async {
+    final nodes = _Nodes();
+    final signed = (raw: '0x02deadbeef', hash: _transaction);
+    await nodes.chain.submit(signed);
+    expect(nodes.log.single.method, 'eth_sendRawTransaction');
+    expect(nodes.log.single.params, [signed.raw]);
+    expect(nodes.log.single.relay, isTrue);
+    expect(nodes.log.single.second, isFalse);
+    nodes.alter = (_, _) => _head;
+    await expectLater(nodes.chain.submit(signed), denied);
+    await expectLater(nodes.chain.submit((raw: signed.raw, hash: '0x1234')), denied);
+    expect(nodes.log, hasLength(2));
+  });
+
+  test('receipts require two successful reports and an independently finalized canonical block', () async {
+    final nodes = _Nodes();
+    expect(await nodes.finalized(), isTrue);
+    expect(nodes.log.where((r) => r.relay).map((r) => r.method), ['eth_getTransactionReceipt', 'eth_getTransactionReceipt']);
+    expect(nodes.log.where((r) => !r.relay && r.method == 'eth_getBlockByNumber' && r.params.first == '0x63'), hasLength(2));
+    nodes.alter = (r, value) => r.method == 'eth_getTransactionReceipt' && r.second ? null : value;
+    expect(await nodes.finalized(), isFalse);
+    nodes.alter = null;
+    nodes.receipt['blockNumber'] = '0x65';
+    expect(await nodes.finalized(), isFalse);
+  });
+
+  test('failed, mismatched and reorganized receipts never count as final', () async {
+    for (final (field, replacement) in [
+      ('status', '0x0'),
+      ('transactionHash', _head),
+      ('from', _directory),
+      ('to', _treasury),
+      ('blockNumber', '0x0'),
+      ('blockHash', _head),
+      ('blockHash', _word('0x0')),
+    ]) {
+      final nodes = _Nodes();
+      nodes.receipt[field] = replacement;
+      await expectLater(nodes.finalized(), denied, reason: field);
+    }
+    for (final method in ['eth_getTransactionReceipt', 'eth_getBlockByNumber']) {
+      final nodes = _Nodes()
+        ..alter = (r, value) {
+          if (!r.second || r.method != method) return value;
+          if (method == 'eth_getTransactionReceipt') return {...value as Map, 'blockHash': _head};
+          return r.params.first == '0x63' ? {...value as Map, 'number': '0x62'} : value;
+        };
+      await expectLater(nodes.finalized(), denied);
+    }
+  });
+
+  test('overloaded or malformed RPC responses never trigger a direct wallet fallback', () async {
+    for (final nodes in [
+      _Nodes()..status = 429,
+      _Nodes()..status = 503,
+      _Nodes()
+        ..envelope = {
+          'error': {'code': -32005},
+        },
+      _Nodes()..envelope = {'id': 2},
+      _Nodes()..envelope = {'jsonrpc': '1.0'},
+      _Nodes()..envelope = {'padding': 'x' * 524288},
+    ]) {
+      await expectLater(nodes.chain.quote(_mint()), denied);
+      expect(nodes.log.every((r) => r.relay), isTrue);
+    }
+  });
+}

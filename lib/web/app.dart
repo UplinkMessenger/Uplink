@@ -7,9 +7,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../ui/common/common.dart' show RightClick, push;
-import '../ui/people/collectible_names.dart';
 import '../me/username_approval_link.dart';
 import '../ui/people/username_approval_qr.dart';
+import '../ui/people/collectible_names.dart';
 import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../app/app_seen.dart';
@@ -448,7 +448,11 @@ class _WebHomeState extends State<WebHome> {
             _approval = null;
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted && Me.instance.username != null && !approval.expired) {
-                push<void>(context, (_) => UsernameApprovalReview(link: approval));
+                push<void>(context, (page) => UsernameApprovalReview(link: approval, onReviewPayment: (name, expires) async {
+                  if (page.mounted && DateTime.now().millisecondsSinceEpoch < expires) {
+                    push<void>(page, (_) => CollectibleNamesPage(initialName: name));
+                  }
+                }));
               }
             });
           }
