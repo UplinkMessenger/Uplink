@@ -15,15 +15,18 @@ class TestSpace implements LiveDelivery {
   final messages = <String>[];
   final todo = <Command>[];
   bool allowedNow = true;
-  Future<void>? sending;
+  Future<void>? sending, granting;
   int revoked = 0;
   @override
   List<LiveDestination> get options => [destination];
   @override
   List<Participant> people(LiveDestination target) => [(id: 'mod', name: 'Sam Rivera')];
   @override
-  Future<LiveGrant> grant(LiveDestination target, Set<String> moderators) async =>
-      LiveGrant('agent', 'device', target.circle, target.space, {'device', ...moderators});
+  Future<LiveGrant> grant(LiveDestination target, Set<String> moderators) async {
+    if (granting case final pending?) await pending;
+    return LiveGrant('agent', 'device', target.circle, target.space, {'device', ...moderators});
+  }
+
   @override
   bool allowed(LiveGrant grant) => allowedNow;
   @override

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:glacier/glacier.dart' show GlacierSwitch;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/market/png_view.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
@@ -30,6 +31,101 @@ Future<void> save(WidgetTester tester, String id) async {
 }
 
 void main() {
+  testWidgets('mobile moderators can change destination, cancel a pending grant and disconnect', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    ListPhone([]).install();
+    final f = Fixture();
+    final job = f.runtime(liveProviders.singleWhere((p) => p.access == LiveAccess.moderate), desktop: false, synchronous: true);
+    addTearDown(job.dispose);
+    await job.restore();
+    await pumpScreen(
+      tester,
+      h.sheet,
+      LivePage(
+        runtime: job,
+        offline: const Center(child: Text('Offline queue')),
+        active: () => f.on,
+      ),
+      AppState(),
+      size: const Size(520, 1024),
+    );
+    await settle(tester);
+    Future<void> press(Finder finder) async {
+      await tester.ensureVisible(finder.last);
+      await settle(tester);
+      await tester.tap(finder.last);
+      await settle(tester);
+    }
+
+    await press(find.text('Open offline tool'));
+    expect(find.text('Offline queue'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Offline queue'))).pop();
+    await settle(tester);
+    await press(find.text('Connect'));
+    expect(find.text('Enter an API key on this device.'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText).first, video);
+    await tester.enterText(find.byType(EditableText).last, 'test-key');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await press(find.text('This device only'));
+    await press(find.text(destination.label));
+    expect(find.text('Sam Rivera'), findsOneWidget);
+    await press(find.byType(GlacierSwitch));
+    await press(find.byType(GlacierSwitch));
+    await press(find.text(destination.label));
+    await press(find.text('This device only'));
+    expect(find.byType(GlacierSwitch), findsNothing);
+    await press(find.text('This device only'));
+    await press(find.text(destination.label));
+    await press(find.byType(GlacierSwitch));
+    final pending = Completer<void>();
+    f.space.granting = pending.future;
+    await press(find.text('Connect'));
+    expect(find.text('Finish signing in'), findsOneWidget);
+    await press(find.text('Cancel'));
+    pending.complete();
+    await settle(tester);
+    expect(f.space.revoked, 1);
+    expect(f.calls, 0);
+    await press(find.text('Connect'));
+    expect(job.grant?.moderators, {'device', 'mod'});
+    expect(find.text(job.provider.commandHelp), findsOneWidget);
+    await press(find.text('Disconnect'));
+    expect(f.space.revoked, 2);
+    f.on = false;
+    job.changed();
+    await settle(tester);
+    expect(find.text('This plugin is no longer active.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Twitch setup shows the exact callback when no client ID ships with the app', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    ListPhone([]).install();
+    final job = Fixture().runtime(
+      liveProviders.singleWhere((p) => p.access == LiveAccess.post),
+      oauth: const LiveOAuth(
+        loginUrl: 'https://example.org/auth',
+        tokenUrl: 'https://example.org/token',
+        port: 42857,
+        loopback: 'localhost',
+        scope: '',
+        clientId: '',
+      ),
+    );
+    addTearDown(job.dispose);
+    await job.restore();
+    await pumpScreen(
+      tester,
+      h.sheet,
+      LivePage(runtime: job, offline: const SizedBox(), active: () => true),
+      AppState(),
+      size: const Size(520, 1000),
+    );
+    await settle(tester);
+    expect(find.textContaining('http://localhost:42857/'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final provider in liveProviders) {
     for (final width in [360.0, 520.0]) {
       testWidgets('${provider.id} native page on $width', (tester) async {
