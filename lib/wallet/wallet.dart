@@ -436,6 +436,25 @@ class Wallet extends ChangeNotifier {
     }
   }
 
+  /// A real MON transfer is separate from testnet and chat payments. A
+  /// changed account, recipient, amount or network invalidates the review.
+  Future<({String hash, bool written})> sendMainnetMon({required String from, required String to, required BigInt value, required Approve approve}) async {
+    await load();
+    bool selected() => usingOwn && own?.address == from;
+    if (!selected()) throw const WalletError('Check your selected wallet.');
+    try {
+      final hash = await seat.money<String>(
+        (it, number) => it.walletMainnetMon(number: number, from: from, to: to, amount: '$value'),
+        approve: (q) async => selected() && q.asset == WalletAsset.mon && q.action.isEmpty &&
+            q.to == to && q.value == value && q.mostFee >= q.fee && q.fee > BigInt.zero &&
+            await approve(q) && selected(),
+      );
+      return (hash: hash, written: false);
+    } on MoneyFault catch (it) {
+      throw _ownError(it, WalletAsset.mon, value);
+    }
+  }
+
   /// Sends [value] of [asset] to [to], and waits for the person to agree: in the connected wallet, or to [approve] with
   /// what the built-in one will sign. Its card is put into the conversation with [address] ('' for none), also where the
   /// yes is heard only later. Gives the transfer's hash, and whether the card is there. Throws a [WalletError].

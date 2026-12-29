@@ -112,17 +112,54 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
   ({String address, String label})? _payer;
   bool _showQr = false;
 
-  void _choosePayer() {
-    if (_busy || _result?.status != 'held') return;
-    final purchase = UsernamePurchase.current(() => mounted && _allowed);
+  InsufficientUsernameFunds? _funds;
+  UsernameStage? _extraStep;
+  bool _lockedPayer = false;
+
+  void _changeWallet() => setState(() {
+    _payer = null;
+    _funds = null;
+    _extraStep = null;
+    _error = null;
+  });
+
+  Future<void> _choosePayer() async {
+    final result = _result;
+    if (_busy || result == null || !_allowed || (!_hasToken && result.status != 'held')) return;
+    final purchase = UsernamePurchase.current(() => mounted && identical(_result, result) && _allowed);
     if (purchase == null) {
       setState(() => _error = 'Connect to Uplink and choose a wallet on Monad Mainnet.'.t);
       return;
     }
+    if (_payer != null && purchase.buyer != _payer!.address) {
+      setState(() => _error = 'Connect to Uplink and choose a wallet on Monad Mainnet.'.t);
+      return;
+    }
     setState(() {
+      _busy = true;
       _error = null;
-      _payer = (address: purchase.buyer, label: _wallet!.walletName);
     });
+    try {
+      final balance = await UsernameChain.mainnetBalance(purchase.buyer, chain: purchase.chain);
+      if (!purchase.allowed()) throw const FormatException();
+      setState(() {
+        _payer = (address: purchase.buyer, label: _wallet!.walletName);
+        _funds = InsufficientUsernameFunds.check(balance, binding: _hasToken, total: _funds?.total);
+        if (_funds != null) _extraStep ??= _hasToken ? UsernameStage.link : UsernameStage.mint;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Couldn’t check your balance. Try again.'.t);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          if (!_hasToken && (result.expires ?? 0) <= DateTime.now().millisecondsSinceEpoch) {
+            _reset();
+            _error = 'The hold expired. Check availability again.'.t;
+          }
+        });
+      }
+    }
   }
 
   String? _progress;
@@ -161,6 +198,9 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     _result = null;
     _registered = _transaction = _report = _progress = null;
     _payer = null;
+    _funds = null;
+    _extraStep = null;
+    _lockedPayer = false;
     _showQr = false;
     _linked = _mineLinked = _submitted = false;
     _error = null;
@@ -273,7 +313,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     final purchase = UsernamePurchase.current(() => mounted && identical(_result, result) && _allowed);
     if (purchase == null || purchase.buyer != _payer?.address) {
       setState(() {
-        if (!bind) _payer = null;
+        if (!bind && !_lockedPayer) _payer = null;
         _error = 'Connect to Uplink and choose a wallet on Monad Mainnet.'.t;
       });
       return;
@@ -285,8 +325,11 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     });
     try {
       final balance = await UsernameChain.mainnetBalance(purchase.buyer, chain: purchase.chain);
-      if (balance <= (bind ? BigInt.zero : BigInt.parse('1000000000000000000'))) throw const InsufficientUsernameFunds();
+      if (InsufficientUsernameFunds.check(balance, binding: bind) case final short?) throw short;
       if (!mounted || !purchase.allowed()) return;
+      // The issuer binds this hold to its buyer. Do not offer another
+      // payer once an authorization might have been issued.
+      if (!bind) setState(() => _lockedPayer = true);
       final confirmed = await purchase.transact(
         name: result.name,
         expires: bind ? null : result.expires,
@@ -335,13 +378,11 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
         _report = bind ? 'Linked to your account.'.t : 'Your wallet owns this username.'.t;
       });
       if (bind) unawaited(_rememberLinked(result.name, purchase));
-    } on InsufficientUsernameFunds {
+    } on InsufficientUsernameFunds catch (short) {
       if (mounted) {
         setState(() {
-          if (!bind) _payer = null;
-          _error = bind
-              ? 'This wallet needs MON for the network fee.'.t
-              : 'Your selected wallet needs 1 MON plus gas on Monad Mainnet. Copy its address above to fund it.'.t;
+          _funds = short;
+          _extraStep ??= bind ? UsernameStage.link : UsernameStage.mint;
         });
       }
     } on WalletError catch (error) {
@@ -489,6 +530,8 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
               if (_native)
                 UsernameProgress(
                   stage: stage,
+                  funding: !search && _funds != null,
+                  extraStep: search ? null : _extraStep,
                   name: search ? null : name,
                   expires: held ? _result?.expires : null,
                   cancel: held && !_busy ? () => _ask('cancel') : null,
@@ -622,7 +665,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                 ],
                 PairButton(
                   key: const ValueKey('username-review-step'),
-                  label: 'Continue to payment'.t,
+                  label: _busy ? 'Checking…'.t : 'Continue to payment'.t,
                   icon: Lucide.arrowRight,
                   onPressed: _busy ? null : _choosePayer,
                 ),
@@ -633,18 +676,22 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                 Semantics(liveRegion: true, child: Text(_message, style: pageText(t, 15, height: 1.45))),
                 const SizedBox(height: 16),
                 if (!_busy) PairButton(label: 'Check status'.t, icon: Lucide.search, onPressed: () => _ask('lookup')),
-              ] else if ((stage == UsernameStage.mint || stage == UsernameStage.link) && payer != null)
+              ] else if (!search && _funds != null && payer != null)
+                UsernameFunding(
+                  address: payer.address,
+                  binding: _hasToken,
+                  funds: _funds!,
+                  error: _error,
+                  change: _busy || _hasToken || _lockedPayer ? null : _changeWallet,
+                  refresh: _busy ? null : _choosePayer,
+                )
+              else if ((stage == UsernameStage.mint || stage == UsernameStage.link) && payer != null)
                 UsernameOrder(
                   address: payer.address,
                   wallet: payer.label,
                   binding: _hasToken,
                   feedback: _error ?? _progress,
-                  change: _busy || _hasToken
-                      ? null
-                      : () => setState(() {
-                          _payer = null;
-                          _error = null;
-                        }),
+                  change: _busy || _hasToken || _lockedPayer ? null : _changeWallet,
                   review: _busy ? null : () => _pay(bind: _hasToken),
                 ),
               if (stage == UsernameStage.display) ...[

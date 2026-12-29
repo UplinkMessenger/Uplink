@@ -30,7 +30,9 @@ const List<ReleaseNotes> changelog = [
     'Choose Display as in your profile to show a linked username. Friends can still find you by your original name.',
     'See your mainnet address and MON balance before you pay. Sign in Uplink or with MetaMask through WalletConnect.',
     'Open Wallet below Contacts and switch between Mainnet and Testnet. Register a username one step at a time.',
-    'Keep using your reservation when another device disconnects.',
+    'When your wallet needs MON, copy the receiving address or scan its QR code. Refresh your balance to continue.',
+    'Send or withdraw MON on Monad Mainnet from your Uplink wallet. Review the recipient, maximum fee and total before signing.',
+    'Your username reservation stays active when another device disconnects.',
   ]),
   ReleaseNotes('0.17.5', '2026-12-29', [
     'Where registration is open, check a premium username from your profile and reserve it for ten minutes for free.',

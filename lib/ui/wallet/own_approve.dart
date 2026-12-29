@@ -14,7 +14,7 @@ import '../../wallet/own_wallet.dart';
 import '../common/common.dart';
 
 /// Asks the person to approve [q]: true where they pressed to send. [name] is whom it is for, where it is a friend.
-Future<bool> approveOwnSend(BuildContext context, OwnSendQuote q, {String? name}) async {
+Future<bool> approveOwnSend(BuildContext context, OwnSendQuote q, {String? name, String? from}) async {
   var yes = false;
   final amount = q.asset.amount(q.value);
   await showChoices(
@@ -31,7 +31,7 @@ Future<bool> approveOwnSend(BuildContext context, OwnSendQuote q, {String? name}
       'takeback' => 'Take your balance in {name} back?'.tf({'name': name ?? ''}),
       _ => name == null ? 'Send {amount}?'.tf({'amount': amount}) : 'Send {amount} to {name}?'.tf({'amount': amount, 'name': name}),
     },
-    header: OwnSendSummary(quote: q, name: name),
+    header: OwnSendSummary(quote: q, name: name, from: from),
     choices: [
       Choice(q.action.isEmpty ? 'Approve and send'.t : 'Approve'.t, Lucide.send, () => yes = true, hint: switch (q.action) {
           'withdraw' || 'terms' || 'collect' || 'takeback' => 'Your Uplink wallet pays the network\'s fee.'.t,
@@ -39,6 +39,7 @@ Future<bool> approveOwnSend(BuildContext context, OwnSendQuote q, {String? name}
           'allow' => 'Nothing moves yet: this lets the circle\'s pass take it when you pay.'.t,
           _ => 'From your Uplink wallet. A transfer can\'t be taken back.'.t,
         }),
+      if (q.asset == WalletAsset.mon) Choice('Cancel'.t, Lucide.x, () {}),
     ],
   );
   return yes;
@@ -46,7 +47,8 @@ Future<bool> approveOwnSend(BuildContext context, OwnSendQuote q, {String? name}
 
 /// What the approval says: to whom (the whole address), how much, the fee, and what that leaves.
 class OwnSendSummary extends StatelessWidget {
-  const OwnSendSummary({super.key, required this.quote, this.name});
+  const OwnSendSummary({super.key, required this.quote, this.name, this.from});
+  final String? from;
   final OwnSendQuote quote;
   final String? name;
 
@@ -65,6 +67,10 @@ class OwnSendSummary extends StatelessWidget {
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1), t.space(4), t.space(2)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (q.asset == WalletAsset.mon) ...[
+          row('Network'.t, Text('Monad Mainnet'.t, style: value)),
+          if (from != null) row('From wallet'.t, Text(from!, textDirection: TextDirection.ltr, style: pageText(t, t.fontSize('xs'), mono: true))),
+        ],
         row('To'.t, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (q.action == 'deposit')
             Text('Your Stardust in Uplink'.t, key: const ValueKey('own-send-to-app'), style: value)
@@ -78,9 +84,15 @@ class OwnSendSummary extends StatelessWidget {
         row('Amount'.t, Text(q.asset.amount(q.value), key: const ValueKey('own-send-amount'), style: value)),
         row(
           'Network fee'.t,
-          Text('About {fee}, at most {most}'.tf({'fee': '${coinsAbout(q.fee, most: 6)} ${mon.symbol}', 'most': '${coinsAbout(q.mostFee, most: 6)} ${mon.symbol}'}), key: const ValueKey('own-send-fee'), style: value),
+          Text('About {fee}, at most {most}'.tf({
+            'fee': '${coinsAbout(q.fee, most: 6)} ${mon.symbol}',
+            'most': '${coinsWords(q.mostFee)} ${mon.symbol}',
+          }), key: const ValueKey('own-send-fee'), style: value),
         ),
-        row('On'.t, Text('{network}, from your Uplink wallet'.tf({'network': q.asset.chain.name}), style: value)),
+        if (q.asset == WalletAsset.mon)
+          row('Maximum total'.t, Text('${coinsWords(q.value + q.mostFee)} MON', key: const ValueKey('own-send-total'), style: value))
+        else
+          row('On'.t, Text('{network}, from your Uplink wallet'.tf({'network': q.asset.chain.name}), style: value)),
       ]),
     );
   }

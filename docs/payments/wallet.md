@@ -6,6 +6,20 @@ sends, go ahead with this and call the plugin whatever wallet provider we use or
 "Remove Ethereum from the app since we're operating on monad, it will just confuse users so just support Monad, USDC
 monad and Stardust": since then it is Monad alone ([Ethereum, Base and Solana, until 2026-12-10](#ethereum-base-and-solana-until-2026-12-10)).
 
+## Built-in wallet in 0.17.6
+
+Open Wallet below Contacts. The built-in address is shared by Monad Mainnet and Testnet, with independent balances.
+Select **Mainnet** for real MON. Both **Send** and **Withdraw** take a destination address on Monad.
+The Rust core checks the selected account, address, amount and fee, then requests approval for the actual transaction
+on chain 143. Switching networks clears the draft. Testnet remains the initial selection, and the faucet stays there.
+
+Username checkout always uses mainnet. If the selected wallet needs MON, scan its receiving QR code or copy its
+address and refresh the balance. To pay from another wallet, choose it before checkout approval. The WalletConnect
+pairing QR code is private. Connecting alone cannot fund a wallet or make a purchase. The selected wallet will own
+the name. The mint costs 1 MON plus gas and linking to a Uplink account requires a separate network fee.
+
+## Connected wallets
+
 The **Wallet** plugin connects a wallet the person already has (MetaMask, Rainbow, Trust Wallet and any other that
 speaks WalletConnect) and sends MON or USDC on Monad to a friend from the chat with them. **Uplink holds
 no keys and no coins**: a transfer is asked of the person's wallet, which shows it and signs it once they approve it

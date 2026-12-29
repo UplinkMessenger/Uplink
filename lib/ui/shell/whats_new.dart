@@ -65,6 +65,8 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['username reservation', 'secondary username', 'linked username'], Lucide.atSign),
+  (['wallet needs mon', 'send or withdraw mon', 'mainnet address', 'open wallet below contacts'], LucideMore.wallet),
   (['open plugins from settings'], Lucide.store),
   (['hide chats behind a separate pin'], Lucide.lock),
   (['receiving the same voice mms'], Lucide.mic),

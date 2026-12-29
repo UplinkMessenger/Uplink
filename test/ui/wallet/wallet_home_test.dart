@@ -64,7 +64,9 @@ void main() {
     expect(find.text(_address), findsOneWidget);
     expect(find.byKey(const ValueKey('username-funding-balance')), findsOneWidget);
     expect(find.byKey(const ValueKey('wallet-home-faucet')), findsNothing);
-    expect(find.byKey(const ValueKey('wallet-home-place-withdraw')), findsNothing);
+    expect(find.byKey(const ValueKey('wallet-home-place-withdraw')), findsOneWidget);
+    expect(find.byKey(const ValueKey('wallet-home-place-send')), findsOneWidget);
+    expect(find.byKey(const ValueKey('wallet-home-place-stardust')), findsNothing);
     expect(find.text('Receive MON on Monad Mainnet.'), findsOneWidget);
     await tester.tap(find.text('Testnet'));
     await settle(tester);
@@ -139,6 +141,50 @@ void main() {
   Future<void> typeIn(WidgetTester tester, String key, String text) async {
     await tester.enterText(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(EditableText)), text);
     await settle(tester);
+  }
+
+  for (final place in [WalletPlace.send, WalletPlace.withdraw]) {
+    testWidgets('Mainnet ${place.name} reviews the exact recipient, fee and total before signing', (tester) async {
+      final chain = _monad();
+      final w = await built(tester, chain);
+      final h = await SpaceHarness.load(tester);
+      final opened = <String>[];
+      await pumpScreen(tester, h.sheet, WalletHome(wallet: w, open: (u) async {
+        opened.add(u);
+        return true;
+      }), AppState()..setTheme('dark'), size: const Size(1280, 900), platform: 'desktop');
+      await settle(tester);
+      await tester.tap(find.text('Mainnet'));
+      await settle(tester);
+      await tester.tap(find.byKey(ValueKey('wallet-home-place-${place.name}')));
+      await settle(tester);
+      expect(find.byKey(const ValueKey('wallet-home-withdraw-stardust')), findsNothing);
+      await typeIn(tester, 'wallet-home-out-to', _address);
+      expect(find.text('That is your own address.'), findsWidgets);
+      const to = '0x3535353535353535353535353535353535353535';
+      await typeIn(tester, 'wallet-home-out-to', to);
+      await typeIn(tester, 'wallet-home-out-amount', '1.5');
+      for (final accept in [false, true]) {
+        await tester.tap(find.byKey(const ValueKey('wallet-home-out-send')));
+        await settle(tester);
+        expect(chain.raw, isEmpty);
+        expect(find.text('Monad Mainnet'), findsWidgets);
+        expect(find.text(to), findsWidgets);
+        expect(find.text(_address), findsWidgets);
+        expect(find.text('About 0.001092 MON, at most 0.002142 MON'), findsOneWidget);
+        expect(find.text('1.502142 MON'), findsOneWidget);
+        await tester.tap(find.text(accept ? 'Approve and send' : 'Cancel').last);
+        await settle(tester);
+        expect(chain.raw, hasLength(accept ? 1 : 0));
+      }
+      await tester.tap(find.byKey(const ValueKey('wallet-home-out-tx')));
+      await settle(tester);
+      expect(opened, [WalletChain.monad.txPage(chain.raw.keys.single)]);
+      await tester.tap(find.text('Testnet'));
+      await settle(tester);
+      expect(find.byKey(const ValueKey('wallet-home-out-sent')), findsNothing);
+      await done(tester);
+    });
   }
 
   // Matt, 2026-12-10, asked whether to add withdrawing to any outside address: "carry on".
