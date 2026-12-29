@@ -60,7 +60,7 @@ jobs:
       - name: Build tools and libraries
         run: |
           sudo apt-get update
-          packages=(clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev mpv patchelf zstd)
+          packages=(clang libclang-dev cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev mpv patchelf zstd zlib1g-dev)
           # Bound only downloads. Never interrupt dpkg or change the runner's system sources.
           options=()
           if ! sudo timeout -k 15s 180s apt-get -y --download-only install "${packages[@]}"; then
@@ -85,6 +85,22 @@ jobs:
 
       - run: flutter pub get
 
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.26'
+          cache-dependency-path: |
+            native/bridges/signal/go.sum
+            native/bridges/whatsapp/go.sum
+            native/bridges/matrix/go.sum
+
+      - name: Install protoc for libsignal
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o protoc.zip https://github.com/protocolbuffers/protobuf/releases/download/v32.0/protoc-32.0-linux-x86_64.zip
+          echo '7ca037bfe5e5cabd4255ccd21dd265f79eb82d3c010117994f5dc81d2140ee88  protoc.zip' | sha256sum -c -
+          unzip -q protoc.zip -d protoc bin/protoc 'include/*'
+          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+
       - name: Build the app
         env:
           KLIPY_APP_KEY: ${{ secrets.KLIPY_APP_KEY }}
@@ -93,7 +109,10 @@ jobs:
           GHOST_TEAMS_CLIENT_ID: ${{ secrets.GHOST_TEAMS_CLIENT_ID }}
           GHOST_GCHAT_CLIENT_ID: ${{ secrets.GHOST_GCHAT_CLIENT_ID }}
           GHOST_GCHAT_CLIENT_SECRET: ${{ secrets.GHOST_GCHAT_CLIENT_SECRET }}
-        run: flutter build linux --release --build-name="$VERSION" --build-number="$BUILD" --dart-define="GHOST_BUILD=$BUILD" --dart-define="GHOST_VERSION=$VERSION" --dart-define="KLIPY_APP_KEY=$KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$WALLETCONNECT_PROJECT_ID" --dart-define="GHOST_TEAMS_CLIENT_ID=$GHOST_TEAMS_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_ID=$GHOST_GCHAT_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_SECRET=$GHOST_GCHAT_CLIENT_SECRET"
+        run: sh tool/build/build-linux.sh --build-name="$VERSION" --build-number="$BUILD" --dart-define="GHOST_BUILD=$BUILD" --dart-define="GHOST_VERSION=$VERSION" --dart-define="KLIPY_APP_KEY=$KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$WALLETCONNECT_PROJECT_ID" --dart-define="GHOST_TEAMS_CLIENT_ID=$GHOST_TEAMS_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_ID=$GHOST_GCHAT_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_SECRET=$GHOST_GCHAT_CLIENT_SECRET"
+
+      - name: Check the Linux chat helpers before packaging
+        run: flutter test --no-pub --dart-define-from-file=build/linux-helpers/defines.json test/inbox/helper_release_test.dart --plain-name 'Linux release'
 
       - name: Verify the core is in it
         run: test -s build/linux/x64/release/bundle/lib/libuplink_core.so

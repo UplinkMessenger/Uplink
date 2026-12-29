@@ -12,9 +12,11 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/inbox/helper_pins.g.dart';
+import 'package:ghost_messaging/inbox/helper_start.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/site.dart' show backendUrl;
 
@@ -40,6 +42,43 @@ Future<void> runs(String key, String name, String path, Directory root) async {
 }
 
 void main() {
+  if (const bool.hasEnvironment('UPLINK_LINUX_HELPERS')) {
+    const manifest = String.fromEnvironment('UPLINK_LINUX_HELPERS');
+    final bundle = Directory('build/linux/x64/release/bundle');
+    final pins = linuxBundlePins(manifest, bundle);
+    for (final name in ['signal', 'whatsapp', 'matrix']) {
+      test('Linux release can start $name or fetch its published version', () async {
+        final key = 'linux-x64/$name';
+        final store = HelperStore();
+        if (helperPins.containsKey(key)) {
+          expect(pins, isNot(contains(key)));
+          expect(store.offers(name), isTrue);
+          return;
+        }
+        expect(store.pin(name)?.sha256, pins[key]!.sha256);
+        final installed = HelperStore(pins: pins);
+        final path = await installed.locate(name, beside: const [], fetch: false);
+        expect(path, isNotNull, reason: installed.error(name));
+        for (final paper in ['LICENSE.txt', 'SOURCE.txt']) {
+          expect(File('${File(path!).parent.path}/$paper').lengthSync(), greaterThan(20));
+        }
+        final dir = await Directory.systemTemp.createTemp('linux-$name');
+        addTearDown(() => dir.delete(recursive: true));
+        final process = await HelperSeal.start(path!, dir.path, key: name == 'matrix' ? Uint8List(32) : null);
+        try {
+          process.stdin.writeln('{"id":1,"op":"status"}');
+          final messages = process.stdout.transform(utf8.decoder).transform(const LineSplitter()).map(jsonDecode);
+          final reply = await messages.firstWhere((message) => message['id'] == 1).timeout(const Duration(seconds: 20));
+          expect(reply['ok'], isTrue);
+          expect(reply['result'][name == 'matrix' ? 'logged_in' : 'linked'], isFalse);
+        } finally {
+          process.kill();
+          await process.exitCode;
+        }
+      });
+    }
+  }
+
   final out = Directory('build/release-helpers');
   final pinsFile = File('${out.path}/pins.json');
   final built = pinsFile.existsSync() ? (jsonDecode(pinsFile.readAsStringSync()) as Map).cast<String, Object?>() : const <String, Object?>{};
