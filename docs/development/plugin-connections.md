@@ -16,7 +16,7 @@ An installed tool can open a live connection inside Uplink. The Marketplace pack
 
 | Service | Configuration | Behavior |
 | --- | --- | --- |
-| Twitch | Set `--dart-define=UPLINK_TWITCH_CLIENT_ID=…` to a public client registered with `http://localhost:42857/`, or enter a public client ID during setup. | Checks the connected channel. An active broadcast can immediately post its link and the voice invite in the selected Space. |
+| Twitch | Uplink includes its public client ID. Independent builds can set `--dart-define=UPLINK_TWITCH_CLIENT_ID=…` for their own public client registered with `http://localhost:42857/`. An explicit empty value enables manual entry. | Checks the connected channel. An active broadcast can immediately post its link and the voice invite in the selected Space. |
 | YouTube Live | Set `--dart-define=UPLINK_YOUTUBE_CLIENT_ID=…` for a Google desktop client with the YouTube Data API enabled, or enter the ID during setup. Browser sign-in uses a dynamic loopback port on 127.0.0.1. An API key works on desktop and is required on mobile. | Reads new questions from public live chat. Use the local controls or authorized Space commands. Replies stay in Uplink. |
 | OBS | Enable authenticated WebSocket v5 in OBS on the same computer. Enter the local port and WebSocket password. | Reads streaming status and elapsed time. Reminders leave system notifications and stream controls unchanged. |
 

@@ -147,13 +147,7 @@ void main() {
           await done.future;
           stream.removeListener(listener);
         });
-        final job = f.runtime(
-          provider,
-          synchronous: true,
-          oauth: provider.access == LiveAccess.post
-              ? const LiveOAuth(loginUrl: 'https://id.twitch.tv/oauth2/authorize', tokenUrl: 'https://id.twitch.tv/oauth2/token', scope: '', clientId: 'test')
-              : null,
-        );
+        final job = f.runtime(provider, synchronous: true, desktop: provider.id != 'twitch' || width > 360);
         await job.restore();
         await pumpScreen(
           tester,
@@ -177,6 +171,11 @@ void main() {
         }
 
         if (provider.access == LiveAccess.post) {
+          expect(job.canSignIn, isTrue);
+          expect(job.auth!.clientId, isNotEmpty);
+          expect(find.text('Public client ID'), findsNothing);
+          expect(find.textContaining('http://localhost:'), findsNothing);
+          expect(find.text('Connect in browser'), findsOneWidget);
           await tester.enterText(find.byType(EditableText).first, 'studio');
           FocusManager.instance.primaryFocus?.unfocus();
           await press('Choose a Space');

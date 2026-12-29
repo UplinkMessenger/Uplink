@@ -15,7 +15,8 @@ const liveSignIns = <String, LiveOAuth>{
     scope: '',
     port: 42857,
     loopback: 'localhost',
-    clientId: String.fromEnvironment('UPLINK_TWITCH_CLIENT_ID'),
+    // Uplink's public PKCE registration. Independent builds can supply their own ID.
+    clientId: String.fromEnvironment('UPLINK_TWITCH_CLIENT_ID', defaultValue: 'e3m8z8mmuamwdoa12kx4hdjedzdlc6'),
   ),
   'youtubelive': LiveOAuth(
     loginUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
