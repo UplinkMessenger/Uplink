@@ -25,6 +25,10 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.17.3', '2026-12-28', [
+    'Keep direct messages visible on desktop after reading them or when your phone goes offline.',
+    'Get ready for Old School RuneScape level-up cards in a Space you choose. The updated plugin can track players on this device or keep checking while everyone is offline.',
+  ]),
   ReleaseNotes('0.17.2', '2026-12-28', [
     'Open Plugins from Settings and find Shop in Settings under Appearance when developer mode is on and Shop is available.',
     'Hide chats behind a separate PIN on this device. Their messages stay out of notification previews.',

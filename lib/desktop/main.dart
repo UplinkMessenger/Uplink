@@ -81,6 +81,7 @@ import 'wake_watch.dart';
 import '../friends/people.dart';
 import '../perf/pictures_away.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins;
+import '../plugins/progress/host.dart';
 import '../plugins/plugin_sync.dart' show PluginSync;
 import '../plugins/human_check.dart' show startHumanCheck;
 import 'desk_texts.dart';
@@ -449,6 +450,7 @@ Future<VoidCallback> startDesktopServices(
         (syncPlugins ?? PluginSync.instance.start)(state);
       case core.DeskConnect.gateway:
         await startAgentsGateway(state);
+        ProgressHost.start(state);
       case core.DeskConnect.signIns:
         CurlSync.instance.begin(state);
       case core.DeskConnect.pull:

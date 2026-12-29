@@ -14,6 +14,15 @@ import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/plugins/progress/old_school.dart';
+import 'package:ghost_messaging/plugins/progress/hosted_delivery.dart';
+import 'package:ghost_messaging/plugins/progress/inbox.dart';
+import 'package:ghost_messaging/plugins/progress/mailbox.dart';
+import 'package:ghost_messaging/voice/space_keys.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_routes/carrier.dart' show CarrierState;
+import 'package:ghost_messaging/plugins/progress/space_delivery.dart';
+import 'package:ghost_messaging/plugins/progress/tracker.dart';
 import 'package:ghost_messaging/ui/settings/agents_pane.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart';
 import 'package:ghost_messaging/ui/circles/circle_view.dart';
@@ -23,6 +32,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/circle_records.dart';
+import '../support/relay_net.dart';
 import '../support/list_harness.dart' show loadSheet, pumpScreen;
 import '../support/space_store.dart';
 
@@ -469,6 +479,193 @@ void main() {
       expect(mgr2.all, isEmpty);
       expect(await mgr2.keysFor(created.id), isNull);
     });
+  });
+
+  test('hosted cards survive downtime and return through native encrypted Space admission', () async {
+    final worker = await Process.start('python3', ['-B', 'test/services/bots/worker_fixture.py']);
+    final errors = worker.stderr.transform(utf8.decoder).join();
+    final output = StreamIterator(worker.stdout.transform(utf8.decoder).transform(const LineSplitter()));
+    addTearDown(() async {
+      await worker.stdin.close();
+      await output.cancel();
+      expect(await worker.exitCode, 0, reason: await errors);
+    });
+    final owner = NetKeys.generate();
+    final bus = _Bus();
+    final circles = Circles.forTest(signer: KeysSigner(owner), route: bus.routeFor(owner.id));
+    final mixed = CircleSpace.make('Levels', kind: SpaceKind.text, order: 0);
+    final circle = (await circles.make(name: 'Roster', spaces: [mixed]))!;
+    addTearDown(circles.clear);
+    final setup = (circles: circles, circle: circle, mixed: mixed);
+    final channel = circle.channelOf(circle.spaces.first);
+    final mgr = AgentsManager.forTest(circles: setup.circles);
+    final previous = AgentsManager.instance;
+    AgentsManager.instance = mgr;
+    addTearDown(() {
+      AgentsManager.instance = previous;
+    });
+    late Uint8List sealed;
+    final keys = SpaceKeys(channel)..circles = setup.circles.keys;
+    expect(channel.adminsOnlyBy, isNull);
+    expect(keys.isMissing, isFalse);
+    expect(setup.circles.keys.lacking(channel.circle!), isFalse);
+    Future<Map<String, dynamic>> send(String action, Map<String, Object> data) async {
+      final raw = jsonEncode([action, data]);
+      for (final secret in [channel.seed, channel.chatToken, setup.circle.seed, NetCrypto.hex(owner.scalar)]) {
+        expect(raw, isNot(contains(secret)));
+      }
+      worker.stdin.writeln(raw);
+      if (!await output.moveNext()) fail(await errors);
+      final reply = jsonDecode(output.current) as Map<String, dynamic>;
+      expect(reply['status'], isNull, reason: action);
+      return reply;
+    }
+
+    final relay = RelayNet().relay('box.test');
+    Future<void> waitFor(bool Function() ready, String what) async {
+      for (int i = 0; i < 200; i++) {
+        if (ready()) return;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      fail(what);
+    }
+
+    Future<HangoutRoom> connect(NetKeys device, BotCall read) async {
+      final signer = KeysSigner(device);
+      final hub = HubCarrier(url: relay.url, signer: signer, dial: relay.dial);
+      await hub.start();
+      addTearDown(hub.stop);
+      await waitFor(() => hub.state.value == CarrierState.up, 'Not connected');
+      final room =
+          HangoutRoom(channel: channel, route: HubVoiceRoute(hub), name: 'Member', signer: signer, store: MemoryHangoutStore())
+            ..circleKeys = circles.keys
+            ..debugInboxFactory = (k, accept) => HostedInbox(k, accept, circles: circles, read: read);
+      addTearDown(room.close);
+      wireAgentRoomPolicies(room, circles: circles);
+      await room.open();
+      await waitFor(() => room.reached && hub.confirmsRoom(channel.chatRoom), 'No room retention support');
+      return room;
+    }
+
+    final organizer = await connect(owner, (_, _) async => {'events': []});
+    final delivery = HostedDelivery(
+      mgr,
+      'Old School RuneScape',
+      request: send,
+      announce: (c, bytes) async {
+        sealed = keys.seal(core.RoomKey.space, bytes)!;
+        return organizer.announceMailbox(bytes);
+      },
+    );
+    String? state;
+    final job = ProgressTracker(
+      provider: OldSchoolHiscores(
+        fetch: (_) async => {
+          'skills': [
+            {'name': 'Fishing', 'level': 91, 'xp': 6300000},
+          ],
+          'activities': [],
+        },
+      ),
+      delivery: delivery,
+      enabled: () => true,
+      read: () async => state,
+      write: (s) async {
+        state = s;
+      },
+      changed: () {},
+    );
+    await job.restore();
+    expect(await job.add('Rune Finch', delivery.options.single, hosted: true), isTrue, reason: job.issue.toString());
+    expect(mgr.active, isEmpty);
+    final grant = job.grant!;
+    final id = grant.agent.split(':')[1];
+    final invite = keys.open(sealed).words!;
+    expect(utf8.decode(sealed, allowMalformed: true), isNot(contains('Rune Finch')));
+    // No HangoutRoom, connected clients or app timers while the hosted worker runs.
+    await organizer.close();
+    await (organizer.route as HubVoiceRoute).hub.stop();
+    await send('gain', {});
+    final events = (await send('read', {'id': id, 'after': 0}))['events'] as List;
+    final wire = events.single[1] as String;
+    expect(utf8.decode(base64Decode(wire), allowMalformed: true), isNot(contains('Fishing')));
+    final now = DateTime.now().millisecondsSinceEpoch;
+    BotMailbox? parse(String room) => BotMailbox.fromInvitation(
+      invite,
+      room: room,
+      space: channel.seed,
+      epoch: circles.keys.known(circle.seed),
+      circle: setup.circle.seed,
+      now: now,
+    );
+    expect(parse('a' * 32), isNull);
+    final box = parse(channel.chatRoom)!;
+    Map? opened(int seq, String data) => box.open(seq, data, circle: setup.circle.seed, space: channel.seed, now: now + 301000);
+    expect(opened(2, wire), isNull);
+    expect(opened(1, wire.replaceRange(64, 65, wire[64] == 'A' ? 'B' : 'A')), isNull);
+    final m = opened(1, wire)!;
+    expect(m['id'], isNotEmpty);
+    final room = await connect(NetKeys.generate(), send);
+    await waitFor(() => room.messages.isNotEmpty, 'No card after offline replay');
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    final delivered = room.messages.single;
+    expect(delivered.agent!.principalId, owner.id);
+    expect(delivered.cards.single.title, 'Rune Finch gained 3 levels');
+    await room.debugHear([(id, Map<String, Object?>.from(m))]);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(room.messages.length, 1);
+    expect(await job.stop(), isTrue, reason: job.issue.toString());
+    expect(state, isEmpty);
+  }, skip: !const bool.fromEnvironment('BOT_INTEROP'));
+
+  test('native progress uses a single Mixed Space and no HTTP gateway', () async {
+    final owner = NetKeys.generate();
+    final setup = await _makeCircle(ownerKeys: owner);
+    final bus = _Bus();
+    final speaker = _BusAgentSpeaker(bus, setup.circles);
+    final mgr = AgentsManager.forTest(circles: setup.circles, speaker: speaker);
+    final previous = AgentsManager.instance;
+    AgentsManager.instance = mgr;
+    final room = HangoutRoom(channel: setup.circle.channelOf(setup.mixed), route: bus.routeFor(owner.id),
+        name: 'Organizer', signer: KeysSigner(owner), store: MemoryHangoutStore());
+    addTearDown(() async {
+      await speaker.stopAll();
+      await room.close();
+      AgentsManager.instance = previous;
+    });
+    wireAgentRoomPolicies(room, circles: setup.circles);
+    await room.open();
+    var now = DateTime.utc(2026, 12, 28, 12);
+    var level = 91;
+    final provider = OldSchoolHiscores(fetch: (_) async => {
+      'skills': [{'name':'Fishing','level':level,'xp':6517253}, {'name':'Overall','level':1882,'xp':98000000}],
+      'activities': [],
+    });
+    final delivery = SpaceDelivery(mgr, provider.name);
+    final target = delivery.options.single;
+    expect(target.space, AgentDelegation.spaceHandle(setup.mixed.seed));
+    String? stored;
+    final tracker = ProgressTracker(provider: provider, delivery: delivery, enabled: () => true,
+        read: () async => stored, write: (value) async { stored = value; }, changed: () {}, clock: () => now);
+    await tracker.restore();
+    expect(await tracker.add('Rune Finch', target), isTrue, reason: tracker.issue.toString());
+    final agent = mgr.active.single;
+    expect(agent.delegation.spaces, [target.space]);
+    expect(agent.delegation.circles, isEmpty);
+    expect(stored, isNot(contains(agent.token)));
+    expect(stored, isNot(contains(setup.mixed.seed)));
+    expect(room.messages, isEmpty);
+    level = 92;
+    now = now.add(ProgressTracker.interval);
+    await tracker.tick();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final posted = room.messages.singleWhere((m) => m.cards.isNotEmpty);
+    expect(posted.agent!.principalId, owner.id);
+    expect(posted.cards.single.title, 'Rune Finch reached 92 Fishing');
+    expect(posted.cards.single.openable.single.label, 'View Hiscores');
+    expect(await tracker.stop(), isTrue);
+    expect(mgr.byId(agent.id)!.revoked, isTrue);
+    expect(stored, isEmpty);
   });
 
   group('Scoped HTTP Agent API Gateway & polling pagination (C1, H3, H4, Medium)', () {

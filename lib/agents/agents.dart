@@ -455,6 +455,7 @@ class AgentsManager extends ChangeNotifier {
     String? replyTo,
     String? thread,
     List<Object?> cards = const [],
+    bool Function()? stillAllowed,
   }) async {
     String? trimmed;
     NetKeys? keys;
@@ -468,7 +469,7 @@ class AgentsManager extends ChangeNotifier {
     SpaceReply? reply;
     core.AgentPostFault? fault;
     VoiceChannel? lookup(LocalAgentRecord? record) {
-      if (record == null) return null;
+      if (record == null || stillAllowed?.call() == false) return null;
       final target = resolveSpace(record, spaceId: spaceId, circleId: circleId);
       return target?.circle.channelOf(target.space);
     }

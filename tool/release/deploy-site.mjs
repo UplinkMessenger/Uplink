@@ -451,6 +451,19 @@ const alsoBlock = (name) => `
 ${name === RELAYS_NAME ? `${name}, sea.${name}` : name} {
 	encode zstd gzip
 ${RENAMES}
+${name === RELAYS_NAME ? `	@uplinkbots path /bots/v1/*
+	handle @uplinkbots {
+		request_body {
+			max_size 8KB
+		}
+		reverse_proxy 127.0.0.1:18804 {
+			header_up X-Uplink-Client {remote_host}
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 10s
+			}
+		}
+	}` : ''}
 	@release path ${RELEASED}
 	handle @release {
 		root * ${RELEASE}

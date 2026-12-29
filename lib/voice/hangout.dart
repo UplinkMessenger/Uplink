@@ -23,6 +23,8 @@ import '../me/me.dart' show Me;
 import '../me/pictures.dart';
 import '../net/hub_carrier.dart';
 import '../platform_info.dart';
+import '../plugins/progress/inbox.dart';
+import '../plugins/progress/mailbox.dart';
 import '../stardust/tips.dart';
 import 'hangout_message.dart';
 import 'hangout_store.dart';
@@ -233,6 +235,11 @@ class HangoutRoom extends ChangeNotifier {
     ]);
     await _begun;
     if (!opened || _opening != opening) return;
+    if (!bare && !kIsWeb && channel.circle != null && !channel.blend &&
+        !channel.webOpen && channel.kind == SpaceKind.text && route is HubVoiceRoute) {
+      _hosted ??= debugInboxFactory?.call(_keys, _hostedCard) ?? HostedInbox(_keys, _hostedCard);
+      unawaited(_hosted!.start());
+    }
     sayMe();
     tellFacts();
     _tellLocked();
@@ -248,6 +255,7 @@ class HangoutRoom extends ChangeNotifier {
   Future<void> close() async {
     if (!opened) return;
     opened = false;
+    _hosted?.close();
     _isIn();
     final subs = [..._subs];
     _subs.clear();
@@ -336,11 +344,42 @@ class HangoutRoom extends ChangeNotifier {
   /// What came and the core was not told of yet, in lots of a few hundred at the most.
   final _heard = <core.RoomPacket>[];
   bool _isHearing = false;
+  HostedInbox? _hosted;
+  @visibleForTesting
+  HostedInbox Function(SpaceKeys, void Function(String, Map<String, dynamic>))? debugInboxFactory;
+
+  void _hostedCard(String agent, Map<String, dynamic> card) {
+    if (!opened || _isOver || _here.containsKey(card['id'])) return;
+    _heard.add((from: agent, said: jsonEncode(card), key: core.RoomKey.space, reaction: false, member: false));
+    unawaited(_hear());
+  }
+
+  /// Bootstrap just the public-card mailbox over the ordinary encrypted
+  /// Space route. Require durable relay acceptance before enabling the job.
+  Future<bool> announceMailbox(Uint8List clear) async {
+    final by = route;
+    if (_hosted == null || !opened || by is! HubVoiceRoute || hubRoom != channel.chatRoom) {
+      return false;
+    }
+    // Opening can return cached history before the relay has confirmed retention.
+    for (var attempt = 0; attempt < 50 && opened && (!reached || !by.hub.confirmsRoom(hubRoom)); attempt++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    if (!opened || !reached || route != by || !by.hub.confirmsRoom(hubRoom)) return false;
+    final sealed = _keys.seal(core.RoomKey.space, clear);
+    if (sealed == null || !await by.hub.keepRoom(hubRoom, sealed, within: const Duration(seconds: 10))) return false;
+    return _hosted!.receive(clear, sealed);
+  }
 
   void _came(String from, Uint8List bytes, {bool reaction = false}) {
     final it = _keys.open(bytes);
     if (it.isMissing) return _keepLocked(from, bytes, reaction);
     if (it.words == null) return;
+    if (it.words!.isNotEmpty && it.words![0] == 117 && it.words!.length <= 2048 &&
+        utf8.decode(it.words!, allowMalformed: true).startsWith(BotMailbox.prefix)) {
+      _hosted?.receive(it.words!, bytes);
+      return;
+    }
     final read = core.spaceOpened(it.words!, it.key);
     if (read == null) return;
     final member = read.proof == null ? false : _keys.proves(read.proof, read.id, from);
@@ -455,6 +494,7 @@ class HangoutRoom extends ChangeNotifier {
 
   void _keyCame() {
     if (_keys.isMissing) return;
+    unawaited(_hosted?.restore());
     _tellLocked();
     final waited = [..._locked];
     _locked.clear();

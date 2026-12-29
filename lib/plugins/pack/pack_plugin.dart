@@ -9,6 +9,8 @@ import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../art/app_icon.dart';
 import '../../sms.dart';
 import '../plugin.dart';
+import '../progress/host.dart';
+import '../progress/page.dart';
 import '../torrents.dart';
 import '../registry.dart';
 import 'call_media.dart';
@@ -328,15 +330,24 @@ class PackPlugin extends UplinkPlugin {
           // Only this fixed host renderer may be presented. No pack can supply
           // a WidgetBuilder or get the original host through its session.
           final gated = GatedHost(host, plugin: this, thread: -1);
+          final progress = ProgressHost.forPlugin(this);
+          final planner = PortableToolPage(
+            pack: pack,
+            media: grant,
+            active: active,
+            copy: (text) {
+              if (active()) gated.copy(text, say: 'Copied');
+            },
+          );
           host.present(
-            (_) => PortableToolPage(
-              pack: pack,
-              media: grant,
-              active: active,
-              copy: (text) {
-                if (active()) gated.copy(text, say: 'Copied');
-              },
-            ),
+            (_) => progress == null
+                ? planner
+                : ProgressPage(
+                    tracker: progress.tracker,
+                    changes: progress,
+                    planner: planner,
+                    active: () => active() && ProgressHost.forPlugin(this) == progress,
+                  ),
           );
         },
       ),

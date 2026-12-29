@@ -61,6 +61,7 @@ import 'friends/people.dart';
 import 'perf/pictures_away.dart';
 import 'plugins/notify_hush.dart' show NotifyHush;
 import 'plugins/pack/pack.dart' show InstalledPlugins;
+import 'plugins/progress/host.dart';
 import 'plugins/plugin.dart' show SmsFacts;
 import 'plugins/plugin_sync.dart' show PluginSync;
 import 'voice/channels.dart';
@@ -321,6 +322,7 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // The app's API (lib/api) and delegated agent gateway (lib/agents), shared with desktop bootstrap.
   Api.instance.registerAll(appMethods(state));
   await startAgentsGateway(state, applyServer: false);
+  ProgressHost.start(state);
   unawaited(ApiServer.instance.apply(state));
   unawaited(ApiRemote.instance.apply(state));
   // Android's picture in picture for a call with a picture (GMFB-64, lib/ui/calls/call_pip.dart): what there is to show is

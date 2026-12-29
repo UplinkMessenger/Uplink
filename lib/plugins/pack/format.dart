@@ -11,6 +11,7 @@ import '../../platform_info.dart';
 import '../../sms.dart';
 import '../../store_build.dart' show appStoreBuild;
 import '../plugin.dart';
+import '../progress/catalog.dart';
 import '../torrents.dart';
 
 export 'checked.dart';
@@ -117,6 +118,13 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
     ];
   }
   if (has('tool') || has('tool.call')) {
+    if (progressProvider(pack) case final provider?) {
+      return [
+        PluginReach(Lucide.globe, 'Optional public stats checks', 'When you start tracking, Uplink sends the names you register to ${provider.service} and saves levels on this device.'),
+        const PluginReach(Lucide.messageSquare, 'Level-up cards in one Space', 'An agent posts to the Space you choose. If you enable offline tracking, Uplink hosts the player roster and levels for 30 days. The bot cannot read your chat history.'),
+        const PluginReach(Lucide.copy, 'Copies planner results on request'),
+      ];
+    }
     return [
       if (has('tool.call')) ...[
         const PluginReach(Lucide.puzzle, 'Works in the current call', 'Requires local approval. In a circle, an admin must enable the exact same file. No microphone, account credentials or chat history.'),
@@ -182,6 +190,7 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
 List<String> packAdds(PluginPack pack, {String? here}) {
   final at = here ?? packHere();
   return [
+    if (progressProvider(pack) != null) 'Player tracking and automatic level-up cards',
     for (final (:name, :value) in PackProgram.of(pack).disclosures(at).adds)
       ...switch (name) {
         'spaces' => ['Workspace sidebar · $value'],
