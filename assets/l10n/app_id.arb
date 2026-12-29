@@ -2625,7 +2625,6 @@
   "wa3bc83c3": "Alamat Anda di {network}",
   "wac80eb13": "Dompet itu tetap terhubung. Anda bisa kembali ke dompet Uplink kapan saja.",
   "wb3e689dc": "Dompet Uplink Anda",
-  "wb7bb51df": "Faucet testnet Monad (faucet.monad.xyz) memberi MON uji secara gratis: tempel alamat Anda di sana. Koin di jaringan utama Monad atau jaringan lain tidak akan sampai ke sini.",
   "wc2c499ec": "Kuncinya dibuat dari kata pemulihan akun Anda dan tidak pernah meninggalkan perangkat ini. Siapa pun yang memiliki kata pemulihan Anda juga memiliki dompet ini, jadi simpan baik-baik. Tidak ada yang dikirim sampai Anda menyetujuinya di sini.",
   "wea8b9468": "Dari dompet Uplink Anda. Transfer tidak bisa ditarik kembali.",
   "wec39333c": "{network}, dari dompet Uplink Anda",
@@ -5011,7 +5010,6 @@
   "w01b114a4": "Transaksi ini akan menampilkan ID Uplink dan alamat dompet Anda secara bersamaan kepada publik.",
   "w19bba4bb": "Nama pengguna asli Anda tetap berfungsi.",
   "w1ce572bb": "Nama pengguna ini tidak dapat diverifikasi. Coba lagi.",
-  "w3014e119": "Masuk ke Uplink untuk memeriksa apakah nama ini bisa Anda pesan.",
   "w38ff64d7": "Profil default",
   "w52a3a49b": "Tampilkan sebagai",
   "we0e82d0d": "Kini Anda tampil sebagai @{name}.",
@@ -5081,5 +5079,10 @@
   "wfacf49ac": "Pemesanan ini tidak lagi tersedia untuk akun ini.",
   "wfbd6859d": "Batalkan pemesanan",
   "wfc872c10": "Mata uang pembayaran",
-  "wfe7aa3f4": "Pesan selama 10 menit"
+  "wfe7aa3f4": "Pesan selama 10 menit",
+  "w2c69e0af": "Saldo mainnet",
+  "waaec1bd6": "Alamat mainnet Anda",
+  "wc97ca160": "Perbarui saldo",
+  "wcc8d9b18": "Lanjutkan di dompet",
+  "wad17fa26": "Buka MetaMask"
 }

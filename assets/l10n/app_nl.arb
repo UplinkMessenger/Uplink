@@ -2625,7 +2625,6 @@
   "wa3bc83c3": "Je adres op {network}",
   "wac80eb13": "Hij blijft gekoppeld. Je kunt altijd terug naar je Uplink-wallet.",
   "wb3e689dc": "Je Uplink-wallet",
-  "wb7bb51df": "De testnet-faucet van Monad (faucet.monad.xyz) geeft gratis test-MON: plak daar je adres. Munten op het hoofdnetwerk van Monad of een ander netwerk komen hier niet aan.",
   "wc2c499ec": "De sleutel wordt gemaakt van de herstelwoorden van je account en verlaat dit apparaat nooit. Wie je herstelwoorden heeft, heeft ook deze wallet, dus bewaar ze goed. Er wordt niets verstuurd tot je het hier goedkeurt.",
   "wea8b9468": "Vanuit je Uplink-wallet. Een overboeking kan niet worden teruggedraaid.",
   "wec39333c": "{network}, vanuit je Uplink-wallet",
@@ -5011,7 +5010,6 @@
   "w01b114a4": "Deze transactie maakt je Uplink-ID en je walletadres samen openbaar.",
   "w19bba4bb": "Je oorspronkelijke gebruikersnaam blijft werken.",
   "w1ce572bb": "Deze gebruikersnaam kon niet worden geverifieerd. Probeer het opnieuw.",
-  "w3014e119": "Log in bij Uplink om te kijken of je deze naam kunt reserveren.",
   "w38ff64d7": "Standaardprofiel",
   "w52a3a49b": "Weergeven als",
   "we0e82d0d": "Je wordt nu weergegeven als @{name}.",
@@ -5081,5 +5079,10 @@
   "wfacf49ac": "Deze reservering is niet meer beschikbaar voor dit account.",
   "wfbd6859d": "Reservering annuleren",
   "wfc872c10": "Betaalvaluta",
-  "wfe7aa3f4": "10 minuten reserveren"
+  "wfe7aa3f4": "10 minuten reserveren",
+  "w2c69e0af": "Mainnetsaldo",
+  "waaec1bd6": "Je mainnetadres",
+  "wc97ca160": "Saldo vernieuwen",
+  "wcc8d9b18": "Doorgaan in wallet",
+  "wad17fa26": "MetaMask openen"
 }

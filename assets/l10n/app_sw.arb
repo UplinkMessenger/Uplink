@@ -2625,7 +2625,6 @@
   "wa3bc83c3": "Anwani yako kwenye {network}",
   "wac80eb13": "Inabaki imeunganishwa. Unaweza kurudi kwenye pochi yako ya Uplink wakati wowote unapotaka.",
   "wb3e689dc": "Pochi yako ya Uplink",
-  "wb7bb51df": "Bomba la testnet la Monad (faucet.monad.xyz) hutoa MON ya majaribio bure: bandika anwani yako hapo. Sarafu kwenye mtandao mkuu wa Monad au mwingine wowote hazifiki hapa.",
   "wc2c499ec": "Ufunguo wake umetengenezwa kutoka kwa maneno ya urejeshaji ya akaunti yako na hauondoki kwenye kifaa hiki. Yeyote aliye na maneno yako ya urejeshaji ana pochi hii pia, kwa hiyo yaweke salama. Hakuna kinachotumwa hadi uidhinishe hapa.",
   "wea8b9468": "Kutoka kwa pochi yako ya Uplink. Uhamisho hauwezi kurudishwa.",
   "wec39333c": "{network}, kutoka kwa pochi yako ya Uplink",
@@ -5011,7 +5010,6 @@
   "w01b114a4": "Muamala huu utaweka wazi kitambulisho chako cha Uplink pamoja na anwani ya pochi yako.",
   "w19bba4bb": "Jina lako la awali la mtumiaji bado linafanya kazi.",
   "w1ce572bb": "Haikuwezekana kuthibitisha jina hili la mtumiaji. Jaribu tena.",
-  "w3014e119": "Ingia katika Uplink ili kuona ikiwa unaweza kuhifadhi jina hili.",
   "w38ff64d7": "Wasifu chaguomsingi",
   "w52a3a49b": "Onyesha kama",
   "we0e82d0d": "Sasa unaonekana kama @{name}.",
@@ -5081,5 +5079,10 @@
   "wfacf49ac": "Akaunti hii haiwezi tena kutumia jina hili lililohifadhiwa.",
   "wfbd6859d": "Ghairi uhifadhi wa jina",
   "wfc872c10": "Sarafu ya malipo",
-  "wfe7aa3f4": "Hifadhi kwa dakika 10"
+  "wfe7aa3f4": "Hifadhi kwa dakika 10",
+  "w2c69e0af": "Salio la mtandao mkuu",
+  "waaec1bd6": "Anwani yako kwenye mtandao mkuu",
+  "wc97ca160": "Onyesha salio jipya",
+  "wcc8d9b18": "Endelea kwenye pochi",
+  "wad17fa26": "Fungua MetaMask"
 }

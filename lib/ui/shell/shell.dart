@@ -1997,7 +1997,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// nothing.
   static Widget _sideTone(Widget child, {bool rail = false, bool on = true}) => !on ? child : GlacierScope(classes: rail ? const {'app-side', 'app-rail'} : const {'app-side'}, child: child);
 
-  /// The rail (NavStyle.rail): Home, Contacts, the circles, Connect and New, and at its foot your face and Settings,
+  /// The rail (NavStyle.rail): Home, Contacts, Wallet, the circles, Connect and New, and at its foot your face and Settings,
   /// unless the profile panel is laid over its foot ([panel]), the room it leaves for that [footRoom].
   Widget _rail({bool panel = false, double footRoom = 0}) => ListenableBuilder(
         // Not what is said in the spaces: each circle's ring follows its own counts (lib/ui/shell/nav_rail.dart).
@@ -2015,6 +2015,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               if (connectHere) const NavItem(id: 'connect', icon: Lucide.link, label: 'Connect', mark: ConnectLogos.new),
               _newRing,
               _contactsRing,
+              if (!StoreBuild.on) const NavItem(id: 'wallet', icon: LucideMore.wallet, label: 'Wallet'),
               _settingsRing,
             ],
             active: active == 'archive' ? 'messages' : active,
@@ -2062,7 +2063,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     quickSwitch(search: ChatSearch.files(context, channel, store, folder: folder, kind: kind, openFolder: openFolder));
   }
 
-  /// Open Wallet from your profile, giving it the full window.
+  /// Open Wallet from the rail or profile, giving it the full window.
   void openWallet() {
     if (StoreBuild.on) return;
     if (circleOpen || _circlePage) leaveCircle();

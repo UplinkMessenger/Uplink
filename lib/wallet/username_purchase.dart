@@ -9,6 +9,7 @@ import '../account/account.dart';
 import '../me/me.dart';
 import '../net/net.dart';
 import '../store_build.dart';
+import 'chains.dart';
 import 'own_wallet.dart';
 import 'username_chain.dart';
 import 'wallet.dart';
@@ -19,13 +20,29 @@ typedef ReservationRequest = Future<String> Function(String frame, String reply)
 /// One explicit user action, one wallet signature. Minting and binding are
 /// independent approvals. Neither a hold nor a QR authorizes either.
 class UsernamePurchase {
-  UsernamePurchase({required this.chain, required this.identity, required this.wallet, required this.request, required this.allowed});
+  UsernamePurchase({required this.chain, required this.identity, required OwnWallet this.wallet, required this.request, required this.allowed})
+    : _address = null,
+      _send = null;
+  UsernamePurchase.connected({
+    required this.chain,
+    required this.identity,
+    required String address,
+    required Future<String> Function(core.CollectiblePayment) send,
+    required this.request,
+    required this.allowed,
+  }) : wallet = null,
+       _address = address,
+       _send = send;
+
   final UsernameChain chain;
   final NetSigner identity;
-  final OwnWallet wallet;
+  final OwnWallet? wallet;
+  final String? _address;
+  final Future<String> Function(core.CollectiblePayment)? _send;
+  bool get external => _send != null;
   final ReservationRequest request;
   final bool Function() allowed;
-  String get buyer => wallet.address.toLowerCase();
+  String get buyer => (_address ?? wallet!.address).toLowerCase();
   static final _paying = <String>{};
 
   static UsernamePurchase? current(bool Function() allowed) {
@@ -33,7 +50,29 @@ class UsernamePurchase {
     final wallet = selected.own;
     final account = Account.instance.address;
     final identity = Net.instance.hub?.signer;
-    if (StoreBuild.on || account == null || identity == null || wallet == null || !selected.usingOwn) return null;
+    if (StoreBuild.on || account == null || identity == null) return null;
+    if (!selected.usingOwn) {
+      final topic = selected.session?.topic;
+      final address = selected.addressOn(WalletChain.monad);
+      if (topic == null || address == null) return null;
+      return UsernamePurchase.connected(
+        chain: UsernameChain(),
+        identity: identity,
+        address: address,
+        send: (payment) => selected.payUsername(topic, payment),
+        request: Me.instance.moneyDirectory,
+        allowed: () =>
+            allowed() &&
+            !StoreBuild.on &&
+            Account.instance.address == account &&
+            identical(Net.instance.hub?.signer, identity) &&
+            identical(Wallet.instance, selected) &&
+            !selected.usingOwn &&
+            selected.session?.topic == topic &&
+            selected.addressOn(WalletChain.monad) == address,
+      );
+    }
+    if (wallet == null) return null;
     return UsernamePurchase(
       chain: UsernameChain(),
       identity: identity,
@@ -76,7 +115,9 @@ class UsernamePurchase {
         deadline = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 480;
       } else {
         _check(expires > DateTime.now().millisecondsSinceEpoch);
-        final reply = jsonDecode(await request(jsonEncode({'dir': 'premiumCheckout', 'name': name, 'buyer': buyer, 'expires': expires}), 'premiumCheckout'));
+        final reply = jsonDecode(
+          await request(jsonEncode({'dir': 'premiumCheckout', 'name': name, 'buyer': buyer, 'expires': expires}), 'premiumCheckout'),
+        );
         if (reply is! Map || reply['mode'] is! String || reply['signature'] is! String || reply['deadline'] is! int) {
           throw const FormatException('Incomplete checkout authorization');
         }
@@ -85,7 +126,8 @@ class UsernamePurchase {
         deadline = voucher['deadline'] as int;
         _check(deadline <= expires ~/ 1000 && deadline > DateTime.now().millisecondsSinceEpoch ~/ 1000);
       }
-      Future<NameState> fresh() => chain.snapshot(name, buyer, bind: bind, nonceCall: voucher['mode'] == 'upgrade' ? core.collectibleNonceRead(key) : null);
+      Future<NameState> fresh() =>
+          chain.snapshot(name, buyer, bind: bind, nonceCall: voucher['mode'] == 'upgrade' ? core.collectibleNonceRead(key) : null);
       core.CollectibleCheckout checkout(NameState s) {
         _check(voucher['nonce'] == s.nonce);
         return (
@@ -147,19 +189,27 @@ class UsernamePurchase {
       );
       final hash = core.collectibleTxHash(payment);
       if (hash == null) throw const FormatException('Checkout no longer valid');
-      final signed = core.collectibleSignedTx(payment, wallet.sign(hash));
-      if (signed == null) throw const FormatException('Wallet changed');
       _check(allowed());
-      // Once broadcast has been attempted, a network timeout is ambiguous.
-      // Keep the hash and never retry the payment automatically.
-      submitted(signed.hash);
-      await chain.submit(signed);
+      final String transaction;
+      if (_send case final send?) {
+        transaction = await send(payment);
+        if (!RegExp(r'^0x[0-9a-f]{64}$').hasMatch(transaction)) throw const WalletError('Check your wallet.', unsure: true);
+        submitted(transaction);
+      } else {
+        final signed = core.collectibleSignedTx(payment, wallet!.sign(hash));
+        if (signed == null) throw const FormatException('Wallet changed');
+        _check(allowed());
+        // A timeout after broadcast is ambiguous. Never retry automatically.
+        transaction = signed.hash;
+        submitted(transaction);
+        await chain.submit(signed);
+      }
       for (var i = 0; i < 12 && allowed(); i++) {
         await Future<void>.delayed(const Duration(seconds: 2));
-        if (!await chain.finalizedReceipt(signed.hash, buyer)) continue;
+        if (!await chain.finalizedReceipt(transaction, buyer)) continue;
         final view = await ownership(name);
         _check(view.owner?.toLowerCase() == buyer && (!bind || view.identity == identity.id));
-        return signed.hash;
+        return transaction;
       }
       throw const FormatException('Confirmation pending');
     } finally {

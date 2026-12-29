@@ -410,6 +410,32 @@ class Wallet extends ChangeNotifier {
     }
   }
 
+  /// The core reconstructs this mint/link from proofs before requesting
+  /// eth_sendTransaction. Never fall back to a native transfer or retry.
+  Future<String> payUsername(String topic, core.CollectiblePayment payment) async {
+    if (usingOwn || session?.topic != topic || asking != null ||
+        addressOn(WalletChain.monad)?.toLowerCase() != payment.reviewed.wallet.toLowerCase()) {
+      throw const WalletError('Check your connected Monad account.');
+    }
+    int? opened;
+    void prompt() {
+      final number = asking;
+      if (number == null || opened != null || session?.topic != topic) return;
+      opened = number;
+      if (onPhone) unawaited(openWallet());
+    }
+    hold();
+    addListener(prompt);
+    try {
+      return await seat.money<String>((it, number) => it.walletUsername(number: number, topic: topic, payment: payment));
+    } on MoneyFault catch (error) {
+      throw _peerError(error, WalletAsset.mon);
+    } finally {
+      removeListener(prompt);
+      release();
+    }
+  }
+
   /// Sends [value] of [asset] to [to], and waits for the person to agree: in the connected wallet, or to [approve] with
   /// what the built-in one will sign. Its card is put into the conversation with [address] ('' for none), also where the
   /// yes is heard only later. Gives the transfer's hash, and whether the card is there. Throws a [WalletError].

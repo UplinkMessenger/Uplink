@@ -291,8 +291,7 @@ class NavRail extends StatelessWidget {
     final rings = [for (final i in places.rings) items[i]];
     final ground = isBevelChrome(t) ? DialupColors.of(t).chrome : t.color('glacier-bg');
     final rule = Container(width: t.len('app-rail-ring') * 0.6, height: t.len('app-line'), margin: EdgeInsets.symmetric(vertical: gap), color: t.color('app-rule'));
-    // Keep Home's badge inside the scroll clip. Contacts is the only tool
-    // supplied by the shell and stays visible as the circles scroll under it.
+    // Home scrolls away. Contacts and Wallet stay above the circles.
     final head = [
       SliverToBoxAdapter(
         child: Padding(

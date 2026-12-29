@@ -2625,7 +2625,6 @@
   "wa3bc83c3": "Seu endereço na {network}",
   "wac80eb13": "Ela continua conectada. Você pode voltar à sua carteira Uplink quando quiser.",
   "wb3e689dc": "Sua carteira Uplink",
-  "wb7bb51df": "O faucet da testnet da Monad (faucet.monad.xyz) dá MON de teste de graça: cole seu endereço lá. Moedas na rede principal da Monad ou em qualquer outra não chegam aqui.",
   "wc2c499ec": "A chave dela é criada a partir das palavras de recuperação da sua conta e nunca sai deste dispositivo. Quem tiver suas palavras de recuperação também tem esta carteira, então guarde-as bem. Nada é enviado até você aprovar aqui.",
   "wea8b9468": "Da sua carteira Uplink. Uma transferência não pode ser desfeita.",
   "wec39333c": "{network}, da sua carteira Uplink",
@@ -5011,7 +5010,6 @@
   "w01b114a4": "Esta transação torna públicos, em conjunto, seu ID do Uplink e o endereço da sua carteira.",
   "w19bba4bb": "Seu nome de usuário original continua funcionando.",
   "w1ce572bb": "Não foi possível verificar este nome de usuário. Tente novamente.",
-  "w3014e119": "Entre no Uplink para ver se você pode reservar este nome.",
   "w38ff64d7": "Perfil padrão",
   "w52a3a49b": "Exibir como",
   "we0e82d0d": "Agora você aparece como @{name}.",
@@ -5081,5 +5079,10 @@
   "wfacf49ac": "Esta reserva não está mais disponível para esta conta.",
   "wfbd6859d": "Cancelar reserva",
   "wfc872c10": "Moeda de pagamento",
-  "wfe7aa3f4": "Reservar por 10 minutos"
+  "wfe7aa3f4": "Reservar por 10 minutos",
+  "w2c69e0af": "Saldo na rede principal",
+  "waaec1bd6": "Seu endereço na rede principal",
+  "wc97ca160": "Atualizar saldo",
+  "wcc8d9b18": "Continuar na carteira",
+  "wad17fa26": "Abrir MetaMask"
 }

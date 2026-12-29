@@ -145,6 +145,12 @@ class _Nodes {
 }
 
 void main() {
+  test('mainnet funds use both private relay balance reads and show the lower value', () async {
+    final nodes = _Nodes()..alter = (request, result) => request.second ? '0x10' : '0x20';
+    expect(await UsernameChain.mainnetBalance(_wallet, chain: nodes.chain), BigInt.from(16));
+    expect(nodes.log, hasLength(2));
+    expect(nodes.log.every((q) => q.relay && q.method == 'eth_getBalance'), isTrue);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   final denied = throwsA(anyOf(isA<FormatException>(), isA<StateError>()));
 

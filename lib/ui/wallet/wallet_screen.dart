@@ -37,6 +37,8 @@ import '../../stardust/stardust_chain.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/wallet.dart';
 import '../common/common.dart';
+import '../people/username_payment.dart' show MainnetFunds;
+import '../../store_build.dart';
 import 'coin_icon.dart';
 import 'stardust_links.dart';
 import 'stardust_move.dart';
@@ -52,7 +54,7 @@ String walletReceiveWords(WalletChain c) => 'MON, and USDC on Monad. From an exc
 
 /// How MON gets into the Uplink wallet: the testnet's faucet where it is on Monad's testnet ([test]), else an exchange.
 String ownFundWords({required bool test}) => test
-    ? 'Monad\'s testnet faucet (faucet.monad.xyz) gives test MON for nothing: paste your address there. Coins on Monad\'s main network or any other don\'t arrive here.'.t
+    ? 'Get free test MON at faucet.monad.xyz. Mainnet uses the same address and a separate balance.'.t
     : 'From an exchange or another wallet, on the network called Monad. Coins sent on any other network don\'t arrive here. A little MON is enough for many transfers.'.t;
 
 /// Keeps the wallet's line up while a page that uses it is open, and hears what the wallet said as the app comes back
@@ -353,6 +355,10 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
       // The token, the bridge and this wallet's Stardust on the explorer: off an iPhone, as moving Stardust is.
       if (explorer != null && !linkedElsewhere) ...[SizedBox(height: t.space(5)), StardustChainLinks(address: address, open: widget.open)],
       SizedBox(height: t.space(5)),
+      if (test && !StoreBuild.on && !widget.pane) ...[
+        MainnetFunds(key: ValueKey(address), address: address, showAddress: false),
+        SizedBox(height: t.space(5)),
+      ],
       PaneSection(
         title: 'Another wallet',
         footer: wallet.connectProblem == null ? null : Text(wallet.connectProblem!, key: const ValueKey('wallet-problem')),

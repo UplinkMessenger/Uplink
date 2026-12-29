@@ -1,0 +1,200 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart';
+
+import '../../art/app_icon.dart';
+import '../../kit/settings_kit.dart';
+import '../../l10n/words.dart';
+import '../account/computers.dart' show PairButton;
+import 'premium_mark.dart';
+
+enum UsernameStage {
+  name('Choose a name'),
+  wallet('Choose a wallet'),
+  mint('Mint your username'),
+  link('Link your username'),
+  display('Choose your display name');
+
+  const UsernameStage(this.title);
+  final String title;
+}
+
+/// Only progress is shown here. Moving forward requires a verified hold,
+/// selected payer, confirmed mint or confirmed account link.
+class UsernameProgress extends StatelessWidget {
+  const UsernameProgress({super.key, required this.stage, this.name, this.expires, this.cancel});
+  final UsernameStage stage;
+  final String? name;
+  final int? expires;
+  final VoidCallback? cancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final step = 'Step {current} of {count}'.tf({'current': '${stage.index + 1}', 'count': '${UsernameStage.values.length}'});
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                step,
+                style: pageText(t, 13, weight: 'semibold', color: t.color('app-ink-2')),
+              ),
+            ),
+            if (expires case final end?) _HoldTime(end: end),
+          ],
+        ),
+        SizedBox(height: t.space(2)),
+        Row(
+          children: [
+            for (final s in UsernameStage.values) ...[
+              if (s.index > 0) SizedBox(width: t.space(1)),
+              Expanded(
+                child: Container(
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: s.index <= stage.index ? t.color('app-accent') : t.color('app-rule'),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        SizedBox(height: t.space(5)),
+        Text(stage.title.t, style: pageText(t, t.fontSize('2xl'), weight: 'bold', height: 1.22)),
+        if (name != null) ...[
+          SizedBox(height: t.space(1)),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: t.space(2),
+              runSpacing: t.space(2),
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '@$name',
+                        textDirection: TextDirection.ltr,
+                        style: pageText(t, 16, weight: 'semibold'),
+                      ),
+                    ),
+                    if (stage == UsernameStage.display) ...[SizedBox(width: t.space(1)), const PremiumMark(size: 17)],
+                  ],
+                ),
+                if (cancel != null)
+                  RowAction(
+                    key: const ValueKey('reserve-action'),
+                    onPress: cancel!,
+                    child: Text('Cancel reservation'.t, style: pageText(t, 13, color: t.color('app-ink-2'))),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        SizedBox(height: t.space(4)),
+      ],
+    );
+  }
+}
+
+class _HoldTime extends StatefulWidget {
+  const _HoldTime({required this.end});
+  final int end;
+  @override
+  State<_HoldTime> createState() => _HoldTimeState();
+}
+
+class _HoldTimeState extends State<_HoldTime> {
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (widget.end <= DateTime.now().millisecondsSinceEpoch) timer.cancel();
+      setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final left = ((widget.end - DateTime.now().millisecondsSinceEpoch + 999) ~/ 1000).clamp(0, 600);
+    final time = '${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}';
+    return Text('{time} left'.tf({'time': time}), style: pageText(t, 13, mono: true, color: t.color('app-ink')));
+  }
+}
+
+/// Show which wallet is paying before requesting the account-bound approval.
+class UsernameOrder extends StatelessWidget {
+  const UsernameOrder({
+    super.key,
+    required this.address,
+    required this.wallet,
+    required this.binding,
+    required this.review,
+    this.change,
+    this.feedback,
+  });
+  final String address;
+  final String wallet;
+  final bool binding;
+  final VoidCallback? review;
+  final VoidCallback? change;
+  final String? feedback;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PaneSection(
+          children: [
+            SettingRow(label: 'Network', value: Text('Monad Mainnet'.t)),
+            SettingRow(
+              label: wallet,
+              hint: Text(address, textDirection: TextDirection.ltr, style: pageText(t, 12, mono: true)),
+              value: change == null ? null : Text('Change'.t),
+              onPress: change,
+            ),
+            if (!binding) SettingRow(label: 'Registration fee', value: const Text('1 MON')),
+            SettingRow(label: 'Network fee', value: Text('Shown before signing'.t)),
+          ],
+        ),
+        SizedBox(height: t.space(3)),
+        Text(
+          binding
+              ? 'Linking makes your Uplink ID and wallet public together. Your original username will still work.'.t
+              : 'You’ll review the exact network fee next. Linking your new username is a separate transaction.'.t,
+          style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.45),
+        ),
+        if (feedback != null) ...[
+          SizedBox(height: t.space(3)),
+          Semantics(liveRegion: true, child: Text(feedback!, style: pageText(t, 14, height: 1.45))),
+        ],
+        SizedBox(height: t.space(5)),
+        PairButton(
+          key: const ValueKey('mainnet-username-action'),
+          label: binding ? 'Link username'.t : 'Review payment'.t,
+          icon: binding ? Lucide.link : LucideMore.wallet,
+          onPressed: review,
+        ),
+      ],
+    );
+  }
+}

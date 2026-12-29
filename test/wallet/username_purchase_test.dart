@@ -49,6 +49,7 @@ class _Checkout implements UsernameChain {
   final reviews = <core.CollectibleReview>[];
   final submitted = <String>[];
   final sent = <core.CollectibleSent>[];
+  String? externalHash;
   bool allowed = true;
   bool owned = false;
   bool failSubmit = false;
@@ -148,7 +149,7 @@ class _Checkout implements UsernameChain {
   @override
   Future<bool> finalizedReceipt(String hash, String wallet) async {
     receipts++;
-    expectSync((hash, wallet), (sent.single.hash, buyer));
+    expectSync((hash, wallet), (externalHash ?? sent.single.hash, buyer));
     return true;
   }
 
@@ -165,6 +166,34 @@ void main() {
   late _Checkout checkout;
   setUp(() => checkout = _Checkout());
   tearDown(() => checkout.wallet.forget());
+
+  testWidgets('a connected wallet explicitly approves a verified mint, without a local signature or rebroadcast', (tester) async {
+    final payments = <core.CollectiblePayment>[];
+    final purchase = UsernamePurchase.connected(
+      address: checkout.buyer, chain: checkout, identity: checkout.identity,
+      request: (_, _) async => jsonEncode(checkout.voucher()),
+      allowed: () => checkout.allowed,
+      send: (p) async {
+        payments.add(p);
+        checkout.owned = true;
+        return checkout.externalHash = '0x${'a' * 64}';
+      },
+    );
+    Future<String?> run(bool yes) => purchase.transact(name: _name, expires: checkout.expires,
+      approve: (_, _) async => yes, submitted: checkout.submitted.add);
+    expect(await run(false), isNull);
+    expect(payments, isEmpty);
+    final result = run(true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(await result, checkout.externalHash);
+    expect(checkout.submitted, [checkout.externalHash]);
+    expect(checkout.wallet.signatures, 0);
+    expect(payments.single.reviewed.value, '1000000000000000000');
+    expect(payments.single.reviewed.wallet.toLowerCase(), checkout.buyer);
+    expect(checkout.sent, isEmpty);
+    expect(checkout.receipts, 1);
+  });
 
   test('an expired hold, tagged alias or changed account never reaches the directory', () async {
     await expectLater(checkout.transact(hold: DateTime.now().millisecondsSinceEpoch - 1), throwsFormatException);

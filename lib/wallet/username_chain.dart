@@ -126,6 +126,13 @@ class UsernameChain {
 
   /// Do not associate the buyer's IP with their funding address. A proxy can
   /// prevent a quote, but cannot change transaction data or authorize it.
+  static Future<BigInt> mainnetBalance(String wallet, {UsernameChain? chain}) async {
+    _require(RegExp(r'^0x[0-9a-fA-F]{40}$').hasMatch(wallet));
+    final amounts = await (chain ?? UsernameChain())._both('eth_getBalance', [wallet, 'latest'], relay: true);
+    _require(amounts.every((v) => v is String && RegExp(r'^0x(0|[1-9a-f][0-9a-f]{0,63})$').hasMatch(v)));
+    return amounts.cast<String>().map(BigInt.parse).reduce((a, b) => a < b ? a : b);
+  }
+
   Future<NameFees> quote(core.CollectibleReview review) async {
     _require(review.chain == 143 && review.contract.toLowerCase() == collection && review.approvalData == null);
     final request = {'from': review.wallet, 'to': collection, 'data': review.data, 'value': '0x${BigInt.parse(review.value).toRadixString(16)}'};

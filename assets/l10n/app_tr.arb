@@ -2625,7 +2625,6 @@
   "wa3bc83c3": "{network} üzerindeki adresin",
   "wac80eb13": "Bağlı kalır. İstediğin zaman Uplink cüzdanına geri dönebilirsin.",
   "wb3e689dc": "Uplink cüzdanın",
-  "wb7bb51df": "Monad'ın testnet faucet'i (faucet.monad.xyz) test MON'u ücretsiz verir: adresini oraya yapıştır. Monad'ın ana ağındaki ya da başka bir ağdaki coinler buraya ulaşmaz.",
   "wc2c499ec": "Anahtarı hesabının kurtarma sözcüklerinden oluşturulur ve bu cihazdan asla çıkmaz. Kurtarma sözcüklerine sahip olan herkes bu cüzdana da sahiptir, bu yüzden onları güvende tut. Burada onaylamadıkça hiçbir şey gönderilmez.",
   "wea8b9468": "Uplink cüzdanından. Bir transfer geri alınamaz.",
   "wec39333c": "{network}, Uplink cüzdanından",
@@ -5011,7 +5010,6 @@
   "w01b114a4": "Bu işlem Uplink kimliğinizi ve cüzdan adresinizi birlikte herkese açık hale getirir.",
   "w19bba4bb": "İlk kullanıcı adınız hâlâ çalışır.",
   "w1ce572bb": "Bu kullanıcı adı doğrulanamadı. Tekrar deneyin.",
-  "w3014e119": "Bu adı ayırtıp ayırtamayacağınızı kontrol etmek için Uplink’te oturum açın.",
   "w38ff64d7": "Varsayılan profil",
   "w52a3a49b": "Şu adla göster",
   "we0e82d0d": "Artık @{name} olarak görünüyorsunuz.",
@@ -5081,5 +5079,10 @@
   "wfacf49ac": "Bu rezervasyon artık bu hesapta kullanılamıyor.",
   "wfbd6859d": "Rezervasyonu iptal et",
   "wfc872c10": "Ödeme para birimi",
-  "wfe7aa3f4": "10 dakikalığına ayırt"
+  "wfe7aa3f4": "10 dakikalığına ayırt",
+  "w2c69e0af": "Ana ağ bakiyesi",
+  "waaec1bd6": "Ana ağ adresiniz",
+  "wc97ca160": "Bakiyeyi yenile",
+  "wcc8d9b18": "Cüzdanda devam et",
+  "wad17fa26": "MetaMask’i aç"
 }

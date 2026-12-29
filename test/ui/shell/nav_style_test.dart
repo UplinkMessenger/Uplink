@@ -86,11 +86,15 @@ void main() {
       expect(contacts.hitTestable(), findsOneWidget);
       expect(tester.getTopLeft(contacts).dy, greaterThan(tester.getBottomLeft(_key('rail-home')).dy));
       expect(tester.getBottomLeft(contacts).dy, lessThan(tester.getTopLeft(_key('rail-circle-${_owls.seed}')).dy));
-      for (final id in ['more', 'files', 'wallet', 'plugins', 'shop']) {
+      final wallet = _key('rail-wallet');
+      expect(wallet.hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(wallet).dy, greaterThan(tester.getBottomLeft(contacts).dy));
+      expect(tester.getBottomLeft(wallet).dy, lessThan(tester.getTopLeft(_key('rail-circle-${_owls.seed}')).dy));
+      for (final id in ['more', 'files', 'plugins', 'shop']) {
         expect(_key('rail-$id'), findsNothing);
       }
       // A mark is all there is of most places on the rail: it fills over half of its ring (NavRing.markScale).
-      for (final id in ['rail-contacts', 'rail-new']) {
+      for (final id in ['rail-contacts', 'rail-wallet', 'rail-new']) {
         expect(tester.getSize(find.descendant(of: _key(id), matching: find.byType(AppIcon)).first).width / tester.getSize(_key(id)).width, greaterThan(.5), reason: id);
       }
       final files = _key('my-files-row'), archive = _key('archived-row');
@@ -107,6 +111,17 @@ void main() {
       await tester.tap(contacts);
       await settle(tester);
       expect(_key('contacts'), findsOneWidget);
+    });
+
+    testWidgets('Wallet opens directly from the home rail on $platform', (tester) async {
+      final state = AppState()..set(NavStyle.pref, NavStyle.rail.name);
+      await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, size: size, platform: platform, theme: 'dark');
+      await settle(tester);
+      final wallet = _key('rail-wallet');
+      expect(wallet.hitTestable(), findsOneWidget);
+      await tester.tap(wallet);
+      await settle(tester);
+      expect(_key('wallet-home'), findsOneWidget);
     });
 
     testWidgets('Plugins and Shop are reachable from Settings on $platform', (tester) async {

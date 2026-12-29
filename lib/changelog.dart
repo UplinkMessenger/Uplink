@@ -28,7 +28,9 @@ const List<ReleaseNotes> changelog = [
   ReleaseNotes('0.17.6', '2026-12-29', [
     'Sign in to reserve an available secondary username for ten minutes. Register it for 1 MON plus network fees.',
     'Choose Display as in your profile to show a linked username. Friends can still find you by your original name.',
-    'Username checkout can retry a busy Monad connection before you sign.',
+    'See your mainnet address and MON balance before you pay. Sign in Uplink or with MetaMask through WalletConnect.',
+    'Open Wallet below Contacts and switch between Mainnet and Testnet. Register a username one step at a time.',
+    'Keep using your reservation when another device disconnects.',
   ]),
   ReleaseNotes('0.17.5', '2026-12-29', [
     'Where registration is open, check a premium username from your profile and reserve it for ten minutes for free.',

@@ -8,6 +8,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import '../../account/account.dart';
 import '../../store_build.dart';
 import '../../wallet/username_chain.dart';
+import '../../wallet/wallet.dart';
 import '../../wallet/username_purchase.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
@@ -15,6 +16,9 @@ import '../../me/me.dart';
 import '../common/common.dart';
 import 'profile.dart' show ProfileModal;
 import 'username_payment.dart';
+import 'username_steps.dart';
+import '../../art/app_icon.dart';
+import '../account/computers.dart' show PairButton;
 import 'premium_mark.dart';
 import 'free_username.dart';
 import 'username_approval_qr.dart';
@@ -56,7 +60,7 @@ class CollectibleNamesPage extends StatefulWidget {
   State<CollectibleNamesPage> createState() => _CollectibleNamesPageState();
 }
 
-class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
+class _CollectibleNamesPageState extends State<CollectibleNamesPage> with WidgetsBindingObserver {
   late final _field = TextEditingController(text: widget.initialName);
   core.CollectibleStatus? _result;
   String? _error;
@@ -64,6 +68,11 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
   @override
   void initState() {
     super.initState();
+    if (_native) {
+      WidgetsBinding.instance.addObserver(this);
+      _wallet = Wallet.instance..hold();
+      unawaited(_wakeWallet());
+    }
     final local = widget.local;
     if (local != null) unawaited(_recover(local));
   }
@@ -99,6 +108,37 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
     }
   }
 
+  Wallet? _wallet;
+  ({String address, String label})? _payer;
+  bool _showQr = false;
+
+  void _choosePayer() {
+    if (_busy || _result?.status != 'held') return;
+    final purchase = UsernamePurchase.current(() => mounted && _allowed);
+    if (purchase == null) {
+      setState(() => _error = 'Connect to Uplink and choose a wallet on Monad Mainnet.'.t);
+      return;
+    }
+    setState(() {
+      _error = null;
+      _payer = (address: purchase.buyer, label: _wallet!.walletName);
+    });
+  }
+
+  String? _progress;
+  Future<void> _wakeWallet() async {
+    try {
+      await _wallet?.wake();
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Open Wallet in Settings to finish setup.'.t);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_wakeWallet());
+  }
+
   String _symbol = 'MON';
   final _minted = <String, String>{};
   Timer? _expiry;
@@ -107,10 +147,11 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
   bool get _native => widget.local == null && !StoreBuild.on && widget.stillAllowed == null;
   bool get _hasToken => _registered != null && _registered == _result?.name;
 
-
   @override
   void dispose() {
     _expiry?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _wallet?.release();
     _field.dispose();
     super.dispose();
   }
@@ -118,7 +159,9 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
   void _reset() {
     _expiry?.cancel();
     _result = null;
-    _registered = _transaction = _report = null;
+    _registered = _transaction = _report = _progress = null;
+    _payer = null;
+    _showQr = false;
     _linked = _mineLinked = _submitted = false;
     _error = null;
   }
@@ -177,8 +220,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
     });
     // A buyer can return later to finish linking a purchased or gifted alias.
     final seen = _result;
-    if (_native && op == 'lookup' && seen != null &&
-        const {'taken', 'held', 'owned', 'available', 'priority', 'busy'}.contains(seen.status)) {
+    if (_native && op == 'lookup' && seen != null && const {'taken', 'held', 'owned', 'available', 'priority', 'busy'}.contains(seen.status)) {
       final purchase = UsernamePurchase.current(() => mounted && identical(_result, seen) && _allowed);
       if (purchase == null) return;
       try {
@@ -188,6 +230,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
           _expiry?.cancel();
           _registered = seen.name;
           if (owned.owner!.toLowerCase() == purchase.buyer) {
+            _payer = (address: purchase.buyer, label: _wallet!.walletName);
             _linked = _mineLinked = owned.identity == purchase.identity.id;
             _report = _linked ? 'Linked to your account.'.t : 'Your wallet owns this username.'.t;
           } else {
@@ -224,38 +267,62 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
 
   Future<void> _pay({required bool bind}) async {
     final result = _result;
-    if (_busy || !_native || !_allowed || result == null || _submitted ||
-        (bind ? !_hasToken || _linked : _hasToken || result.status != 'held')) {
+    if (_busy || !_native || !_allowed || result == null || _submitted || (bind ? !_hasToken || _linked : _hasToken || result.status != 'held')) {
       return;
     }
     final purchase = UsernamePurchase.current(() => mounted && identical(_result, result) && _allowed);
-    if (purchase == null) {
-      setState(() => _error = 'Select your Uplink wallet to continue.'.t);
+    if (purchase == null || purchase.buyer != _payer?.address) {
+      setState(() {
+        if (!bind) _payer = null;
+        _error = 'Connect to Uplink and choose a wallet on Monad Mainnet.'.t;
+      });
       return;
     }
     setState(() {
       _busy = true;
       _error = null;
+      _progress = 'Checking balance and network fee…'.t;
     });
     try {
+      final balance = await UsernameChain.mainnetBalance(purchase.buyer, chain: purchase.chain);
+      if (balance <= (bind ? BigInt.zero : BigInt.parse('1000000000000000000'))) throw const InsufficientUsernameFunds();
+      if (!mounted || !purchase.allowed()) return;
       final confirmed = await purchase.transact(
         name: result.name,
         expires: bind ? null : result.expires,
         approve: (review, fee) async {
           if (!mounted || !_allowed) return false;
-          return approveUsernamePayment(context, (
-            name: review.name, wallet: review.wallet, contract: review.contract, token: 'MON',
-            amount: bind ? '0' : '1', network: 'Monad', units: BigInt.parse(review.value),
-            gas: fee, allowance: false, expires: review.deadline! * 1000,
-          ), binding: bind, mainnet: true, accountBound: review.identity != null);
+          final accepted = await approveUsernamePayment(
+            context,
+            (
+              name: review.name,
+              wallet: review.wallet,
+              contract: review.contract,
+              token: 'MON',
+              amount: bind ? '0' : '1',
+              network: 'Monad Mainnet',
+              units: BigInt.parse(review.value),
+              gas: fee,
+              allowance: false,
+              expires: review.deadline! * 1000,
+            ),
+            binding: bind,
+            mainnet: true,
+            accountBound: review.identity != null,
+            external: purchase.external,
+          );
+          if (!accepted || !mounted || !purchase.allowed()) return false;
+          setState(() => _progress = purchase.external ? 'Confirm in your connected wallet.'.t : 'Confirming payment…'.t);
+          return true;
         },
         submitted: (hash) {
           if (mounted) {
             setState(() {
-            _transaction = hash;
-            _submitted = true;
-            _report = 'Waiting for confirmation…'.t;
-          });
+              _progress = null;
+              _transaction = hash;
+              _submitted = true;
+              _report = 'Waiting for confirmation…'.t;
+            });
           }
         },
       );
@@ -269,22 +336,39 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
       });
       if (bind) unawaited(_rememberLinked(result.name, purchase));
     } on InsufficientUsernameFunds {
-      if (mounted) setState(() => _error = 'Your Uplink wallet needs more MON to cover the payment and network fee.'.t);
+      if (mounted) {
+        setState(() {
+          if (!bind) _payer = null;
+          _error = bind
+              ? 'This wallet needs MON for the network fee.'.t
+              : 'Your selected wallet needs 1 MON plus gas on Monad Mainnet. Copy its address above to fund it.'.t;
+        });
+      }
+    } on WalletError catch (error) {
+      if (mounted) {
+        setState(() {
+          _submitted = error.unsure;
+          _error = error.unsure ? 'Check your wallet before trying again. The payment may have been sent.'.t : error.message;
+        });
+      }
     } catch (_) {
       if (mounted) {
-        setState(() => _error = _submitted
-        ? 'Check this transaction in your wallet before trying again.'.t
-        : 'Couldn’t verify this reservation. Check again.'.t);
+        setState(
+          () => _error = _submitted
+              ? 'Check this transaction in your wallet before trying again.'.t
+              : 'Couldn’t verify this reservation. Check again.'.t,
+        );
       }
     } finally {
       if (mounted) {
         setState(() {
-        _busy = false;
-        if (!_hasToken && !_submitted && (result.expires ?? 0) <= DateTime.now().millisecondsSinceEpoch) {
-          _reset();
-          _error = 'The hold expired. Check availability again.'.t;
-        }
-      });
+          _busy = false;
+          _progress = null;
+          if (!_hasToken && !_submitted && (result.expires ?? 0) <= DateTime.now().millisecondsSinceEpoch) {
+            _reset();
+            _error = 'The hold expired. Check availability again.'.t;
+          }
+        });
       }
     }
   }
@@ -341,13 +425,16 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
   String get _message {
     final result = _result;
     if (_error != null) return _error!;
+    if (_progress != null) return _progress!;
     if (_report != null) return _report!;
     if (result == null) return 'Use 3–20 letters, numbers, dots or underscores.'.t;
     final name = result.name;
     return switch (result.status) {
       'minted' => '@{name} is in your local test wallet.'.tf({'name': name}),
-      'available' => widget.local != null ? '@{name} is available.'.tf({'name': name})
-          : '@{name} is available as a secondary username. Your current name will still work.'.tf({'name': name}),
+      'available' =>
+        widget.local != null
+            ? '@{name} is available.'.tf({'name': name})
+            : '@{name} is available as a secondary username. Your current name will still work.'.tf({'name': name}),
       'owned' => 'You already use @{name}. Reserving it keeps your current username.'.tf({'name': name}),
       'taken' => 'Someone already uses @{name}.'.tf({'name': name}),
       'busy' => 'Someone else has a temporary hold on this name.'.t,
@@ -355,7 +442,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
       'expired' => 'The hold expired. Check availability again.'.t,
       'protected' || 'unavailable' => 'This username can’t be reserved.'.t,
       'conflict' => 'You already have a hold on another name. Cancel it or wait for it to expire.'.t,
-      'priority' => 'Sign in to Uplink to check whether you can reserve this name.'.t,
+      'priority' => 'Reconnect to Uplink and check again. Wallet-only registration opens March 29, 2027.'.t,
       'limit' => 'Too many requests. Try again later.'.t,
       'invalid' => 'Start with a letter or number. Use 3–20 characters and no consecutive dots.'.t,
       'disabled' => 'Reservations aren’t available on this relay yet.'.t,
@@ -373,6 +460,20 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
     final t = context.tokens;
     final reserve = !_hasToken && !_submitted && _result?.canReserve == true;
     final held = !_hasToken && !_submitted && _result?.status == 'held';
+    final stage = !_native
+        ? UsernameStage.name
+        : _hasToken && _mineLinked
+        ? UsernameStage.display
+        : _hasToken && !_linked
+        ? UsernameStage.link
+        : _submitted || held && _payer != null
+        ? UsernameStage.mint
+        : held
+        ? UsernameStage.wallet
+        : UsernameStage.name;
+    final search = stage == UsernameStage.name;
+    final name = _result?.name;
+    final payer = _payer;
     return GhostPage(
       title: 'Premium username'.t,
       titleLeading: const PremiumMark(size: 24),
@@ -381,123 +482,231 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
-          child: ListView(padding: const EdgeInsets.all(20), children: [
-            if (widget.local != null) ...[
-              Text('Local preview'.t, style: pageText(t, 18, weight: 'semibold')),
-              const SizedBox(height: 6),
-              Text('Test funds only. These names stay on this Mac until the local chain stops.'.t,
-                style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.45)),
-              Wrap(spacing: 12, children: [
-                for (final name in widget.local!.examples)
-                  RowAction(onPress: () => _select(name), disabled: _busy, child: Text('@$name')),
-              ]),
-              const SizedBox(height: 12),
-            ],
-            GlacierInput(
-              key: const ValueKey('reserve-name-field'),
-              controller: _field,
-              ariaLabel: 'Username'.t,
-              placeholder: 'maya.chen',
-              autoCorrect: false,
-              spellCheck: false,
-              autoCapitalize: TextCapitalization.none,
-              enterKeyHint: TextInputAction.search,
-              readOnly: _busy,
-              onChange: (_) => setState(_reset),
-              onSubmitted: (_) => _ask('lookup'),
-            ),
-            if (widget.local != null && widget.local!.examples.any((example) => example.toLowerCase() == core.collectibleName(_field.text)?.name) && core.collectibleName(_field.text)?.protected == true) ...[
-              const SizedBox(height: 12),
-              Text('Protected on Uplink. Available only in this local preview.'.t,
-                style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.45)),
-            ],
-            const SizedBox(height: 12),
-            Semantics(liveRegion: true, child: Text(_message, style: pageText(t, 14, height: 1.45, color: t.color('app-ink-2')))),
-            const SizedBox(height: 16),
-            PaneSection(children: [
-              SettingRow(
-                key: const ValueKey('reserve-action'),
-                label: _busy ? 'Please wait…'.t : held ? 'Cancel reservation'.t : reserve ? 'Reserve for 10 minutes'.t : 'Check availability'.t,
-                disabled: _busy || _field.text.trim().isEmpty,
-                onPress: () => _ask(held ? 'cancel' : reserve ? 'reserve' : 'lookup'),
-              ),
-            ]),
-            if (held && widget.local != null) ...[
-              const SizedBox(height: 20),
-              GlacierSegmentedControl(
-                fullWidth: true, value: _symbol, ariaLabel: 'Payment currency'.t,
-                disabled: _busy, onValueChange: (value) => setState(() => _symbol = value),
-                options: const [
-                  GlacierSegmentedOption(value: 'MON', label: Text('MON')),
-                  GlacierSegmentedOption(value: 'USDC', label: Text('USDC')),
-                ],
-              ),
-              const SizedBox(height: 12),
-              PaneSection(children: [
-                SettingRow(
-                  key: const ValueKey('mint-action'),
-                  label: 'Mint username',
-                  value: Text('${core.collectibleMintPrice(_symbol)!.display} $_symbol'),
-                  hint: Text('@${_result!.name}'),
-                  disabled: _busy,
-                  onPress: () => _ask('mint'),
+          child: ListView(
+            key: ValueKey(stage),
+            padding: const EdgeInsets.all(20),
+            children: [
+              if (_native)
+                UsernameProgress(
+                  stage: stage,
+                  name: search ? null : name,
+                  expires: held ? _result?.expires : null,
+                  cancel: held && !_busy ? () => _ask('cancel') : null,
                 ),
-              ]),
-            ],
-            if (_native && !_submitted && (held || (_hasToken && !_linked))) ...[
-              const SizedBox(height: 16),
-              PaneSection(
-                footer: Text(_hasToken
-                  ? 'Link this username to your Uplink account. You only pay the network fee.'.t
-                  : 'Review the exact fee before signing. This hold stays with your wallet until it expires.'.t),
-                children: [
-                  SettingRow(
-                    key: const ValueKey('mainnet-username-action'),
-                    label: _hasToken ? 'Link username' : 'Review payment',
-                    value: _hasToken ? null : const Text('1 MON'),
-                    disabled: _busy,
-                    onPress: () => _pay(bind: _hasToken),
+              if (search) ...[
+                if (widget.local != null) ...[
+                  Text('Local preview'.t, style: pageText(t, 18, weight: 'semibold')),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Test funds only. These names stay on this Mac until the local chain stops.'.t,
+                    style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.45),
+                  ),
+                  Wrap(
+                    spacing: 12,
+                    children: [
+                      for (final name in widget.local!.examples) RowAction(onPress: () => _select(name), disabled: _busy, child: Text('@$name')),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                GlacierInput(
+                  key: const ValueKey('reserve-name-field'),
+                  controller: _field,
+                  ariaLabel: 'Username'.t,
+                  placeholder: 'maya.chen',
+                  autoCorrect: false,
+                  spellCheck: false,
+                  autoCapitalize: TextCapitalization.none,
+                  enterKeyHint: TextInputAction.search,
+                  readOnly: _busy,
+                  onChange: (_) => setState(_reset),
+                  onSubmitted: (_) => _ask('lookup'),
+                ),
+                if (widget.local != null &&
+                    widget.local!.examples.any((example) => example.toLowerCase() == core.collectibleName(_field.text)?.name) &&
+                    core.collectibleName(_field.text)?.protected == true) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Protected on Uplink. Available only in this local preview.'.t,
+                    style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.45),
                   ),
                 ],
-              ),
-            ],
-            if (_native && _mineLinked && _hasToken) ...[
-              const SizedBox(height: 16),
-              PaneSection(children: [
-                SettingRow(
-                  key: const ValueKey('display-linked-name'),
-                  label: 'Display as',
-                  value: Text('@$_registered'),
-                  disabled: _busy || Me.instance.displayAs == _registered,
-                  onPress: () => _display(_registered!),
+                const SizedBox(height: 12),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(_message, style: pageText(t, 14, height: 1.45, color: t.color('app-ink-2'))),
                 ),
-              ]),
+                const SizedBox(height: 16),
+                if (_native) ...[
+                  Text(
+                    '1 MON plus gas on Monad Mainnet. Checking and reserving are free.'.t,
+                    style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.45),
+                  ),
+                  const SizedBox(height: 18),
+                  PairButton(
+                    key: const ValueKey('reserve-action'),
+                    label: _busy
+                        ? 'Please wait…'.t
+                        : reserve
+                        ? 'Reserve for 10 minutes'.t
+                        : 'Check availability'.t,
+                    icon: reserve ? Lucide.clock : Lucide.search,
+                    onPressed: _busy || _field.text.trim().isEmpty
+                        ? null
+                        : () {
+                            FocusScope.of(context).unfocus();
+                            _ask(reserve ? 'reserve' : 'lookup');
+                          },
+                  ),
+                ] else
+                  PaneSection(
+                    children: [
+                      SettingRow(
+                        key: const ValueKey('reserve-action'),
+                        label: _busy
+                            ? 'Please wait…'.t
+                            : held
+                            ? 'Cancel reservation'.t
+                            : reserve
+                            ? 'Reserve for 10 minutes'.t
+                            : 'Check availability'.t,
+                        disabled: _busy || _field.text.trim().isEmpty,
+                        onPress: () => _ask(
+                          held
+                              ? 'cancel'
+                              : reserve
+                              ? 'reserve'
+                              : 'lookup',
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+              if (held && widget.local != null) ...[
+                const SizedBox(height: 20),
+                GlacierSegmentedControl(
+                  fullWidth: true,
+                  value: _symbol,
+                  ariaLabel: 'Payment currency'.t,
+                  disabled: _busy,
+                  onValueChange: (value) => setState(() => _symbol = value),
+                  options: const [
+                    GlacierSegmentedOption(value: 'MON', label: Text('MON')),
+                    GlacierSegmentedOption(value: 'USDC', label: Text('USDC')),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                PaneSection(
+                  children: [
+                    SettingRow(
+                      key: const ValueKey('mint-action'),
+                      label: 'Mint username',
+                      value: Text('${core.collectibleMintPrice(_symbol)!.display} $_symbol'),
+                      hint: Text('@${_result!.name}'),
+                      disabled: _busy,
+                      onPress: () => _ask('mint'),
+                    ),
+                  ],
+                ),
+              ],
+              if (stage == UsernameStage.wallet) ...[
+                UsernamePayer(
+                  wallet: _wallet!,
+                  binding: false,
+                  allowed: () => mounted && !_busy && _allowed && (_result?.expires ?? 0) > DateTime.now().millisecondsSinceEpoch,
+                ),
+                const SizedBox(height: 16),
+                if (_error != null) ...[
+                  Semantics(liveRegion: true, child: Text(_error!, style: pageText(t, 14, height: 1.45))),
+                  const SizedBox(height: 12),
+                ],
+                PairButton(
+                  key: const ValueKey('username-review-step'),
+                  label: 'Continue to payment'.t,
+                  icon: Lucide.arrowRight,
+                  onPressed: _busy ? null : _choosePayer,
+                ),
+                const SizedBox(height: 12),
+                RowAction(onPress: () => setState(() => _showQr = !_showQr), child: Text(_showQr ? 'Hide QR code'.t : 'Continue on your phone'.t)),
+              ],
+              if (_submitted) ...[
+                Semantics(liveRegion: true, child: Text(_message, style: pageText(t, 15, height: 1.45))),
+                const SizedBox(height: 16),
+                if (!_busy) PairButton(label: 'Check status'.t, icon: Lucide.search, onPressed: () => _ask('lookup')),
+              ] else if ((stage == UsernameStage.mint || stage == UsernameStage.link) && payer != null)
+                UsernameOrder(
+                  address: payer.address,
+                  wallet: payer.label,
+                  binding: _hasToken,
+                  feedback: _error ?? _progress,
+                  change: _busy || _hasToken
+                      ? null
+                      : () => setState(() {
+                          _payer = null;
+                          _error = null;
+                        }),
+                  review: _busy ? null : () => _pay(bind: _hasToken),
+                ),
+              if (stage == UsernameStage.display) ...[
+                Text(
+                  'Your original username will still work. Change your display name anytime in Profile.'.t,
+                  style: pageText(t, 15, height: 1.45, color: t.color('app-ink-2')),
+                ),
+                const SizedBox(height: 16),
+                Semantics(liveRegion: true, child: Text(_message, style: pageText(t, 14, height: 1.45))),
+                const SizedBox(height: 16),
+                if (Me.instance.displayAs != name)
+                  PairButton(
+                    key: const ValueKey('display-linked-name'),
+                    label: 'Display as @{name}'.tf({'name': name!}),
+                    icon: Lucide.eye,
+                    onPressed: _busy ? null : () => _display(name),
+                  ),
+                const SizedBox(height: 12),
+                PairButton(
+                  quiet: Me.instance.displayAs != name,
+                  label: Me.instance.displayAs == name ? 'Done'.t : 'Keep current username'.t,
+                  icon: Lucide.check,
+                  onPressed: _busy ? null : () => Navigator.of(context).maybePop(),
+                ),
+              ],
+              if (_transaction case final hash?) ...[
+                const SizedBox(height: 12),
+                Text(hash, textDirection: TextDirection.ltr, style: pageText(t, 12, mono: true)),
+              ],
+              if (held && _symbol == 'MON' && (!_native || stage == UsernameStage.wallet && _showQr)) ...[
+                const SizedBox(height: 18),
+                UsernameApprovalQr(
+                  includeWallet: !_native,
+                  name: _result!.name,
+                  expires: _result!.expires!,
+                  local: widget.local != null,
+                  stillAllowed: () => _allowed,
+                ),
+              ],
+              if (_minted.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                PaneSection(
+                  title: 'Local test wallet',
+                  children: [
+                    for (final item in _minted.entries)
+                      SettingRow(label: '@${item.key}', hint: Text('${item.value.substring(0, 10)}…${item.value.substring(58)}')),
+                  ],
+                ),
+              ],
+              if (search && widget.local == null && widget.stillAllowed == null && Account.instance.address != null && !held) ...[
+                const SizedBox(height: 20),
+                freeUsernameSection(context, initial: _field.text, disabled: _busy),
+              ],
+              if (widget.local == null && !_native && (held || reserve)) ...[
+                const SizedBox(height: 14),
+                Text(
+                  'Open your profile in Uplink to review payment before the hold expires.'.t,
+                  style: pageText(t, 13, color: t.color('app-ink-2'), height: 1.45),
+                ),
+              ],
             ],
-            if (_transaction case final hash?) ...[
-              const SizedBox(height: 12),
-              Text(hash, textDirection: TextDirection.ltr, style: pageText(t, 12, mono: true)),
-            ],
-            if (held && _symbol == 'MON') ...[
-              const SizedBox(height: 18),
-              UsernameApprovalQr(name: _result!.name, expires: _result!.expires!, local: widget.local != null, stillAllowed: () => _allowed),
-            ],
-            if (_minted.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              PaneSection(title: 'Local test wallet', children: [
-                for (final item in _minted.entries)
-                  SettingRow(label: '@${item.key}', hint: Text('${item.value.substring(0, 10)}…${item.value.substring(58)}')),
-              ]),
-            ],
-            if (widget.local == null && widget.stillAllowed == null && Account.instance.address != null && !held) ...[
-              const SizedBox(height: 20),
-              freeUsernameSection(context, initial: _field.text, disabled: _busy),
-            ],
-            if (widget.local == null && !_native && (held || reserve)) ...[
-              const SizedBox(height: 14),
-              Text('Open your profile in Uplink to review payment before the hold expires.'.t,
-                style: pageText(t, 13, color: t.color('app-ink-2'), height: 1.45)),
-            ],
-          ]),
+          ),
         ),
       ),
     );

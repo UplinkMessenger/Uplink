@@ -2625,7 +2625,6 @@
   "wa3bc83c3": "Il tuo indirizzo su {network}",
   "wac80eb13": "Resta collegato. Puoi tornare al tuo wallet Uplink quando vuoi.",
   "wb3e689dc": "Il tuo wallet Uplink",
-  "wb7bb51df": "Il faucet della testnet di Monad (faucet.monad.xyz) dà MON di prova gratis: incolla lì il tuo indirizzo. Le monete sulla rete principale di Monad o su altre reti non arrivano qui.",
   "wc2c499ec": "La sua chiave è creata dalle parole di recupero del tuo account e non lascia mai questo dispositivo. Chiunque abbia le tue parole di recupero ha anche questo wallet, quindi tienile al sicuro. Non viene inviato nulla finché non lo approvi qui.",
   "wea8b9468": "Dal tuo wallet Uplink. Un trasferimento non può essere annullato.",
   "wec39333c": "{network}, dal tuo wallet Uplink",
@@ -5011,7 +5010,6 @@
   "w01b114a4": "Questa transazione rende pubblici insieme il tuo ID Uplink e l’indirizzo del tuo portafoglio.",
   "w19bba4bb": "Il tuo nome utente originale continua a funzionare.",
   "w1ce572bb": "Impossibile verificare questo nome utente. Riprova.",
-  "w3014e119": "Accedi a Uplink per verificare se puoi prenotare questo nome.",
   "w38ff64d7": "Profilo predefinito",
   "w52a3a49b": "Mostra come",
   "we0e82d0d": "Ora appari come @{name}.",
@@ -5081,5 +5079,10 @@
   "wfacf49ac": "Questa prenotazione non è più disponibile per questo account.",
   "wfbd6859d": "Annulla prenotazione",
   "wfc872c10": "Valuta di pagamento",
-  "wfe7aa3f4": "Prenota per 10 minuti"
+  "wfe7aa3f4": "Prenota per 10 minuti",
+  "w2c69e0af": "Saldo sulla rete principale",
+  "waaec1bd6": "Il tuo indirizzo sulla rete principale",
+  "wc97ca160": "Aggiorna saldo",
+  "wcc8d9b18": "Continua nel portafoglio",
+  "wad17fa26": "Apri MetaMask"
 }

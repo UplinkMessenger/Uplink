@@ -2625,7 +2625,6 @@
   "wa3bc83c3": "Tu dirección en {network}",
   "wac80eb13": "Sigue conectada. Puedes volver a tu cartera de Uplink cuando quieras.",
   "wb3e689dc": "Tu cartera de Uplink",
-  "wb7bb51df": "El faucet de la testnet de Monad (faucet.monad.xyz) da MON de prueba gratis: pega allí tu dirección. Las monedas de la red principal de Monad o de cualquier otra no llegan aquí.",
   "wc2c499ec": "Su clave se crea a partir de las palabras de recuperación de tu cuenta y nunca sale de este dispositivo. Quien tenga tus palabras de recuperación también tiene esta cartera, así que guárdalas bien. No se envía nada hasta que lo apruebes aquí.",
   "wea8b9468": "Desde tu cartera de Uplink. Una transferencia no se puede deshacer.",
   "wec39333c": "{network}, desde tu cartera de Uplink",
@@ -5011,7 +5010,6 @@
   "w01b114a4": "Esta transacción hará públicos tu ID de Uplink y la dirección de tu billetera juntos.",
   "w19bba4bb": "Tu nombre de usuario original sigue funcionando.",
   "w1ce572bb": "No se pudo verificar este nombre de usuario. Inténtalo de nuevo.",
-  "w3014e119": "Inicia sesión en Uplink para comprobar si puedes reservar este nombre.",
   "w38ff64d7": "Perfil predeterminado",
   "w52a3a49b": "Mostrar como",
   "we0e82d0d": "Ahora apareces como @{name}.",
@@ -5081,5 +5079,10 @@
   "wfacf49ac": "Esta reserva ya no está disponible para esta cuenta.",
   "wfbd6859d": "Cancelar reserva",
   "wfc872c10": "Moneda de pago",
-  "wfe7aa3f4": "Reservar durante 10 minutos"
+  "wfe7aa3f4": "Reservar durante 10 minutos",
+  "w2c69e0af": "Saldo en la red principal",
+  "waaec1bd6": "Tu dirección en la red principal",
+  "wc97ca160": "Actualizar saldo",
+  "wcc8d9b18": "Continuar en la billetera",
+  "wad17fa26": "Abrir MetaMask"
 }

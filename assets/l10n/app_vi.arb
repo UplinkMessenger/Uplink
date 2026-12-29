@@ -2625,7 +2625,6 @@
   "wa3bc83c3": "Địa chỉ của bạn trên {network}",
   "wac80eb13": "Ví vẫn được kết nối. Bạn có thể quay lại ví Uplink bất cứ lúc nào.",
   "wb3e689dc": "Ví Uplink của bạn",
-  "wb7bb51df": "Faucet testnet của Monad (faucet.monad.xyz) tặng MON thử nghiệm miễn phí: dán địa chỉ của bạn vào đó. Tiền trên mạng chính của Monad hay mạng nào khác sẽ không đến đây.",
   "wc2c499ec": "Khóa của ví được tạo từ các từ khôi phục của tài khoản bạn và không bao giờ rời khỏi thiết bị này. Ai có từ khôi phục của bạn cũng có ví này, vì vậy hãy giữ chúng an toàn. Không có gì được gửi cho đến khi bạn duyệt tại đây.",
   "wea8b9468": "Từ ví Uplink của bạn. Giao dịch không thể hoàn tác.",
   "wec39333c": "{network}, từ ví Uplink của bạn",
@@ -5011,7 +5010,6 @@
   "w01b114a4": "Giao dịch này sẽ công khai ID Uplink và địa chỉ ví của bạn cùng nhau.",
   "w19bba4bb": "Tên người dùng ban đầu vẫn hoạt động.",
   "w1ce572bb": "Không thể xác minh tên người dùng này. Hãy thử lại.",
-  "w3014e119": "Đăng nhập vào Uplink để xem bạn có thể giữ chỗ tên này hay không.",
   "w38ff64d7": "Hồ sơ mặc định",
   "w52a3a49b": "Hiển thị là",
   "we0e82d0d": "Bạn đang hiển thị là @{name}.",
@@ -5081,5 +5079,10 @@
   "wfacf49ac": "Tài khoản này không còn dùng được lượt đặt trước này.",
   "wfbd6859d": "Hủy đặt trước",
   "wfc872c10": "Đơn vị tiền thanh toán",
-  "wfe7aa3f4": "Giữ tên trong 10 phút"
+  "wfe7aa3f4": "Giữ tên trong 10 phút",
+  "w2c69e0af": "Số dư mạng chính",
+  "waaec1bd6": "Địa chỉ mạng chính của bạn",
+  "wc97ca160": "Làm mới số dư",
+  "wcc8d9b18": "Tiếp tục trong ví",
+  "wad17fa26": "Mở MetaMask"
 }

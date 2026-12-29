@@ -20,13 +20,14 @@ import '../dialup/bevel.dart' show isBevelChrome;
 /// The sender. The public code contains a lookup hint only. A WalletConnect
 /// pairing is separate, private and only created after an explicit press.
 class UsernameApprovalQr extends StatelessWidget {
-  const UsernameApprovalQr({super.key, required this.name, required this.expires, required this.local, this.stillAllowed, this.wallet});
+  const UsernameApprovalQr({super.key, required this.name, required this.expires, required this.local, this.stillAllowed, this.wallet, this.includeWallet = true});
 
   final String name;
   final int expires;
   final bool local;
   final bool Function()? stillAllowed;
   final Wallet? wallet;
+  final bool includeWallet;
 
   @override
   Widget build(BuildContext context) {
@@ -58,9 +59,9 @@ class UsernameApprovalQr extends StatelessWidget {
               ),
               children: [_code(context, 'uplink-hold', link!.url, 'Open this reservation in Uplink'.t)],
             ),
-            if (PlatformInfo.isMacOS || PlatformInfo.isLinux || PlatformInfo.isWindows) ...[
+            if (includeWallet && (PlatformInfo.isMacOS || PlatformInfo.isLinux || PlatformInfo.isWindows)) ...[
               SizedBox(height: context.tokens.space(4)),
-              _ExternalWallet(wallet: wallet ?? Wallet.instance, allowed: allowed),
+              UsernameWalletConnect(wallet: wallet ?? Wallet.instance, allowed: allowed),
             ],
           ],
         );
@@ -135,18 +136,17 @@ class _BoundReservationState extends State<_BoundReservation> {
   }
 }
 
-/// Existing WalletConnect session only. Never use the built-in test wallet,
-/// launch a payment request, or expose a pairing started in a different page.
-class _ExternalWallet extends StatefulWidget {
-  const _ExternalWallet({required this.wallet, required this.allowed});
+/// Start a private pairing only. Never ask for payment or reuse another page’s code.
+class UsernameWalletConnect extends StatefulWidget {
+  const UsernameWalletConnect({super.key, required this.wallet, required this.allowed});
   final Wallet wallet;
   final bool Function() allowed;
 
   @override
-  State<_ExternalWallet> createState() => _ExternalWalletState();
+  State<UsernameWalletConnect> createState() => _UsernameWalletConnectState();
 }
 
-class _ExternalWalletState extends State<_ExternalWallet> {
+class _UsernameWalletConnectState extends State<UsernameWalletConnect> {
   bool _starting = false, _held = false;
   String? _uri, _problem;
 
@@ -185,7 +185,7 @@ class _ExternalWalletState extends State<_ExternalWallet> {
   }
 
   @override
-  void didUpdateWidget(_ExternalWallet oldWidget) {
+  void didUpdateWidget(UsernameWalletConnect oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.wallet, widget.wallet)) _release(oldWidget.wallet);
   }
@@ -215,6 +215,17 @@ class _ExternalWalletState extends State<_ExternalWallet> {
             else if (!wallet.setUp)
               SettingRow(label: 'WalletConnect is unavailable in this build.'.t)
             else if (pairing) ...[
+              if (wallet.onPhone)
+                for (final app in WalletApp.known.where((app) => app.name == 'MetaMask'))
+                  SettingRow(
+                    label: 'Open MetaMask',
+                    icon: const AppIcon(Lucide.externalLink, size: 18),
+                    onPress: () async {
+                      if (!widget.allowed() || wallet.connectUri != uri) return;
+                      final opened = await wallet.openIn(app, uri);
+                      if (!opened && context.mounted) toast(context, 'Open MetaMask and scan the pairing code.'.t);
+                    },
+                  ),
               _code(context, 'private-wallet', uri, 'Private WalletConnect pairing code'.t),
               SettingRow(label: 'Cancel pairing'.t, onPress: () => setState(() => _release(wallet))),
             ] else if (_held && !_starting)
@@ -230,9 +241,7 @@ class _ExternalWalletState extends State<_ExternalWallet> {
                 label: _starting ? 'Connecting…'.t : 'Connect a wallet'.t,
                 hint: wallet.connecting
                     ? Text('Finish the existing wallet connection first.'.t)
-                    : _problem == null
-                    ? null
-                    : Text(_problem!),
+                    : Text(_problem ?? 'Use MetaMask or another WalletConnect wallet on Monad Mainnet.'.t),
                 disabled: _starting || wallet.connecting,
                 onPress: _connect,
               ),

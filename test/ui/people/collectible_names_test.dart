@@ -4,6 +4,7 @@ import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/people/username_payment.dart';
+import 'package:ghost_messaging/ui/people/username_steps.dart';
 import 'package:ghost_messaging/ui/people/username_editor.dart';
 import 'package:ghost_messaging/ui/people/collectible_names.dart';
 import 'package:ghost_messaging/web/app.dart' show reservationFromFragment;
@@ -50,6 +51,46 @@ void main() {
     for (final fragment in ['reserve=matt', 'reserve=admin', 'reserve=maya&op=reserve', 'reserve=@maya', 'reserve=../', 'invite=maya']) {
       expect(reservationFromFragment(fragment), isNull, reason: fragment);
     }
+  });
+
+  testWidgets('each payment step has one action, with a separate gas-only link after minting', (tester) async {
+    ListPhone([]).install();
+    final sheet = await loadSheet(tester);
+    var changed = 0, reviewed = 0;
+    for (final binding in [false, true]) {
+      await pumpScreen(tester, sheet, ListView(children:[
+        UsernameProgress(stage: binding ? UsernameStage.link : UsernameStage.mint, name: 'mattmattmattmatt'),
+        UsernameOrder(address: '0x${'a' * 40}', wallet: 'Your Uplink wallet', binding: binding,
+          change: binding ? null : () {changed++;}, review: () {reviewed++;}),
+      ]), AppState()..setTheme('dark'), theme: 'dark', size: const Size(350, 720), platform: 'mobile');
+      await settle(tester);
+      expect(find.text('1 MON'), binding ? findsNothing : findsOneWidget);
+      expect(find.text('Change'), binding ? findsNothing : findsOneWidget);
+      if (!binding) await tester.tap(find.text('Change'));
+      final action = find.text(binding ? 'Link username' : 'Review payment');
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await settle(tester);
+    }
+    expect(changed, 1);
+    expect(reviewed, 2);
+  });
+
+  testWidgets('funding panel shows the paying address, mainnet balance and refresh action', (tester) async {
+    ListPhone([]).install();
+    final address = '0x${'a' * 40}';
+    var reads = 0;
+    await pumpScreen(tester, await loadSheet(tester), MainnetFunds(address: address, read: (given) async {
+      expect(given, address);
+      return BigInt.from(++reads) * BigInt.from(10).pow(18);
+    }), AppState()..setTheme('dark'), theme: 'dark', size: const Size(350, 660), platform: 'mobile');
+    await settle(tester);
+    expect(find.text(address), findsOneWidget);
+    expect(find.text('1 MON'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('username-funding-balance')));
+    await settle(tester);
+    expect(find.text('2 MON'), findsOneWidget);
+    expect(reads, 2);
   });
 
   Future<void> open(WidgetTester tester, CollectibleNamesPage page) async {
@@ -100,6 +141,14 @@ void main() {
     for (final action in ['Check availability', 'Reserve for 10 minutes', 'Cancel reservation']) {
       if (action == 'Reserve for 10 minutes') {
         expect(find.textContaining('secondary username'), findsOneWidget);
+      }
+      if (action == 'Cancel reservation') {
+        expect(find.text('Step 2 of 5'), findsOneWidget);
+        expect(find.text('Choose a wallet'), findsOneWidget);
+        expect(find.byKey(const ValueKey('reserve-name-field')), findsNothing);
+        expect(find.text('Review payment'), findsNothing);
+      } else {
+        expect(find.text('Step 1 of 5'), findsOneWidget);
       }
       await tester.tap(find.text(action));
       await settle(tester);

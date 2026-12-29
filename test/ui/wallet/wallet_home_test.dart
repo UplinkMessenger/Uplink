@@ -53,6 +53,26 @@ void main() {
     expect(groupedCoins(BigInt.from(1000000), places: 0), '1,000,000');
   });
 
+  testWidgets('network selector separates real MON and the faucet at the same address', (tester) async {
+    final w = await built(tester);
+    final h = await SpaceHarness.load(tester);
+    await h.shoot(tester, WalletHome(wallet: w, place: WalletPlace.deposit), 'wallet-networks', size: const Size(1280, 800), dir: '../build/shots');
+    await settle(tester);
+    expect(find.byKey(const ValueKey('wallet-home-faucet')), findsOneWidget);
+    await tester.tap(find.text('Mainnet'));
+    await settle(tester);
+    expect(find.text(_address), findsOneWidget);
+    expect(find.byKey(const ValueKey('username-funding-balance')), findsOneWidget);
+    expect(find.byKey(const ValueKey('wallet-home-faucet')), findsNothing);
+    expect(find.byKey(const ValueKey('wallet-home-place-withdraw')), findsNothing);
+    expect(find.text('Receive MON on Monad Mainnet.'), findsOneWidget);
+    await tester.tap(find.text('Testnet'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('username-funding-balance')), findsNothing);
+    expect(find.byKey(const ValueKey('wallet-home-faucet')), findsOneWidget);
+    await done(tester);
+  });
+
   for (final dark in [false, true]) {
     testWidgets('on a computer: the sidebar of places, the wallet at its head, and every place drawn (${dark ? 'dark' : 'light'})', (tester) async {
       final w = await built(tester);

@@ -2625,7 +2625,6 @@
   "wa3bc83c3": "Ton adresse sur {network}",
   "wac80eb13": "Il reste connecté. Tu peux revenir à ton portefeuille Uplink quand tu veux.",
   "wb3e689dc": "Ton portefeuille Uplink",
-  "wb7bb51df": "Le faucet du testnet de Monad (faucet.monad.xyz) donne des MON de test gratuitement : colles-y ton adresse. Les coins du réseau principal de Monad ou de tout autre réseau n'arrivent pas ici.",
   "wc2c499ec": "Sa clé est créée à partir des mots de récupération de ton compte et ne quitte jamais cet appareil. Quiconque a tes mots de récupération a aussi ce portefeuille, alors garde-les en sécurité. Rien n'est envoyé tant que tu ne l'as pas approuvé ici.",
   "wea8b9468": "Depuis ton portefeuille Uplink. Un transfert ne peut pas être annulé.",
   "wec39333c": "{network}, depuis ton portefeuille Uplink",
@@ -5011,7 +5010,6 @@
   "w01b114a4": "Cette transaction rend publics ensemble votre identifiant Uplink et l’adresse de votre portefeuille.",
   "w19bba4bb": "Votre nom d’utilisateur d’origine reste valide.",
   "w1ce572bb": "Impossible de vérifier ce nom d’utilisateur. Réessayez.",
-  "w3014e119": "Connectez-vous à Uplink pour vérifier si vous pouvez réserver ce nom.",
   "w38ff64d7": "Profil par défaut",
   "w52a3a49b": "Afficher comme",
   "we0e82d0d": "Vous apparaissez maintenant sous le nom @{name}.",
@@ -5081,5 +5079,10 @@
   "wfacf49ac": "Cette réservation n’est plus accessible à ce compte.",
   "wfbd6859d": "Annuler la réservation",
   "wfc872c10": "Devise de paiement",
-  "wfe7aa3f4": "Réserver pour 10 minutes"
+  "wfe7aa3f4": "Réserver pour 10 minutes",
+  "w2c69e0af": "Solde du réseau principal",
+  "waaec1bd6": "Votre adresse sur le réseau principal",
+  "wc97ca160": "Actualiser le solde",
+  "wcc8d9b18": "Continuer dans le portefeuille",
+  "wad17fa26": "Ouvrir MetaMask"
 }

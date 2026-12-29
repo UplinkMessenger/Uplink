@@ -2625,7 +2625,6 @@
   "wa3bc83c3": "Deine Adresse auf {network}",
   "wac80eb13": "Sie bleibt verbunden. Du kannst jederzeit zu deiner Uplink-Wallet zurückkehren.",
   "wb3e689dc": "Deine Uplink-Wallet",
-  "wb7bb51df": "Monads Testnet-Faucet (faucet.monad.xyz) gibt dir kostenlos Test-MON: Füge dort deine Adresse ein. Coins aus Monads Hauptnetz oder einem anderen kommen hier nicht an.",
   "wc2c499ec": "Ihr Schlüssel wird aus den Wiederherstellungswörtern deines Kontos erstellt und verlässt dieses Gerät nie. Wer deine Wiederherstellungswörter hat, hat auch diese Wallet, also bewahre sie sicher auf. Nichts wird gesendet, bevor du es hier bestätigst.",
   "wea8b9468": "Aus deiner Uplink-Wallet. Eine Überweisung kann nicht zurückgenommen werden.",
   "wec39333c": "{network}, aus deiner Uplink-Wallet",
@@ -5011,7 +5010,6 @@
   "w01b114a4": "Diese Transaktion macht deine Uplink-ID zusammen mit deiner Wallet-Adresse öffentlich.",
   "w19bba4bb": "Dein ursprünglicher Benutzername funktioniert weiterhin.",
   "w1ce572bb": "Dieser Benutzername konnte nicht bestätigt werden. Versuche es erneut.",
-  "w3014e119": "Melde dich bei Uplink an, um zu prüfen, ob du diesen Namen reservieren kannst.",
   "w38ff64d7": "Standardprofil",
   "w52a3a49b": "Anzeigen als",
   "we0e82d0d": "Du wirst jetzt als @{name} angezeigt.",
@@ -5081,5 +5079,10 @@
   "wfacf49ac": "Diese Reservierung ist für dieses Konto nicht mehr verfügbar.",
   "wfbd6859d": "Reservierung stornieren",
   "wfc872c10": "Zahlungswährung",
-  "wfe7aa3f4": "Für 10 Minuten reservieren"
+  "wfe7aa3f4": "Für 10 Minuten reservieren",
+  "w2c69e0af": "Mainnet-Guthaben",
+  "waaec1bd6": "Deine Mainnet-Adresse",
+  "wc97ca160": "Guthaben aktualisieren",
+  "wcc8d9b18": "In der Wallet fortfahren",
+  "wad17fa26": "MetaMask öffnen"
 }
