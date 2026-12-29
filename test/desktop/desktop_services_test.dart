@@ -35,6 +35,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/packs/resource_pack.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart' show InstalledPlugins;
+import 'package:ghost_messaging/plugins/progress/host.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/topics/chat_map_warmup.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
@@ -51,12 +52,18 @@ class _LocalLink extends PhoneLink {
   Future<void> start() async => started.add('link');
 }
 
-class _PluginLoader extends Fake implements InstalledPlugins {
+// Keep the real change notifications and empty store used by ProgressHost.
+// Only replace the disk load in these offline sessions.
+class _PluginLoader extends InstalledPlugins {
   _PluginLoader(this.events);
   final List<String> events;
   @override
+  bool loaded = false;
+  @override
   Future<void> load(AppState app, {required String appVersion, Duration? within}) async {
     events.add('plugins');
+    loaded = true;
+    notifyListeners();
   }
 }
 
@@ -143,11 +150,14 @@ void _session(_Profile profile) {
     InboxNetwork.holding = null;
     Inbox.instance = Inbox.of([]);
     FilesStore.instance = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: dir);
-    InstalledPlugins.instance = _PluginLoader(events);
+    final plugins = _PluginLoader(events);
+    InstalledPlugins.instance = plugins;
     GamePresence.instance = _Games(events);
     ResourcePacks.instance = _Packs(events);
     var closed = false;
     addTearDown(() {
+      ProgressHost.shutdown();
+      plugins.dispose();
       ChatMapWarmup.instance.dispose();
       Buddies.instance = previousFriends;
       friends.dispose();
