@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/chat/conversation_feed.dart';
 import 'package:ghost_messaging/desktop/link/link.dart';
+import 'package:ghost_messaging/desktop/link/session.dart' show LinkDown;
 import 'package:ghost_messaging/desktop/own_calls.dart';
 import 'package:ghost_messaging/desktop/remote.dart';
 import 'package:ghost_messaging/desktop/store.dart';
@@ -35,10 +37,12 @@ class _Store implements LinkStore {
 class _Phone extends LinkCalls {
   _Phone(Directory dir) : super(PhoneLink(store: _Store(), name: 'Test Mac', app: '0.9.7'), DeskStore(dir, keychain: false));
   final asked = <String>[];
+  bool away = false;
 
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
     asked.add(method);
+    if (away) throw const LinkDown();
     final Object? answer = switch (method) {
       'conversationsPage' => {
           'items': [
@@ -107,6 +111,36 @@ void main() {
     // A text to a number is the phone's.
     expect(await own.invokeMethod<int>('send', {'addresses': ['+15550001'], 'body': 'hi'}), 99);
     expect(phone.asked, contains('send'));
+  });
+
+  test('a paired desktop without a phone cache still lists its own DMs when the link is down', () async {
+    final phone = _Phone(root);
+    final own = DeskOwnCalls(phone, Directory('${root.path}/own'), keychain: false);
+    expect(await own.load(), isTrue);
+    Sms.calls = own;
+    final feed = ConversationFeed(running: own.chats.seat.running);
+    addTearDown(() async {
+      feed.dispose();
+      await own.chats.close();
+      await own.chats.seat.end();
+    });
+    final archived = await own.chats.textIn('@sam', 'Older', 50);
+    await own.chats.archive(archived.thread, true);
+    final dm = await own.chats.textIn('@maya', 'Hello', 100);
+    phone.away = true;
+    await feed.load();
+    expect(feed.items!.map((c) => c.id), [dm.thread]);
+    expect(feed.items!.single.unread, isTrue);
+    expect(feed.error, isNull);
+    expect(await Sms.instance.archivedCount(), 1);
+    expect((await Sms.instance.conversationsPage(archived: true)).items.single.id, archived.thread);
+    expect((await own.invokeMethod<List>('conversations'))!.single['id'], dm.thread);
+    // A page of older SMS and a phone-only operation still report a lost link.
+    await expectLater(Sms.instance.conversationsPage(offset: 50), throwsA(isA<LinkDown>()));
+    await expectLater(own.invokeMethod('send', {'addresses': ['+15550001'], 'body': 'hi'}), throwsA(isA<LinkDown>()));
+    phone.away = false;
+    await feed.load();
+    expect(feed.items!.map((c) => c.id), [dm.thread, 7]);
   });
 
   test('where its folder can\'t be made it says that they are not open', () async {

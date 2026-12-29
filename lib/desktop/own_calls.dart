@@ -11,6 +11,7 @@ import '../standalone/chat_notice.dart';
 import '../standalone/friend_directory.dart';
 import '../standalone/overlay.dart';
 import 'desk.dart' show restartApp;
+import 'link/session.dart' show LinkDown;
 import 'platform.dart';
 import 'private_files.dart';
 import 'remote.dart';
@@ -24,7 +25,7 @@ import 'remote.dart';
 /// switched off. What is about an `@username` address, or a conversation kept here, is answered here, as on the phone
 /// ([UsernameOverlay]); the routes' identity and the list of friends are this computer's too.
 class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCalls {
-  DeskOwnCalls(LinkCalls link, this.dir, {this.keychain = true}) : super(link, File('${dir.path}/chats.json'));
+  DeskOwnCalls(this.link, this.dir, {this.keychain = true}) : super(_PhoneTexts(link), File('${dir.path}/chats.json'));
 
   /// Where this computer keeps them: its own folder beside the pairing.
   final Directory dir;
@@ -40,7 +41,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   String _buddyJson = '[]';
 
   /// The link to the phone, which answers everything this does not.
-  LinkCalls get link => inner as LinkCalls;
+  final LinkCalls link;
 
   /// A friend's notification is this computer's to say, where it has any (a Mac: lib/desktop/notices.dart), and to
   /// take away once read. Asked of the link to the phone, as an Android phone asks its own side, both were refused
@@ -274,4 +275,22 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
 
   @visibleForTesting
   NetKeys? get keys => _keys;
+}
+
+/// The link already returns cached texts when possible. Without a cache, an
+/// offline phone contributes nothing to the lists the desktop can fill itself.
+class _PhoneTexts implements SmsCalls {
+  const _PhoneTexts(this.link);
+  final LinkCalls link;
+
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
+    try {
+      return await link.invokeMethod<T>(method, arguments);
+    } on LinkDown {
+      if (method == 'conversations' || method == 'archivedCount') return null;
+      if (method == 'conversationsPage' && (arguments?['offset'] ?? 0) == 0) return null;
+      rethrow;
+    }
+  }
 }
