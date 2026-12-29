@@ -135,7 +135,7 @@ void main() {
   });
 
   test('only the pinned program receives the native capability, including with marketplace shots', () {
-    final data = jsonDecode(File('test/fixtures/packs/oldschoolrunescape.uplinkplugin').readAsStringSync()) as Map<String, dynamic>;
+    final data = jsonDecode(File('test/fixtures/progress/oldschoolrunescape.uplinkplugin').readAsStringSync()) as Map<String, dynamic>;
     PluginPack parse(Map<String, dynamic> json) => parsePackJson(json, appVersion: '0.17.2', submission: true).pack!;
     expect(progressProvider(parse(data)), isA<OldSchoolHiscores>());
     expect(
@@ -183,7 +183,7 @@ void main() {
     });
     await installed.load(app, appVersion: '0.17.2');
     ProgressHost.start(app);
-    final bytes = File('test/fixtures/packs/oldschoolrunescape.uplinkplugin').readAsBytesSync();
+    final bytes = File('test/fixtures/progress/oldschoolrunescape.uplinkplugin').readAsBytesSync();
     final approval = await signApproval(reviewer, plugin: 'oldschoolrunescape', version: '1.2.1', sha256: sha256Hex(bytes));
     expect((await installed.installReviewed(bytes, approval)).code, "needs_consent");
     final result = await installed.installReviewed(bytes, approval, approvedEffects: approval.sha256);
