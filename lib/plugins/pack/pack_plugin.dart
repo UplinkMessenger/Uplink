@@ -9,6 +9,8 @@ import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../art/app_icon.dart';
 import '../../sms.dart';
 import '../plugin.dart';
+import '../live/host.dart';
+import '../live/page.dart';
 import '../progress/host.dart';
 import '../progress/page.dart';
 import '../torrents.dart';
@@ -339,6 +341,13 @@ class PackPlugin extends UplinkPlugin {
               if (active()) gated.copy(text, say: 'Copied');
             },
           );
+          final live = LiveHost.forPlugin(this);
+          if (live != null) {
+            host.present(
+              (_) => LivePage(runtime: live, icon: iconPng, offline: planner, active: () => active() && LiveHost.forPlugin(this) == live),
+            );
+            return;
+          }
           host.present(
             (_) => progress == null
                 ? planner

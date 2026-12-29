@@ -14,6 +14,9 @@ import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/plugins/live/providers/twitch.dart';
+import 'package:ghost_messaging/plugins/live/providers/youtube.dart';
+import 'package:ghost_messaging/plugins/live/space.dart';
 import 'package:ghost_messaging/plugins/progress/old_school.dart';
 import 'package:ghost_messaging/plugins/progress/hosted_delivery.dart';
 import 'package:ghost_messaging/plugins/progress/inbox.dart';
@@ -666,6 +669,52 @@ void main() {
     expect(await tracker.stop(), isTrue);
     expect(mgr.byId(agent.id)!.revoked, isTrue);
     expect(stored, isEmpty);
+  });
+
+  test('live tools scope announcements and command replies to the chosen Space without a gateway', () async {
+    final owner = NetKeys.generate();
+    final setup = await _makeCircle(ownerKeys: owner);
+    final bus = _Bus();
+    final speaker = _BusAgentSpeaker(bus, setup.circles);
+    final channel = setup.circle.channelOf(setup.mixed);
+    final room = HangoutRoom(channel: channel, route: bus.routeFor(owner.id), name: 'Host',
+        signer: KeysSigner(owner), store: MemoryHangoutStore());
+    final manager = AgentsManager.forTest(circles: setup.circles, speaker: speaker,
+        roomLookup: (c) => c.seed == channel.seed ? room : null);
+    final previous = AgentsManager.instance;
+    AgentsManager.instance = manager;
+    addTearDown(() async {
+      await speaker.stopAll();
+      await room.close();
+      AgentsManager.instance = previous;
+    });
+    wireAgentRoomPolicies(room, circles: setup.circles);
+    await room.open();
+    final posts = LiveSpaces(manager, const TwitchProvider(), (_) => []);
+    final queue = LiveSpaces(manager, const YouTubeLiveProvider(), (_) => []);
+    final target = queue.options.single;
+    expect(target.space, AgentDelegation.spaceHandle(setup.mixed.seed));
+    expect(posts.options, hasLength(2));
+    await expectLater(queue.grant(target, {'unknown'}), throwsA(anything));
+    final post = await posts.grant(target, {});
+    expect(await posts.send(post, 'Live now', () => false), isFalse);
+    expect(await posts.send(post, 'Live now', () => true), isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(room.messages.singleWhere((m) => m.text == 'Live now').agent?.principalId, owner.id);
+    final mod = await queue.grant(target, {});
+    expect(await room.send('An ordinary message'), isTrue);
+    expect(await room.send('!yt queue'), isTrue);
+    final command = queue.commands(mod).single;
+    expect(command.text, '!yt queue');
+    expect(queue.commands(mod), isEmpty);
+    expect(await queue.send(mod, 'Reply', () => true), isFalse);
+    expect(await queue.send(mod, 'Reply', () => true, reply: command), isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(room.messages.singleWhere((m) => m.text == 'Reply').agent?.principalId, owner.id);
+    await queue.revoke(mod);
+    await posts.revoke(post);
+    expect(queue.allowed(mod), isFalse);
+    expect(await posts.send(post, 'Late post', () => true), isFalse);
   });
 
   group('Scoped HTTP Agent API Gateway & polling pagination (C1, H3, H4, Medium)', () {

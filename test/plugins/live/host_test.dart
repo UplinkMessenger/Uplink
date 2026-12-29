@@ -1,0 +1,101 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/agents/agents.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/plugins/live/catalog.dart';
+import 'package:ghost_messaging/plugins/live/host.dart';
+import 'package:ghost_messaging/plugins/pack/pack.dart';
+import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_crypto/crypto.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  for (final adapter in liveProviders) {
+    final id = adapter.id;
+    test('$id remains pinned through the Marketplace form and screenshot attachment', () {
+      final raw = File('test/fixtures/live/$id.uplinkplugin').readAsStringSync();
+      final opened = core.authorOpen(base: raw, draft: null, current: null, start: null, from: null, earlier: const [])!;
+      final form = core.authorForm(base: raw, fields: opened.fields, user: 'matt', shots: ['a' * 64], app: '0.17.2', current: null, available: true)!;
+      final parsed = parsePack(utf8.encode(form.merged), appVersion: '0.17.2', submission: true);
+      expect(parsed.errors, isEmpty);
+      expect(liveProvider(parsed.pack!), same(adapter));
+    });
+    test('$id requires the pinned package, consent and the current installation', () async {
+      final controller = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const sms = MethodChannel('ghost_messaging/sms');
+      final secrets = <String, String>{};
+      controller.setMockMethodCallHandler(sms, (call) async {
+        if (call.method == 'secretKeep') secrets[call.arguments['name']] = call.arguments['value'];
+        if (call.method == 'secretRead') return secrets[call.arguments['name']];
+        return null;
+      });
+      final temp = Directory.systemTemp.createTempSync('uplink-live-');
+      final app = AppState()..set('acct_address', 'test-user');
+      final registry = PluginRegistry([]);
+      final reviewer = KeysSigner(NetKeys.generate());
+      final installed = InstalledPlugins(root: temp, registry: registry, storeAllowed: true, devAllowed: true, reviewKeys: [base64Encode(reviewer.publicKey)]);
+      final old = (PluginRegistry.instance, InstalledPlugins.instance, AgentsManager.instance);
+      PluginRegistry.instance = registry;
+      InstalledPlugins.instance = installed;
+      AgentsManager.instance = AgentsManager.forTest();
+      addTearDown(() {
+        LiveHost.shutdown();
+        installed.dispose();
+        PluginRegistry.instance = old.$1;
+        InstalledPlugins.instance = old.$2;
+        AgentsManager.instance = old.$3;
+        controller.setMockMethodCallHandler(sms, null);
+        temp.deleteSync(recursive: true);
+      });
+      await installed.load(app, appVersion: '0.17.3');
+      LiveHost.start(app);
+      final bytes = File('test/fixtures/live/$id.uplinkplugin').readAsBytesSync();
+      final data = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      PluginPack parse() => parsePackJson(data, appVersion: '0.17.3').pack!;
+      expect(liveProvider(parse()), same(adapter));
+      expect(packReaches(parse()).length, greaterThanOrEqualTo(3));
+      data['description'] = 'A changed plugin with the same ID.';
+      expect(liveProvider(parse()), isNull);
+      final approval = await signApproval(reviewer, plugin: id, version: adapter.version, sha256: sha256Hex(bytes));
+      expect((await installed.installReviewed(bytes, approval)).code, 'needs_consent');
+      expect(installed.storeOf(id), isNull);
+      final result = await installed.installReviewed(bytes, approval, approvedEffects: approval.sha256);
+      expect(result.ok, isTrue, reason: result.message);
+      await installed.running.settled;
+      await pumpEventQueue();
+      final plugin = installed.storeOf(id)!.plugin!;
+      final job = LiveHost.forPlugin(plugin);
+      expect(job, isNotNull);
+      expect(job!.connected, isFalse);
+      registry.setOn(plugin, AppStore(app), false);
+      expect(LiveHost.forPlugin(plugin), isNull);
+      expect(job.active, isFalse);
+      await pumpEventQueue();
+      expect(secrets.entries.where((e) => e.key.startsWith('plugin_live_')).single.value, isEmpty);
+      registry.setOn(plugin, AppStore(app), true);
+      expect(LiveHost.forPlugin(plugin), isNotNull);
+      app.set('acct_address', 'another-user');
+      await pumpEventQueue();
+      expect(LiveHost.forPlugin(plugin)?.owner, 'another-user');
+      await installed.removeStore(id);
+      expect(LiveHost.forPlugin(plugin), isNull);
+      await pumpEventQueue();
+      app.set('dev_mode', 'on');
+      final loaded = await installed.loadDev(bytes, const DevSource('paste'));
+      expect(loaded.ok, isTrue, reason: loaded.message);
+      expect(loaded.needsConsent, isTrue);
+      expect((await installed.agreeDev(id)).ok, isTrue);
+      await installed.running.settled;
+      final dev = installed.devOf(id)!.plugin!;
+      expect(LiveHost.forPlugin(dev), isNotNull);
+      app.set('dev_mode', 'off');
+      await installed.running.settled;
+      expect(LiveHost.forPlugin(dev), isNull);
+      await pumpEventQueue();
+    });
+  }
+}

@@ -34,6 +34,7 @@ import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/packs/resource_pack.dart';
+import 'package:ghost_messaging/plugins/live/host.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart' show InstalledPlugins;
 import 'package:ghost_messaging/plugins/progress/host.dart';
 import 'package:ghost_messaging/sms.dart';
@@ -52,7 +53,7 @@ class _LocalLink extends PhoneLink {
   Future<void> start() async => started.add('link');
 }
 
-// Keep the real change notifications and empty store used by ProgressHost.
+// Keep the real change notifications and empty store used by both plugin hosts.
 // Only replace the disk load in these offline sessions.
 class _PluginLoader extends InstalledPlugins {
   _PluginLoader(this.events);
@@ -156,6 +157,7 @@ void _session(_Profile profile) {
     ResourcePacks.instance = _Packs(events);
     var closed = false;
     addTearDown(() {
+      LiveHost.shutdown();
       ProgressHost.shutdown();
       plugins.dispose();
       ChatMapWarmup.instance.dispose();

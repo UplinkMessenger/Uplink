@@ -23,6 +23,11 @@ final _patterns = [
   RegExp(r"""\b(?:label|short|title|hint|done|placeholder|footer|header|semanticLabel): ('(?:[^'\\$\n]|\\.)*'|"(?:[^"\\$\n]|\\.)*")\s*[,)\n]"""),
 ];
 
+final _connectionLabels = [
+  RegExp(r"'([A-Z][A-Za-z0-9]+ [^'\\$\n]+)'"),
+  RegExp(r"(?:Live(?:Action|Field)\(\s*'[^']*',\s*|LiveView\(\s*)'([A-Z][a-z]+)'"),
+];
+
 /// What a Dart literal (with its quotes) says.
 String unquote(String lit) {
   final body = lit.substring(1, lit.length - 1);
@@ -88,6 +93,16 @@ Map<String, String> extract(String root) {
     ..sort((a, b) => a.path.compareTo(b.path));
   for (final f in files) {
     final src = f.readAsStringSync();
+    // Native plugin labels are declared in providers and translated by the
+    // shared connection page. Leave wire values and user input alone.
+    if (f.path.replaceAll('\\', '/').contains('lib/plugins/live/')) {
+      for (final pattern in _connectionLabels) {
+        for (final match in pattern.allMatches(src)) {
+          final label = match[1]!;
+          out[keyOf(label)] = label;
+        }
+      }
+    }
     if (_settingsFiles.hasMatch(f.path.replaceAll('\\', '/'))) {
       for (final m in _wordsLiteral.allMatches(src)) {
         out[keyOf(m[1]!)] = m[1]!;
