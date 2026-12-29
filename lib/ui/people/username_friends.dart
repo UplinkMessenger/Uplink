@@ -13,6 +13,7 @@ import '../../sms.dart';
 import '../common/common.dart';
 import 'person_reach.dart' show openReach;
 import 'premium_username_badge.dart';
+import '../../me/verified_numbers.dart';
 import 'profile_card.dart' show ProfileSubject, showProfile;
 import '../../l10n/words.dart';
 import '../../stardust/pay_to_dm.dart';
@@ -204,6 +205,14 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final user = account;
+    if (user == null || user.id.isEmpty) return _build(context);
+    final numbers = VerifiedNumbers.instance;
+    return ListenableBuilder(listenable: numbers, builder: (context, _) =>
+        _build(context, numbers.displayAs(user.id, user.username)));
+  }
+
+  Widget _build(BuildContext context, [String? selected]) {
     final t = context.tokens;
     final face = name != null
         ? Avatar(people: [Person(address: '@$name', name: name)], size: t.lenOf('2.5rem'))
@@ -215,7 +224,9 @@ class _Row extends StatelessWidget {
           );
     final vertical = t.space(2) + 2;
     final user = account;
-    final titleText = Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium'));
+    final shown = selected ?? user?.username ?? '';
+    final label = user != null && user.name.isEmpty && title == user.username ? shown : title;
+    final titleText = Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium'));
     final titleIsHandle = user != null && user.id.isNotEmpty && user.name.isEmpty && title == user.username;
     Widget subtitle(String text) {
       final style = pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'));
@@ -223,10 +234,10 @@ class _Row extends StatelessWidget {
         final handle = '@${user.username}';
         if (text == handle || text == '$handle · ${user.bio}') {
           return Text.rich(TextSpan(children: [
-            TextSpan(text: handle),
-            WidgetSpan(alignment: PlaceholderAlignment.middle, child: PremiumUsernameBadge(id: user.id, username: user.username, size: 14)),
+            TextSpan(text: '@$shown'),
+            WidgetSpan(alignment: PlaceholderAlignment.middle, child: PremiumUsernameBadge(id: user.id, username: shown, size: 14)),
             TextSpan(text: text.substring(handle.length)),
-          ]), semanticsLabel: text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+          ]), semanticsLabel: text.replaceFirst(handle, '@$shown'), maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
         }
       }
       return Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
@@ -237,7 +248,7 @@ class _Row extends StatelessWidget {
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (titleIsHandle)
-            Row(children: [Flexible(child: titleText), PremiumUsernameBadge(id: user.id, username: user.username)])
+            Row(children: [Flexible(child: titleText), PremiumUsernameBadge(id: user.id, username: shown)])
           else
             titleText,
           if (sub case final sub?) subtitle(sub),
@@ -248,7 +259,7 @@ class _Row extends StatelessWidget {
     return GlacierPressable(
       onPressed: onPress,
       onLongPress: onPress,
-      semanticLabel: [title, ?(sub ?? said)].join(', '),
+      semanticLabel: [label, ?(sub ?? said)?.replaceFirst('@${user?.username}', '@$shown')].join(', '),
       builder: (context, state) => insetRow(t, state, vertical: vertical, child: body),
     );
   }

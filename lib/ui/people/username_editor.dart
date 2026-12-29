@@ -7,6 +7,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
 import 'premium_username_badge.dart';
+import 'premium_mark.dart';
 import 'free_username.dart';
 import '../../friends/buddies.dart';
 import '../../kit/semantic_colors.dart';
@@ -18,7 +19,7 @@ import 'profile.dart' show ProfileModal;
 
 /// Profile and Account share one explicit save, separate from the display name.
 SettingRow usernameRow(BuildContext context, {String? suggestion}) {
-  final current = myShownUsername(Me.instance);
+  final current = originalShownUsername(Me.instance);
   return SettingRow(
     key: const ValueKey('edit-username'),
     icon: const AppIcon(Lucide.atSign, size: 18),
@@ -29,6 +30,37 @@ SettingRow usernameRow(BuildContext context, {String? suggestion}) {
     ]) : suggestion == null ? null : Text('@$suggestion'),
     onPress: () => Me.instance.freeUsername == null ? _editUsername(context, suggestion) : openFreeUsername(context, current ?? ''),
   );
+}
+
+/// Selecting a linked alias never calls the claim, rename or release flows.
+SettingRow displayUsernameRow(BuildContext context) {
+  final me = Me.instance;
+  final original = originalShownUsername(me);
+  final selected = me.displayAs;
+  final current = selected ?? original;
+  return SettingRow(
+    key: const ValueKey('display-username'),
+    icon: const AppIcon(Lucide.eye, size: 18),
+    label: 'Display as',
+    value: current == null ? null : Text('@$current', maxLines: 1, overflow: TextOverflow.ellipsis),
+    onPress: () => chooseUsername(context, original: original, selected: selected, names: me.linkedNames,
+      save: (name) => me.displayUsername(name: name, select: true)),
+  );
+}
+
+Future<void> chooseUsername(BuildContext context, {required String? original, required String? selected,
+    required List<String> names, required Future<bool> Function(String) save}) {
+  Future<void> choose(String name) async {
+    if (name == (selected ?? '')) return;
+    if (!await save(name) && context.mounted) toast(context, 'Couldn’t verify this username. Try again.'.t);
+  }
+  return showChoices(context, title: 'Display as'.t, choices: [
+    Choice(original == null ? 'Default profile'.t : '@$original', Lucide.atSign, () => unawaited(choose('')),
+      selected: selected == null, hint: 'Your original username still works.'.t),
+    for (final name in names)
+      if (name != original)
+        Choice('@$name', Lucide.check, () => unawaited(choose(name)), selected: selected == name, mark: const PremiumMark(size: 18)),
+  ]);
 }
 
 /// A card over the page it was asked for on; in the profile's own window, which stands over the app already, a page of

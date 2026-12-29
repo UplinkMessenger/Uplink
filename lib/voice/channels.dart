@@ -434,7 +434,7 @@ class Voice extends ChangeNotifier {
           circles: jsonEncode(await Circles.instance.forDesk()),
           gone: _gone,
           name: me.shownName,
-          username: me.username,
+          username: me.publicUsername,
           hub: Net.instance.hubUrl,
           home: Net.defaultHub,
         )));
@@ -1127,7 +1127,7 @@ class Voice extends ChangeNotifier {
       channel: c,
       route: route,
       name: _myName,
-      username: _deskName == null ? Me.instance.username : _deskUsername,
+      username: _deskName == null ? Me.instance.publicUsername : _deskUsername,
       signer: signer,
       store: _app == null ? null : AppHangoutStore(_app!),
     );
@@ -1442,7 +1442,7 @@ class Voice extends ChangeNotifier {
       route: route,
       media: m,
       name: name,
-      username: _deskName == null ? Me.instance.username : _deskUsername,
+      username: _deskName == null ? Me.instance.publicUsername : _deskUsername,
       kbps: settings.sendKbps,
       stereo: settings.sendStereo,
       adminsOnly: Circles.instance.adminsOnlyJoinFor(c),

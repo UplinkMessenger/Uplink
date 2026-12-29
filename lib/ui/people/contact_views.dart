@@ -422,10 +422,7 @@ class _ContactTile extends StatelessWidget {
     final buddy = !loading && person.friend && !preferred && line.startsWith('@') && line == person.number && ways.any((r) => r.address == line)
         ? Buddies.instance.standingFor(line) : null;
     final subtitle = buddy != null && buddy.id.isNotEmpty && line == '@${buddy.username}'
-        ? Row(mainAxisSize: MainAxisSize.min, children: [
-            Flexible(child: description),
-            PremiumUsernameBadge(id: buddy.id, username: buddy.username, size: 14),
-          ])
+        ? usernameLine(line, PremiumUsernameBadge(id: buddy.id, username: buddy.username, size: 14), description.style!)
         : description;
     Widget avatar(bool active) {
       final picture = Avatar(people: [face], size: card ? 68 : grouped ? 36 : 44, presence: !loading);

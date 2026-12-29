@@ -15,7 +15,7 @@ typedef UsernamePayment = ({
 });
 typedef ApproveUsernamePayment = Future<bool> Function(UsernamePayment payment);
 
-Future<bool> approveUsernamePayment(BuildContext context, UsernamePayment q, {bool binding = false, bool mainnet = false}) async {
+Future<bool> approveUsernamePayment(BuildContext context, UsernamePayment q, {bool binding = false, bool mainnet = false, bool accountBound = false}) async {
   if (DateTime.now().millisecondsSinceEpoch >= q.expires) return false;
   final t = context.tokens;
   final price = '${q.amount} ${q.token}';
@@ -39,6 +39,8 @@ Future<bool> approveUsernamePayment(BuildContext context, UsernamePayment q, {bo
     header: Padding(
       padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(1)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (mainnet && (accountBound || binding))
+          Text('This transaction makes your Uplink ID and wallet address public together.'.t, style: pageText(t, 13, height: 1.4)),
         row('Network'.t, q.network),
         row('From wallet'.t, q.wallet, address: true),
         row('Username contract'.t, q.contract, address: true),

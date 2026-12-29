@@ -16,13 +16,14 @@ const _id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
 class _Faces extends VerifiedNumbers {
   String name = 'maya';
+  String? alias;
   bool paid = true;
   int until = DateTime.now().millisecondsSinceEpoch + 30000;
   final asked = <String>[];
   @override
   core.FaceBadges face(String id, String? username) {
     asked.add('$id/$username');
-    return (face: (id: _id, username: name), verified: true, badges: const ['founder'], shown: 'founder', premium: paid, premiumUntil: until);
+    return (face: (id: _id, username: name), verified: true, badges: const ['founder'], shown: 'founder', premium: paid, premiumUntil: until, displayAs: alias, displayUntil: alias == null ? null : until);
   }
 
   void transfer() {
@@ -44,6 +45,28 @@ void main() {
     expect(source.registered('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'maya'), false);
     source.until = DateTime.now().millisecondsSinceEpoch;
     expect(source.registered(_id, 'maya'), false);
+  });
+
+  testWidgets('a selected handle changes only the matching address and disappears on transfer', (tester) async {
+    ListPhone([]).install();
+    final source = _Faces()..alias = 'sunrise'..name = 'sunrise';
+    final app = AppState()..setTheme('dark');
+    final mark = PremiumUsernameBadge(id: _id, username: 'maya', numbers: source);
+    await pumpScreen(tester, await loadSheet(tester), GhostPage(title: 'Profile', body: Column(children: [
+      usernameLine('@maya', mark, const TextStyle()),
+      usernameLine('My contact', null, const TextStyle()),
+    ])), app, theme: 'dark');
+    expect(find.text('@sunrise'), findsOneWidget);
+    expect(find.text('My contact'), findsOneWidget);
+    expect(find.byType(PremiumMark), findsOneWidget);
+    expect(source.displayAs('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'maya'), isNull);
+    source..alias = null..transfer();
+    await tester.pump();
+    expect(find.text('@maya'), findsOneWidget);
+    expect(find.text('@sunrise'), findsNothing);
+    expect(find.byType(PremiumMark), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    source.dispose();
   });
 
   testWidgets('a registered name follows the accent, explains its meaning and disappears on transfer', (tester) async {

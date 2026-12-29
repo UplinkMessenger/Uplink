@@ -592,7 +592,7 @@ SettingsSection settingsFolded({required String id, required String label, requi
 String _profileName() {
   final me = Me.instance;
   if (me.displayName.trim().isNotEmpty) return me.displayName;
-  return me.username == null ? 'Set up your profile'.t : '@${me.username}';
+  return me.publicUsername == null ? 'Set up your profile'.t : '@${me.publicUsername}';
 }
 
 /// Follow nested destinations such as Devices > This phone > Android.

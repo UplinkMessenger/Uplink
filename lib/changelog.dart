@@ -25,6 +25,11 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.17.6', '2026-12-29', [
+    'Sign in to reserve an available secondary username for ten minutes. Register it for 1 MON plus network fees.',
+    'Choose Display as in your profile to show a linked username. Friends can still find you by your original name.',
+    'Username checkout can retry a busy Monad connection before you sign.',
+  ]),
   ReleaseNotes('0.17.5', '2026-12-29', [
     'Where registration is open, check a premium username from your profile and reserve it for ten minutes for free.',
     'New free usernames include four digits, like @maya#1023. Existing names keep their current spelling for 90 days after registration opens.',

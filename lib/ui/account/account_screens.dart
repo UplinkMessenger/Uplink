@@ -134,6 +134,7 @@ Widget _accountSection(BuildContext context, String operatingSystem) {
             control: _CopyButton(text: address),
           ),
         if (options.showUsername) usernameRow(context),
+        if (options.showUsername && Me.instance.linkedNames.isNotEmpty) displayUsernameRow(context),
         if (options.showUsername) collectibleNamesRow(context),
         // A sign-in by password on a device the account doesn't know, waiting for an answer (lib/ui/inbox/sign_in_asks.dart):
         // here too, for where its sheet was put away unanswered.

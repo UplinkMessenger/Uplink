@@ -90,6 +90,7 @@ import '../space_designs/space_design.dart';
 import 'swipe_actions.dart';
 import '../tldr/tldr_dashboard.dart' show TldrDashboard;
 import '../shell/update_banner.dart';
+import '../people/premium_username_badge.dart' show usernameLine;
 import '../people/username_friends.dart' show PaidRequests, conversationUsernameBadge;
 import '../calls/voice_screen.dart';
 import '../calls/watched.dart' show Look;
@@ -2931,8 +2932,7 @@ class ConversationRow extends StatelessWidget {
                   Row(children: [
                     Expanded(
                       child: Row(children: [
-                        Flexible(child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.lenOf('0.875rem') : t.fontSize('md'), weight: unread ? 'bold' : 'semibold', color: t.color('app-ink')))),
-                        ?titleBadge,
+                        Flexible(child: usernameLine(c.title, titleBadge, pageText(t, t.graphite ? t.lenOf('0.875rem') : t.fontSize('md'), weight: unread ? 'bold' : 'semibold', color: t.color('app-ink')))),
                         ?typing,
                         if (_sealedTexts) ...[
                           SizedBox(width: t.space(1)),
@@ -3104,15 +3104,8 @@ class ConversationRow extends StatelessWidget {
                 Row(children: [
                   Expanded(
                     child: Row(children: [
-                      Flexible(
-                        child: Text.rich(
-                          TextSpan(children: [TextSpan(text: c.title), if (count.isNotEmpty) TextSpan(text: count)]),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: pageText(t, 16, weight: unread ? 'bold' : 'regular', color: ink),
-                        ),
-                      ),
-                      ?titleBadge,
+                      Flexible(child: usernameLine(c.title, titleBadge,
+                        pageText(t, 16, weight: unread ? 'bold' : 'regular', color: ink), suffix: count)),
                       ?typing,
                       if (badge != null) ...[const SizedBox(width: 4), SizedBox.square(dimension: 14, child: FittedBox(child: badge))],
                       if (_sealedTexts) ...[const SizedBox(width: 4), Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: soft))],

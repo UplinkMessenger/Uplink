@@ -168,7 +168,7 @@ class _TryOn extends StatelessWidget {
                     Padding(padding: const EdgeInsets.all(21), child: avatar(72)),
                     if (cx.nameplate.isNotEmpty) plate(17),
                     if (cx.nameplate.isEmpty || cx.name.isNotEmpty) lettering(18, white),
-                    if (me.username case final handle?) ...[
+                    if (me.publicUsername case final handle?) ...[
                       const SizedBox(height: 5),
                       Text(handle.startsWith('@') ? handle : '@$handle', style: pageText(t, 12, color: white)),
                     ],

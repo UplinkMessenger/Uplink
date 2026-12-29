@@ -13,6 +13,7 @@ import 'package:glacier/glacier.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import 'premium_username_badge.dart';
+import '../../me/verified_numbers.dart';
 import '../../games/game_activity.dart';
 import '../../friends/buddies.dart';
 import '../../inbox/inbox.dart';
@@ -245,7 +246,7 @@ _Ghost _ghostOf(ProfileSubject who) {
   final mine = Me.instance;
   final profile = core.screenCard((
     id: who.id, user: user, name: who.name, owner: Net.instance.id, roomOwner: who.room?.me,
-    mine: (id: '', name: mine.shownName, username: mine.username, status: mine.status, dressed: false),
+    mine: (id: '', name: mine.shownName, username: mine.publicUsername, status: mine.status, dressed: false),
     buddy: buddy == null ? null : (id: buddy.id, name: buddy.shown, username: buddy.username, status: buddy.status, dressed: !buddy.cosmetics.isEmpty),
     present: here == null ? null : (id: here.id, name: here.name, username: here.username, status: here.status, dressed: false),
     previous: who.room?.usernames[who.id],
@@ -554,12 +555,20 @@ class _ProfileCardState extends State<_ProfileCard> {
 
   @override
   Widget build(BuildContext context) {
+    final friend = widget.ghost;
+    if (friend == null || friend.me || friend.id.isEmpty) return _card(context);
+    final numbers = VerifiedNumbers.instance;
+    return ListenableBuilder(listenable: numbers, builder: (context, _) =>
+        _card(context, numbers.displayAs(friend.id, friend.username)));
+  }
+
+  Widget _card(BuildContext context, [String? selected]) {
     final t = context.tokens;
     final graphite = widget.more != null;
     final who = widget.who, g = widget.ghost, n = _network;
     final profile = core.screenCardProfile(
       who: (name: who.name, username: who.username, status: '', bio: ''),
-      ghost: g == null ? null : (name: g.name, username: g.username, status: g.status, bio: g.me ? Me.instance.bio : g.buddy?.bio ?? ''),
+      ghost: g == null ? null : (name: g.name, username: g.me ? myShownUsername(Me.instance) ?? g.username : selected ?? g.username, status: g.status, bio: g.me ? Me.instance.bio : g.buddy?.bio ?? ''),
       network: n == null ? null : (name: n.name, username: n.username, status: n.status, bio: n.bio),
     );
     final name = profile.name, username = profile.username, status = profile.status, bio = profile.bio;

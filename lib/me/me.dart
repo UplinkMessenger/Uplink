@@ -649,6 +649,24 @@ class Me extends ChangeNotifier {
   /// the profile. An account is so never taken for a new one as the app starts.
   String? get username => (_app?.choice('me_username', '') ?? '').ifEmptyNull;
 
+  /// A public choice returned by the authenticated directory. Keep username
+  /// separate for sign-in, account storage, publishing and recovery.
+  String? get displayAs => _view.displayAs;
+  List<String> get linkedNames => _view.linkedNames;
+  String? get publicUsername => displayAs ?? freeUsername ?? username;
+
+  Future<bool> displayUsername({String? name, bool select = false}) async {
+    final mine = _profile;
+    final account = _app?.choice('acct_address', '');
+    if (mine == null || account == null || account.isEmpty) return false;
+    try {
+      final reply = await mine.send((n) => mine.engine.profileDisplayAs(number: n, name: name, select: select));
+      return reply == 'ok' && mine == _profile && account == _app?.choice('acct_address', '');
+    } on MeError {
+      return false;
+    }
+  }
+
   /// An account can be created after this profile started with only a username.
   Future<void> refreshCallsignOwner() async {
     final mine = _profile;

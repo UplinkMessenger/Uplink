@@ -103,7 +103,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
   final _minted = <String, String>{};
   Timer? _expiry;
   String? _registered, _transaction, _report;
-  bool _linked = false, _submitted = false;
+  bool _linked = false, _mineLinked = false, _submitted = false;
   bool get _native => widget.local == null && !StoreBuild.on && widget.stillAllowed == null;
   bool get _hasToken => _registered != null && _registered == _result?.name;
 
@@ -119,7 +119,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
     _expiry?.cancel();
     _result = null;
     _registered = _transaction = _report = null;
-    _linked = _submitted = false;
+    _linked = _mineLinked = _submitted = false;
     _error = null;
   }
 
@@ -188,7 +188,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
           _expiry?.cancel();
           _registered = seen.name;
           if (owned.owner!.toLowerCase() == purchase.buyer) {
-            _linked = owned.identity == purchase.identity.id;
+            _linked = _mineLinked = owned.identity == purchase.identity.id;
             _report = _linked ? 'Linked to your account.'.t : 'Your wallet owns this username.'.t;
           } else {
             _linked = true;
@@ -199,6 +199,27 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
         // Never show a paid mark or infer ownership from an unavailable read.
       }
     }
+  }
+
+  // Finalized bindings can take one index poll to reach the directory.
+  Future<void> _rememberLinked(String name, UsernamePurchase purchase) async {
+    for (final seconds in [0, 3, 8, 12]) {
+      if (seconds != 0) await Future<void>.delayed(Duration(seconds: seconds));
+      if (!mounted || !purchase.allowed() || !_mineLinked || _registered != name) return;
+      if (await Me.instance.displayUsername(name: name)) return;
+    }
+  }
+
+  Future<void> _display(String name) async {
+    if (_busy || !_mineLinked || !_native || _registered != name) return;
+    setState(() => _busy = true);
+    final saved = await Me.instance.displayUsername(name: name, select: true);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = saved ? null : 'Couldn’t verify this username. Try again.'.t;
+      if (saved) _report = 'Now showing @{name}.'.tf({'name': name});
+    });
   }
 
   Future<void> _pay({required bool bind}) async {
@@ -226,7 +247,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
             name: review.name, wallet: review.wallet, contract: review.contract, token: 'MON',
             amount: bind ? '0' : '1', network: 'Monad', units: BigInt.parse(review.value),
             gas: fee, allowance: false, expires: review.deadline! * 1000,
-          ), binding: bind, mainnet: true);
+          ), binding: bind, mainnet: true, accountBound: review.identity != null);
         },
         submitted: (hash) {
           if (mounted) {
@@ -243,9 +264,10 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
       setState(() {
         _registered = result.name;
         _submitted = false;
-        _linked = bind;
+        _linked = _mineLinked = bind;
         _report = bind ? 'Linked to your account.'.t : 'Your wallet owns this username.'.t;
       });
+      if (bind) unawaited(_rememberLinked(result.name, purchase));
     } on InsufficientUsernameFunds {
       if (mounted) setState(() => _error = 'Your Uplink wallet needs more MON to cover the payment and network fee.'.t);
     } catch (_) {
@@ -324,7 +346,8 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
     final name = result.name;
     return switch (result.status) {
       'minted' => '@{name} is in your local test wallet.'.tf({'name': name}),
-      'available' => '@{name} is available.'.tf({'name': name}),
+      'available' => widget.local != null ? '@{name} is available.'.tf({'name': name})
+          : '@{name} is available as a secondary username. Your current name will still work.'.tf({'name': name}),
       'owned' => 'You already use @{name}. Reserving it keeps your current username.'.tf({'name': name}),
       'taken' => 'Someone already uses @{name}.'.tf({'name': name}),
       'busy' => 'Someone else has a temporary hold on this name.'.t,
@@ -332,7 +355,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
       'expired' => 'The hold expired. Check availability again.'.t,
       'protected' || 'unavailable' => 'This username can’t be reserved.'.t,
       'conflict' => 'You already have a hold on another name. Cancel it or wait for it to expire.'.t,
-      'priority' => 'Current username holders have priority for the first 90 days.'.t,
+      'priority' => 'Sign in to Uplink to check whether you can reserve this name.'.t,
       'limit' => 'Too many requests. Try again later.'.t,
       'invalid' => 'Start with a letter or number. Use 3–20 characters and no consecutive dots.'.t,
       'disabled' => 'Reservations aren’t available on this relay yet.'.t,
@@ -438,6 +461,18 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
                 ],
               ),
             ],
+            if (_native && _mineLinked && _hasToken) ...[
+              const SizedBox(height: 16),
+              PaneSection(children: [
+                SettingRow(
+                  key: const ValueKey('display-linked-name'),
+                  label: 'Display as',
+                  value: Text('@$_registered'),
+                  disabled: _busy || Me.instance.displayAs == _registered,
+                  onPress: () => _display(_registered!),
+                ),
+              ]),
+            ],
             if (_transaction case final hash?) ...[
               const SizedBox(height: 12),
               Text(hash, textDirection: TextDirection.ltr, style: pageText(t, 12, mono: true)),
@@ -459,7 +494,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> {
             ],
             if (widget.local == null && !_native && (held || reserve)) ...[
               const SizedBox(height: 14),
-              Text('A hold expires automatically. Permanent minting on Monad isn’t open yet.'.t,
+              Text('Open your profile in Uplink to review payment before the hold expires.'.t,
                 style: pageText(t, 13, color: t.color('app-ink-2'), height: 1.45)),
             ],
           ]),

@@ -59,9 +59,27 @@ class PremiumUsernameBadge extends StatelessWidget {
   }
 }
 
+/// Keep the conversation address and custom contact name unchanged. Only
+/// substitute a public choice where this row actually draws a handle.
+Widget usernameLine(String text, Widget? badge, TextStyle style, {String suffix = ''}) {
+  Widget line(String value, Widget? mark) {
+    final label = Text('$value$suffix', maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+    return mark == null ? label : Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: label), mark]);
+  }
+  if (badge is! PremiumUsernameBadge || (text != badge.username && text != '@${badge.username}')) return line(text, badge);
+  final source = badge.numbers ?? VerifiedNumbers.instance;
+  return ListenableBuilder(listenable: source, builder: (context, _) {
+    final name = source.displayAs(badge.id, badge.username);
+    if (name == null) return line(text, badge);
+    return line(text.startsWith('@') ? '@$name' : name, PremiumUsernameBadge(id: badge.id, username: name, size: badge.size, numbers: source));
+  });
+}
+
 /// A migrated free name always includes its assigned digits until the
 /// current account has a fresh registration for this particular spelling.
-String? myShownUsername(Me me) {
+String? myShownUsername(Me me) => me.displayAs ?? originalShownUsername(me);
+
+String? originalShownUsername(Me me) {
   final numbered = me.freeUsername;
   if (numbered == null) return me.username;
   final parsed = core.directoryName(numbered);

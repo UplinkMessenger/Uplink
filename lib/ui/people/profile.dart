@@ -367,6 +367,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         description: me.username == null && me.freeUsername == null ? Text(usernameWords(null, taken: me.nameTaken)) : null,
                         children: [
                           usernameRow(context, suggestion: _suggestion),
+                          if (me.linkedNames.isNotEmpty) displayUsernameRow(context),
                           collectibleNamesRow(context),
                           // Usernames as records on Monad (lib/me/name_chain.dart): where this one stands there.
                           // With Monad's mark, and once it is there the transaction on the explorer (name_on_monad.dart).
@@ -458,7 +459,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       if (me.username != null) ...[
                         SizedBox(height: t.space(6)),
                         // A link and QR code that open a friend request to you (GMFB-34).
-                        AddMeSection(username: me.username!),
+                        AddMeSection(username: me.publicUsername!),
                         SizedBox(height: t.space(6)),
                         PaneSection(children: [
                           SettingRow(

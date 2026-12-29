@@ -22,7 +22,10 @@ class UsernameChain {
   static const treasury = '0xbeb2836305ef8a5d8968200e344c8cc709252a45';
   static const token = '0x754704bc059f8c67012fed69bc8a327a5aafb603';
   static const core.CollectibleNetwork network = (chain: 143, contract: collection, registrar: issuer, usdc: token);
-  static final _nodes = [Uri.https('rpc.monad.xyz'), Uri.https('rpc1.monad.xyz')];
+  // Use independent providers for the burst of reads pinned to one block.
+  // The account relay has its own, narrower list of permitted destinations.
+  static final _directNodes = [Uri.https('rpc2.monad.xyz'), Uri.https('rpc3.monad.xyz')];
+  static final _relayNodes = [Uri.https('rpc.monad.xyz'), Uri.https('rpc3.monad.xyz')];
   static final _hash = RegExp(r'^0x[0-9a-f]{64}$');
   static final _quantity = RegExp(r'^0x(0|[1-9a-f][0-9a-f]{0,14})$');
   static String _word(String hex) => '0x${hex.substring(2).padLeft(64, '0')}';
@@ -37,7 +40,15 @@ class UsernameChain {
   }
 
   Future<Object?> _ask(Uri uri, String method, List<Object?> params, {bool relay = false}) async {
-    final result = await (relay ? _via : _direct)(uri, jsonEncode({'jsonrpc': '2.0', 'method': method, 'params': params, 'id': 1}));
+    final post = relay ? _via : _direct;
+    final body = jsonEncode({'jsonrpc': '2.0', 'method': method, 'params': params, 'id': 1});
+    var result = await post(uri, body);
+    // Retry a throttled public read once. Never repeat a submission, switch
+    // transports or accept a single provider's view of the registry.
+    if (!relay && result.status == 429 && const {'eth_call', 'eth_chainId', 'eth_getBlockByNumber'}.contains(method)) {
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      result = await post(uri, body);
+    }
     _require(result.status == 200 && result.body.length <= 524288);
     final data = jsonDecode(utf8.decode(result.body)) as Map;
     _require(data['jsonrpc'] == '2.0' && data['id'] == 1 && !data.containsKey('error') && data.containsKey('result'));
@@ -45,7 +56,7 @@ class UsernameChain {
   }
 
   Future<List<Object?>> _both(String method, List<Object?> params, {bool relay = false}) =>
-      Future.wait([for (final url in _nodes) _ask(url, method, params, relay: relay)]);
+      Future.wait([for (final url in relay ? _relayNodes : _directNodes) _ask(url, method, params, relay: relay)]);
 
   Future<NameBlock> _finalized() async {
     final checks = await Future.wait([
@@ -140,7 +151,7 @@ class UsernameChain {
 
   Future<void> submit(core.CollectibleSent signed) async {
     _require(_hash.hasMatch(signed.hash));
-    final hash = await _ask(_nodes.first, 'eth_sendRawTransaction', [signed.raw], relay: true);
+    final hash = await _ask(_relayNodes.first, 'eth_sendRawTransaction', [signed.raw], relay: true);
     _require(hash == signed.hash);
   }
 

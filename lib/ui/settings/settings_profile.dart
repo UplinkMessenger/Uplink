@@ -20,16 +20,16 @@ class SettingsProfilePreview extends StatelessWidget implements PaneFindable {
   @override
   List<(String, String)> get findable => [
     ('Profile'.t, 'Edit profile'.t),
-    if (Me.instance.username == null) ('Choose a username'.t, 'So friends can find and add you'.t),
+    if (Me.instance.publicUsername == null) ('Choose a username'.t, 'So friends can find and add you'.t),
   ];
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final me = Me.instance;
-    final name = me.displayName.isNotEmpty ? me.displayName : me.username == null ? 'Choose a username'.t : '@${me.username}';
-    final subtitle = me.username == null ? 'So friends can find and add you'.t
-        : me.displayName.isNotEmpty ? '@${me.username}' : me.bio.isNotEmpty ? me.bio : 'Add your name and a line about you'.t;
+    final name = me.displayName.isNotEmpty ? me.displayName : me.publicUsername == null ? 'Choose a username'.t : '@${me.publicUsername}';
+    final subtitle = me.publicUsername == null ? 'So friends can find and add you'.t
+        : me.displayName.isNotEmpty ? '@${me.publicUsername}' : me.bio.isNotEmpty ? me.bio : 'Add your name and a line about you'.t;
     const white = Color(0xffffffff);
     return SettingsFindableMark(name: 'Profile'.t, child: SettingsFindableMark(name: name,
       child: GlacierPressable(

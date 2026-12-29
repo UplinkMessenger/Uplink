@@ -49,6 +49,20 @@ class VerifiedNumbers extends ChangeNotifier {
     final row = face(id, username);
     final until = row?.premiumUntil;
     if (row == null || !row.premium || until == null || row.face.id != id || row.face.username != username.toLowerCase()) return false;
+    return _fresh(until);
+  }
+
+  /// A separate, public display choice. It cannot change who an address
+  /// resolves to, and never confers a check on the original username.
+  String? displayAs(String id, String? original) {
+    if (id.isEmpty) return null;
+    final row = face(id, original);
+    final until = row?.displayUntil;
+    if (row == null || row.face.id != id || until == null || !_fresh(until)) return null;
+    return row.displayAs;
+  }
+
+  bool _fresh(int until) {
     final now = DateTime.now().millisecondsSinceEpoch;
     if (until <= now || until - now > Duration.millisecondsPerMinute) return false;
     // One wake-up for the earliest visible mark, including while the native

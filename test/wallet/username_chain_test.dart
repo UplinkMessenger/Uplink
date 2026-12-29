@@ -79,6 +79,7 @@ class _Nodes {
     'blockHash': _mined,
   };
   Object? Function(_Request, Object?)? alter;
+  int Function(_Request)? responseStatus;
   int status = 200;
   Map<String, Object?> envelope = {};
   late final chain = UsernameChain(
@@ -88,7 +89,7 @@ class _Nodes {
   );
 
   Future<core.WebSaid> _post(Uri node, String body, bool relay) async {
-    expect(node, anyOf(Uri.https('rpc.monad.xyz'), Uri.https('rpc1.monad.xyz')));
+    expect(node, anyOf(Uri.https(relay ? 'rpc.monad.xyz' : 'rpc2.monad.xyz'), Uri.https('rpc3.monad.xyz')));
     final frame = jsonDecode(body) as Map;
     expect(frame['jsonrpc'], '2.0');
     expect(frame['id'], 1);
@@ -96,13 +97,13 @@ class _Nodes {
       method: frame['method'] as String,
       params: frame['params'] as List<Object?>,
       relay: relay,
-      second: node.host == 'rpc1.monad.xyz',
+      second: node.host == 'rpc3.monad.xyz',
     );
     log.add(request);
     final answer = _answer(request);
     final result = alter == null ? answer : alter!(request, answer);
     final data = {'jsonrpc': '2.0', 'id': 1, 'result': result, ...envelope};
-    return (body: utf8.encode(jsonEncode(data)), status: status, passed: null);
+    return (body: utf8.encode(jsonEncode(data)), status: responseStatus?.call(request) ?? status, passed: null);
   }
 
   Object? _answer(_Request request) {
@@ -170,6 +171,29 @@ void main() {
         unorderedEquals(nodes.fields.keys.where((it) => it != _bindingNonce)),
       );
     }
+  });
+
+  test('a throttled read retries only that provider and keeps the same canonical block', () async {
+    final nodes = _Nodes();
+    final attempts = <_Request>[];
+    nodes.responseStatus = (request) {
+      if (!request.second || request.method != 'eth_call' || (request.params.first as Map)['data'] != _lookup) return 200;
+      attempts.add(request);
+      return attempts.length == 1 ? 429 : 200;
+    };
+    expect((await nodes.read()).nonce, _word('0x5'));
+    expect(attempts, hasLength(2));
+    expect(attempts.last.params, attempts.first.params);
+    expect(nodes.log.where((r) => r.method == 'eth_call' && !r.second && (r.params.first as Map)['data'] == _lookup), hasLength(1));
+  });
+
+  test('persistent throttling fails closed and a payment never retries', () async {
+    final nodes = _Nodes()..status = 429;
+    await expectLater(nodes.read(), denied);
+    expect(nodes.log.where((r) => r.method == 'eth_chainId'), hasLength(4));
+    expect(nodes.log.any((r) => r.method == 'eth_call'), isFalse);
+    await expectLater(nodes.chain.submit((raw: '0x02deadbeef', hash: _transaction)), denied);
+    expect(nodes.log.where((r) => r.method == 'eth_sendRawTransaction').single.relay, isTrue);
   });
 
   test('a real core binding review with checksummed addresses uses the binding nonce and no MON', () async {
