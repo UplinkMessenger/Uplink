@@ -99,6 +99,7 @@ open class MainActivity : FlutterActivity() {
         private const val SCAN_REQUEST = 44
         private const val MIC_REQUEST = 45
         private const val SAVE_REQUEST = 46
+        private const val GOOGLE_AUTH_REQUEST = 47
     }
 
     /**
@@ -153,6 +154,7 @@ open class MainActivity : FlutterActivity() {
     private var scanResult: MethodChannel.Result? = null
     private var micResult: MethodChannel.Result? = null
     private var saveResult: MethodChannel.Result? = null
+    private var googleAuthorization: GoogleAuthorization? = null
     private var saveFrom: File? = null
 
     /**
@@ -243,6 +245,10 @@ open class MainActivity : FlutterActivity() {
         // The on-phone Google Messages connection, where one was paired (GmWeb.kt).
         if (GmWeb.hasSession(applicationContext)) GmWeb.start(applicationContext)
 
+        if (!screenless) {
+            googleAuthorization?.close()
+            googleAuthorization = GoogleAuthorization(this, GOOGLE_AUTH_REQUEST).also { it.register(messenger) }
+        }
         // The microphone's processing in calls (VoiceFx.kt).
         VoiceFx.register(messenger)
         // A circle's music played here without loss (MusicSink.kt).
@@ -896,6 +902,7 @@ open class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        googleAuthorization?.close()
         // The engine goes on without the screen (provideFlutterEngine): what a computer asks of Dart still reaches it.
         try { contentResolver.unregisterContentObserver(contactsWatcher) } catch (_: Exception) {}
         if (bubble) dropBubbleEars()
@@ -1367,6 +1374,7 @@ open class MainActivity : FlutterActivity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
+            GOOGLE_AUTH_REQUEST -> googleAuthorization?.onResult(resultCode, data)
             ROLE_REQUEST -> {
                 roleResult?.success(getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS)); roleResult = null
             }

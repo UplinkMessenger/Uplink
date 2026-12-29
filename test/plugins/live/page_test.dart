@@ -147,7 +147,8 @@ void main() {
           await done.future;
           stream.removeListener(listener);
         });
-        final job = f.runtime(provider, synchronous: true, desktop: provider.id != 'twitch' || width > 360);
+        final android = !provider.desktopOnly && width == 360;
+        final job = f.runtime(provider, synchronous: true, desktop: !android, android: android);
         await job.restore();
         await pumpScreen(
           tester,
@@ -183,7 +184,12 @@ void main() {
           expect(find.text(destination.label), findsOneWidget);
           expect(f.calls, 0);
         } else if (provider.access == LiveAccess.moderate) {
+          expect(find.text('Sign in with Google'), findsOneWidget);
+          expect(find.text('Public client ID'), findsNothing);
+          expect(find.text('YouTube Data API key'), findsNothing);
+          expect(job.deviceAuth != null, android);
           await press('Use an API key instead');
+          expect(find.text('YouTube Data API key'), findsOneWidget);
           await tester.enterText(find.byType(EditableText).first, video);
           await tester.enterText(find.byType(EditableText).last, 'sample-key');
           FocusManager.instance.primaryFocus?.unfocus();

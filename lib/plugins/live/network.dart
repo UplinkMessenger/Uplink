@@ -74,22 +74,32 @@ class LiveToken {
   LiveToken.read(Map data) : this(data['access'] as String, data['refresh'] as String?, data['expires'] as int);
 }
 
+/// A device authorization service can renew a grant without a browser or an
+/// application secret. Only an explicit Connect may open a consent prompt.
+abstract interface class DeviceAuthorization {
+  String get clientId;
+  Future<LiveToken> authorize({required bool interactive, String? invalidToken});
+}
+
 class LiveOAuth {
   const LiveOAuth({
     required this.loginUrl,
     required this.tokenUrl,
     required this.scope,
     required this.clientId,
+    this.signInLabel,
     this.port = 0,
     this.loopback = '127.0.0.1',
     this.keyField,
     this.desktopOnly = false,
+    this.android,
     this.extra = const {},
   });
   final String loginUrl, tokenUrl, scope, clientId, loopback;
   final int port;
-  final String? keyField;
+  final String? keyField, signInLabel;
   final bool desktopOnly;
+  final DeviceAuthorization? android;
   final Map<String, String> extra;
   bool needed(Map<String, String> fields) => keyField == null || (fields[keyField]?.trim() ?? '').isEmpty;
 }

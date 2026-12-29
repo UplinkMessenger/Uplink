@@ -147,7 +147,8 @@ class _LivePageState extends State<LivePage> {
         final destination = grant == null ? target : options.where((s) => s.space == grant.space && s.circle == grant.circle).firstOrNull;
         final shared = provider.access == LiveAccess.moderate;
         final oauth = job.auth;
-        final browser = job.canSignIn && !useKey;
+        final signingIn = job.canSignIn && !useKey;
+        final signInLabel = oauth?.signInLabel?.t;
         final people = canEdit && destination != null && shared ? job.delivery.people(destination) : const <Participant>[];
         final status = job.connecting
             ? 'Finish signing in'.t
@@ -180,8 +181,8 @@ class _LivePageState extends State<LivePage> {
                   if (canEdit) ...[
                     Text(provider.instructions.t, style: detail),
                     for (final f in provider.fields)
-                      if (!browser || f.key != oauth?.keyField) field(fields[f.key]!, f.label.t, secret: f.secret),
-                    if (browser && oauth != null && oauth.clientId.isEmpty) ...[
+                      if (!signingIn || f.key != oauth?.keyField) field(fields[f.key]!, f.label.t, secret: f.secret),
+                    if (signingIn && oauth != null && job.configuredClient.isEmpty) ...[
                       field(client, 'Public client ID'.t),
                       gap(2),
                       Text(
@@ -193,7 +194,7 @@ class _LivePageState extends State<LivePage> {
                     ],
                     if (job.canSignIn && oauth?.keyField != null)
                       SettingRow(
-                        label: useKey ? 'Sign in with browser'.t : 'Use an API key instead'.t,
+                        label: useKey ? signInLabel ?? 'Sign in with browser'.t : 'Use an API key instead'.t,
                         copies: false,
                         onPress: () => setState(() {
                           useKey = !useKey;
@@ -263,7 +264,7 @@ class _LivePageState extends State<LivePage> {
                   if (canEdit) ...[
                     gap(4),
                     _action(
-                      browser ? 'Connect in browser'.t : 'Connect'.t,
+                      signingIn ? signInLabel ?? 'Connect in browser'.t : 'Connect'.t,
                       provider.access == LiveAccess.post && target == null ? null : _connect,
                       primary: true,
                     ),

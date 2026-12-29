@@ -35,12 +35,13 @@ class LiveRuntime extends ChangeNotifier {
     required this.owner,
     required this.digest,
     this.auth,
+    this.android = false,
     this.networkFactory = LiveNetwork.new,
   });
 
   final LiveProvider provider;
   final LiveOAuth? auth;
-  final bool desktop;
+  final bool desktop, android;
   final String owner, digest;
   final LiveDelivery delivery;
   final LiveStorage storage;
@@ -58,7 +59,9 @@ class LiveRuntime extends ChangeNotifier {
   LiveView? get view => _run?.view;
   LiveGrant? get grant => _run?.grant;
   bool get working => _run?.working ?? false;
-  bool get canSignIn => auth != null && (desktop || !auth!.desktopOnly);
+  DeviceAuthorization? get deviceAuth => android ? auth?.android : null;
+  String get configuredClient => deviceAuth?.clientId ?? auth?.clientId ?? '';
+  bool get canSignIn => auth != null && (deviceAuth != null || desktop || !auth!.desktopOnly);
   bool _awake = true;
   void changed() {
     if (!_disposed) notifyListeners();
@@ -107,7 +110,7 @@ class LiveRuntime extends ChangeNotifier {
       if (record['token'] case final Map token) run.credentials = LiveToken.read(token);
       if (provider.validate(fields) != null ||
           !run.valid ||
-          (auth?.needed(fields) == true && (!canSignIn || run.credentials == null || (auth!.clientId.isNotEmpty && auth!.clientId != run.clientId)))) {
+          (auth?.needed(fields) == true && (!canSignIn || run.credentials == null || (configuredClient.isNotEmpty && configuredClient != run.clientId)))) {
         await disconnect();
         error = 'Check your account and Space permissions before reconnecting.';
         return;
@@ -126,7 +129,7 @@ class LiveRuntime extends ChangeNotifier {
     error = provider.validate(fields);
     final oauth = auth;
     if (oauth != null && oauth.needed(fields)) {
-      if (oauth.clientId.isNotEmpty) clientId = oauth.clientId;
+      if (configuredClient.isNotEmpty) clientId = configuredClient;
       if (!canSignIn) {
         error = 'Enter an API key on this device.';
       } else if (clientId.trim().isEmpty) {
@@ -144,8 +147,12 @@ class LiveRuntime extends ChangeNotifier {
     changed();
     try {
       if (oauth != null && oauth.needed(fields)) {
-        final login = run.login = LiveSignIn(oauth, run.clientId, run.network);
-        run.credentials = await login.connect(open);
+        if (deviceAuth case final device?) {
+          run.credentials = await device.authorize(interactive: true);
+        } else {
+          final login = run.login = LiveSignIn(oauth, run.clientId, run.network);
+          run.credentials = await login.connect(open);
+        }
         if (!run.active) return;
       }
       if (target != null) {
@@ -253,9 +260,14 @@ class _Run implements LiveContext {
     final auth = runtime.auth;
     if (!active || token == null || auth == null) throw const LiveFailure('Sign in to continue.');
     if (!refresh && !token.stale) return token.access;
-    final secret = token.refresh;
-    if (secret == null || secret.isEmpty) throw const LiveFailure('Sign in again to reconnect.');
-    final next = await network.exchange(auth, clientId, {'grant_type': 'refresh_token', 'refresh_token': secret}, refresh: secret);
+    final LiveToken next;
+    if (runtime.deviceAuth case final device?) {
+      next = await device.authorize(interactive: false, invalidToken: refresh ? token.access : null);
+    } else {
+      final secret = token.refresh;
+      if (secret == null || secret.isEmpty) throw const LiveFailure('Sign in again to reconnect.');
+      next = await network.exchange(auth, clientId, {'grant_type': 'refresh_token', 'refresh_token': secret}, refresh: secret);
+    }
     if (!active) throw const LiveFailure('Disconnected.');
     credentials = next;
     await runtime.storage.write(runtime._record(this));
@@ -294,7 +306,7 @@ class _Run implements LiveContext {
   }
 
   Future<void> tick({String? action}) async {
-    if (!active || working || !runtime._awake) return;
+    if (!active || runtime.connecting || working || !runtime._awake) return;
     timer?.cancel();
     working = true;
     finished = Completer<void>();

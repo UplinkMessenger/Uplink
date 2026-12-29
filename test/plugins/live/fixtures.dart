@@ -61,6 +61,7 @@ class Fixture {
   LiveRuntime runtime(
     LiveProvider p, {
     bool desktop = true,
+    bool android = false,
     Future<bool> Function(String)? open,
     LiveOAuth? oauth,
     MockClient? client,
@@ -69,6 +70,7 @@ class Fixture {
     provider: p,
     auth: oauth ?? liveSignIns[p.id],
     desktop: desktop,
+    android: android,
     delivery: space,
     owner: 'test',
     digest: p.programHash,

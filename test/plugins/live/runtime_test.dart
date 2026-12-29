@@ -93,6 +93,46 @@ void main() {
     expect(job.error, isNull);
     expect(job.grant, isNull);
   });
+  test('YouTube desktop requests read-only consent and loads the queue without a personal API key', () async {
+    final f = Fixture();
+    late Uri login;
+    final job = f.runtime(
+      const YouTubeLiveProvider(),
+      open: (url) async {
+        login = Uri.parse(url);
+        final params = login.queryParameters;
+        final callback = Uri.parse(params['redirect_uri']!);
+        expect(callback.host, '127.0.0.1');
+        expect(callback.port, greaterThan(0));
+        final reply = await http.get(callback.replace(queryParameters: {'state': params['state']!, 'code': 'test-code'}));
+        return reply.statusCode == 200;
+      },
+      client: MockClient((request) async {
+        if (request.method == 'POST') {
+          expect(request.url.toString(), 'https://oauth2.googleapis.com/token');
+          expect(request.bodyFields['client_id'], login.queryParameters['client_id']);
+          expect(request.bodyFields['redirect_uri'], login.queryParameters['redirect_uri']);
+          expect(request.bodyFields, isNot(contains('client_secret')));
+          return http.Response('{"access_token":"test-access","refresh_token":"test-refresh","expires_in":3600}', 200);
+        }
+        expect(request.url.host, 'youtube.googleapis.com');
+        expect(request.headers['Authorization'], 'Bearer test-access');
+        expect(request.headers['X-Goog-Api-Key'], isNull);
+        return f.service(request);
+      }),
+    );
+    addTearDown(job.dispose);
+    await job.restore();
+    await job.connect({'videoId': video});
+    await pumpEventQueue();
+    expect(job.error, isNull);
+    expect(login.origin, 'https://accounts.google.com');
+    expect(login.queryParameters['client_id'], job.auth!.clientId);
+    expect(job.auth!.clientId, endsWith('.apps.googleusercontent.com'));
+    expect(login.queryParameters['scope'], 'https://www.googleapis.com/auth/youtube.readonly');
+    expect(login.queryParameters['code_challenge_method'], 'S256');
+    expect(job.view?.rows, hasLength(3));
+  });
   test('moderator commands and local actions share a queue. Mobile sleeps and clears saved settings', () async {
     final f = Fixture();
     final job = f.runtime(const YouTubeLiveProvider(), desktop: false);

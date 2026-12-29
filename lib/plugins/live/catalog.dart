@@ -1,9 +1,12 @@
 import '../pack/checked.dart';
+import 'google_authorization.dart';
 import 'network.dart';
 import 'provider.dart';
 import 'providers/obs.dart';
 import 'providers/twitch.dart';
 import 'providers/youtube.dart';
+
+const _youtubeScope = 'https://www.googleapis.com/auth/youtube.readonly';
 
 /// The only binding between installed programs and trusted service code.
 /// Auth origins and scopes are compiled into Uplink, never read from JSON.
@@ -21,10 +24,12 @@ const liveSignIns = <String, LiveOAuth>{
   'youtubelive': LiveOAuth(
     loginUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
     tokenUrl: 'https://oauth2.googleapis.com/token',
-    scope: 'https://www.googleapis.com/auth/youtube.readonly',
+    scope: _youtubeScope,
+    signInLabel: 'Sign in with Google',
     desktopOnly: true,
+    android: GoogleAuthorization(clientId: '795744202187-cjjpv55bk2afab5rnhommqdntsicron0.apps.googleusercontent.com', scope: _youtubeScope),
     keyField: 'apiKey',
-    clientId: String.fromEnvironment('UPLINK_YOUTUBE_CLIENT_ID'),
+    clientId: String.fromEnvironment('UPLINK_YOUTUBE_CLIENT_ID', defaultValue: '795744202187-o0mdmmhduopbe2utm34o0e117tq1lrkk.apps.googleusercontent.com'),
     extra: {'access_type': 'offline', 'prompt': 'consent'},
   ),
 };

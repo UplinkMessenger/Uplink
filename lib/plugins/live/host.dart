@@ -125,6 +125,7 @@ class LiveHost {
       final runtime = LiveRuntime(
         provider: p,
         auth: liveSignIns[p.id],
+        android: PlatformInfo.isAndroid,
         desktop: _desktop,
         owner: owner,
         digest: plugin.digest,
