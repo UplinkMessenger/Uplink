@@ -3,8 +3,24 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/stardust/stardust_chain.dart';
+import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/ui/wallet/stardust_launch.dart';
 import '../../support/list_harness.dart';
+import '../../support/stardust_relay.dart';
+
+class _Bonus extends StardustV2 {
+  _Bonus(this.reply) : super(api: StardustRelay().api());
+  final Map<String, dynamic> reply;
+  final requests = <bool>[];
+
+  @override
+  Future<Map<String, dynamic>> launchBonus(bool claim) async {
+    requests.add(claim);
+    return reply;
+  }
+}
 
 void main() {
   Map<String, dynamic> reply(String state) => {
@@ -16,6 +32,36 @@ void main() {
       'until': DateTime.utc(2027, 4, 15).millisecondsSinceEpoch,
   };
   const action = ValueKey('stardust-launch-action');
+  testWidgets('a launch reminder cannot claim after the linked wallet changes', (tester) async {
+    final previous = StardustV2.instance;
+    final bonus = StardustV2.instance = _Bonus(reply('eligible'));
+    addTearDown(() {
+      StardustV2.instance = previous;
+      bonus.dispose();
+      Me.instance.seedChain(null);
+    });
+    Me.instance.seedChain(null);
+    await pumpScreen(tester, await loadSheet(tester), const Text('Wallet'), AppState());
+    final drawer = showLaunchReminder(tester.element(find.text('Wallet')));
+    await settle(tester);
+    expect(find.text('5,000 Stardust launch bonus'), findsOneWidget);
+    expect(find.text('Claim 5,000 Stardust'), findsOneWidget);
+    expect(bonus.requests, [false]);
+    Me.instance.seedChain({
+      'chain': 143,
+      'token': StardustChain.token,
+      'wallet': StardustRelay.holder,
+      'balance': 0,
+    });
+    await tester.tap(find.byKey(action));
+    await settle(tester);
+    expect(bonus.requests, [false]);
+    expect(find.text('Claim 5,000 Stardust'), findsNothing);
+    Navigator.of(tester.element(find.byKey(action))).pop();
+    await settle(tester);
+    await drawer;
+  });
+
   testWidgets(
     'the portfolio banner opens details without claiming and hides completed offers',
     (tester) async {

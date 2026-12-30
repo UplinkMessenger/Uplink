@@ -1,23 +1,60 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/plugins/username_registrations.dart';
+import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_entry.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_history_chart.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
+import 'package:ghost_messaging/ui/wallet/wallet_usernames.dart';
+import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/ledger_wallet.dart';
+import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
+import 'package:glacier/glacier.dart' show GlacierSwitch;
 import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/stardust_relay.dart';
 import '../../support/still_clock.dart';
 import '../../support/wallet_harness.dart';
 
 const _address = '0x3535353535353535353535353535353535353535';
+
+class _Account extends Fake with ChangeNotifier implements Account {
+  @override
+  String? address = _address;
+  void leaveAccount() {
+    address = null;
+    notifyListeners();
+  }
+}
+
+class _SwitchingWallet extends Wallet {
+  _SwitchingWallet(this.own) : super(vault: MemoryVault(), config: testConfig);
+  final pairing = Completer<void>();
+  @override
+  Future<void> startConnecting() => pairing.future;
+  @override
+  OwnWallet? own;
+  @override
+  bool get loaded => true;
+  @override
+  Future<void> wake() async {}
+  @override
+  bool get usingOwn => false;
+  @override
+  Future<void> useOwn(bool yes) async {
+    own = null;
+  }
+}
 
 class _Device extends LedgerDevice {
   @override
@@ -52,6 +89,7 @@ void main() {
   late FakeWcRelay relay;
   late _Device device;
   late AppState state;
+  bool priced = false;
   final reads = <String>[];
   final heights = <int>[];
   String hex(int n) => '0x${n.toRadixString(16)}';
@@ -59,6 +97,7 @@ void main() {
     device = _Device();
     state = AppState()..setTheme('dark');
     relay = FakeWcRelay();
+    priced = false;
     reads.clear();
     heights.clear();
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -93,10 +132,20 @@ void main() {
         heights.add(block);
         final age = 4000000 - block;
         final amount = [785, 746, 712, 739, 632, 631, 502, 523, 498][(age ~/ 27000).clamp(0, 8)];
-        final values = [now - age * 2 ~/ 5, amount * 10000000000000000, 0, 0, 0, 0, 0];
-        return '0x${word(32)}${word(values.length)}'
-            '${[for (var i = 0; i < values.length; i++) word(32 * values.length + i * 128)].join()}'
-            '${[for (final n in values) word(1) + word(64) + word(32) + word(n)].join()}';
+        final at = now - age * 2 ~/ 5;
+        // A one-dollar quote with exponent -8 at this block. Without a
+        // valid price the same chart must fall back to showing MON.
+        final price = priced ? '${word(100000000)}${word(0)}${'f' * 63}8${word(at)}' : word(0);
+        final rows = [word(at), word(amount * 10000000000000000), word(0), word(0), word(0), price, price];
+        var offset = rows.length * 32;
+        final offsets = StringBuffer();
+        final body = StringBuffer();
+        for (final row in rows) {
+          offsets.write(word(offset));
+          body.write(word(1) + word(64) + word(row.length ~/ 2) + row);
+          offset += 96 + row.length ~/ 2;
+        }
+        return '0x${word(32)}${word(rows.length)}$offsets$body';
       }
 
       final value = switch (request['method']) {
@@ -154,6 +203,193 @@ void main() {
     await settle(t);
   }
 
+  void useIdentity(String owner) {
+    final previous = StardustV2.instance;
+    final service = StardustV2.instance = StardustV2(api: StardustRelay().api(NamedSigner(owner)));
+    addTearDown(() {
+      StardustV2.instance = previous;
+      service.dispose();
+    });
+  }
+
+  testWidgets('Ledger portfolio, balances and digest use only the verified wallet and cache the active range', (t) async {
+    useIdentity('hardware');
+    priced = true;
+    final stored = <String, String>{};
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method == 'secretKeep') stored[call.arguments['name'] as String] = call.arguments['value'] as String;
+      if (call.method == 'secretRead') return stored[call.arguments['name']];
+      return null;
+    });
+    final opened = <String>[];
+    await wallet.load();
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      WalletHome(
+        wallet: wallet,
+        ledger: LedgerSession(device: device, account: 1, address: _address, active: () => true),
+        open: (url) async {
+          opened.add(url);
+          return true;
+        },
+      ),
+      state,
+      size: const Size(1200, 1200),
+      platform: 'desktop',
+    );
+    expect(find.text('Portfolio value'), findsOneWidget);
+    expect(find.text(r'$7.85'), findsOneWidget);
+    expect(find.textContaining('Excludes Stardust'), findsOneWidget);
+    final cache = jsonDecode(stored.values.single) as Map;
+    expect(cache['account'], 'hardware');
+    expect(cache['wallet'], _address);
+    expect(cache['period'], 604800);
+    expect(cache['points'], hasLength(9));
+    expect(cache['points'].last.last, '785');
+    final before = heights.length;
+    await press(t, 'wallet-overview-refresh');
+    expect(heights.length, before + 10);
+    final balanceReads = reads.length;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(t);
+    expect(reads.length, greaterThan(balanceReads));
+    await press(t, 'wallet-home-coin-143');
+    expect(find.text('Change · 1W'), findsOneWidget);
+    expect(find.textContaining('As of '), findsOneWidget);
+    t.view.physicalSize = const Size(760, 1900);
+    await settle(t);
+    expect(find.textContaining('% · 1W'), findsWidgets);
+    await press(t, 'wallet-home-place-overview');
+    await press(t, 'wallet-home-action-activity');
+    expect(find.text('+2.87'), findsOneWidget);
+    expect(find.text('No change in sampled balances'), findsNWidgets(6));
+    await press(t, 'wallet-mainnet-history');
+    expect(opened, [WalletChain.monad.addressPage(_address)]);
+    expect(reads.toSet(), {_address});
+    expect(device.sent, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('leaving the account or replacing the device invalidates a verified session', (t) async {
+    useIdentity('switching');
+    final account = _Account();
+    final old = Account.instance;
+    Account.instance = account;
+    addTearDown(() {
+      Account.instance = old;
+      account.dispose();
+    });
+    final selected = ValueNotifier(device);
+    addTearDown(selected.dispose);
+    await wallet.load();
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      ValueListenableBuilder(
+        valueListenable: selected,
+        builder: (_, current, _) => WalletEntry(wallet: wallet, device: current),
+      ),
+      state,
+    );
+    await press(t, 'wallet-enter-ledger');
+    await press(t, 'ledger-verify');
+    await press(t, 'ledger-verify');
+    final session = t.widget<WalletHome>(find.byType(WalletHome)).ledger!;
+    account.leaveAccount();
+    await settle(t);
+    expect(session.active(), isFalse);
+    expect(key('wallet-enter-own'), findsOneWidget);
+    await press(t, 'wallet-enter-ledger');
+    await press(t, 'ledger-verify');
+    selected.value = _Device();
+    await settle(t);
+    expect(key('ledger-preview-address'), findsNothing);
+    expect(key('wallet-enter-ledger'), findsOneWidget);
+    await close(t);
+  });
+
+  for (final removedBeforeTap in [true, false]) {
+    testWidgets('a built-in wallet removed ${removedBeforeTap ? 'before a tap' : 'while switching'} cannot open', (t) async {
+      await wallet.load();
+      final switching = _SwitchingWallet(wallet.own);
+      addTearDown(switching.dispose);
+      await pumpScreen(t, await loadSheet(t), WalletEntry(wallet: switching), state);
+      if (removedBeforeTap) switching.own = null;
+      await t.tap(key('wallet-enter-own'));
+      await settle(t);
+      expect(find.byType(WalletHome), findsNothing);
+      expect(find.text('Set up your Uplink wallet'), removedBeforeTap ? findsNWidgets(2) : findsOneWidget);
+      if (!removedBeforeTap) expect(find.text('Check the wallet address.'), findsOneWidget);
+      await close(t);
+    });
+  }
+
+  testWidgets('a plugin registration is passed to the selected wallet only after verification', (t) async {
+    late UsernameRegistrationReview review;
+    final done = Completer<void>();
+    final host = UsernameRegistrationHost(
+      bind: () =>
+          () => true,
+      present: (request) {
+        review = request;
+        return done.future;
+      },
+    );
+    addTearDown(done.complete);
+    expect(await host.register(['maya.chen']), isNotNull);
+    await wallet.load();
+    await pumpScreen(t, await loadSheet(t), WalletEntry(wallet: wallet, device: device, registration: review), state);
+    await press(t, 'wallet-enter-ledger');
+    await press(t, 'ledger-verify');
+    expect(find.byType(WalletUsernames), findsNothing);
+    await press(t, 'ledger-verify');
+    final page = t.widget<WalletUsernames>(find.byType(WalletUsernames));
+    expect(page.bulk, isTrue);
+    expect(page.registration, same(review));
+    expect(page.ledger!.address, _address);
+    expect(device.sent, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('back while connecting ignores a late pairing response', (t) async {
+    final switching = _SwitchingWallet(null);
+    addTearDown(switching.dispose);
+    await pumpScreen(t, await loadSheet(t), WalletEntry(wallet: switching), state);
+    await press(t, 'wallet-enter-connect');
+    expect(find.text('Connecting…'), findsOneWidget);
+    await t.tap(find.text('Back'));
+    await settle(t);
+    switching.pairing.complete();
+    await settle(t);
+    expect(key('wallet-enter-own'), findsOneWidget);
+    expect(find.byType(WalletHome), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('a rejected WalletConnect pairing can retry without reusing the old QR link', (t) async {
+    final peer = FakeWallet(relay)..approve = false;
+    await open(t);
+    await t.tap(find.byType(GlacierSwitch));
+    await settle(t);
+    expect(t.widget<GlacierSwitch>(find.byType(GlacierSwitch)).checked, isTrue);
+    await press(t, 'wallet-enter-connect');
+    final link = wallet.connectUri!;
+    peer.pair(link);
+    await t.pump();
+    await t.pump(const Duration(seconds: 4));
+    await settle(t);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.byType(WalletHome), findsNothing);
+    await t.tap(find.text('Try again'));
+    await settle(t);
+    expect(wallet.connectUri, startsWith('wc:'));
+    expect(wallet.connectUri, isNot(link));
+    expect(peer.requests, isEmpty);
+    await close(t);
+  });
+
   testWidgets('only explicit remember skips a later visit, and switching forgets it', (t) async {
     device.available = false;
     await open(t, phone: true);
@@ -169,6 +405,7 @@ void main() {
     await close(t);
     await open(t);
     expect(find.byType(WalletHome), findsOneWidget);
+    await press(t, 'wallet-home-place-balances');
     await press(t, 'wallet-switch');
     expect(key('wallet-enter-own'), findsOneWidget);
     expect(state.choice('wallet_entry', ''), '');
@@ -177,6 +414,7 @@ void main() {
   });
 
   testWidgets('Ledger verifies the selected account every visit, without touching the built-in address', (t) async {
+    useIdentity('remembered');
     await open(t);
     final own = wallet.own!.address;
     expect(device.previews, isEmpty);
@@ -315,6 +553,10 @@ void main() {
     await press(t, 'wallet-enter-peer');
     expect(wallet.usingOwn, isFalse);
     expect(t.widget<WalletHome>(find.byType(WalletHome)).ledger, isNull);
+    await wallet.useOwn(true);
+    await settle(t);
+    expect(key('wallet-enter-own'), findsOneWidget);
+    expect(find.byType(WalletHome), findsNothing);
     expect(device.previews, isEmpty);
     await close(t);
   });
