@@ -573,7 +573,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
 
   /// The account changed: drawn again only where it has ended on this device.
   void _accountChanged() {
-    if (mounted && Account.instance.ended) setState(() {});
+    if (mounted && Account.instance.stopped) setState(() {});
   }
 
   @override
@@ -774,7 +774,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     }
     // An iPhone of its own starts with a username (lib/standalone/welcome.dart); it is never asked to be the
     // default for texts.
-    if (Sms.standalone && Account.instance.ended) return const RestartScreen();
+    if (Sms.standalone && Account.instance.stopped) return const RestartScreen();
     if (Sms.standalone && Me.instance.username == null) return StandaloneWelcome(onDone: () => setState(() {}));
     // Wait for startup before requesting the username on a new Android install.
     final app = AppState.of(context);

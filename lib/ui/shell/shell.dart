@@ -925,7 +925,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       if (!StoreBuild.on && StardustHere.spends && StardustChain.mainnet && !Sms.remote) {
         _launchReminder = StardustLaunchReminder(
           app: AppState.of(context),
-          ready: () => mounted && _showing != 'wallet' && Account.instance.signedIn && !Account.instance.ended &&
+          ready: () => mounted && _showing != 'wallet' && Account.instance.signedIn && !Account.instance.stopped &&
               !AppLock.instance.locked && Voice.instance.session == null && ModalRoute.of(context)?.isCurrent == true &&
               WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
               !Keys.typing,
@@ -935,7 +935,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         );
       }
       final intro = core.pageIntro((
-        returning: returning, started: Me.instance.started, ended: Account.instance.ended, phone: Sms.followsPhone,
+        returning: returning, started: Me.instance.started, ended: Account.instance.stopped, phone: Sms.followsPhone,
         locked: AppLock.instance.locked, calling: Voice.instance.session != null, current: ModalRoute.of(context)?.isCurrent == true,
         resumed: WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
       ));

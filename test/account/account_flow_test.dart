@@ -942,12 +942,19 @@ void main() {
     test('a device that can\'t start again by itself shows only that it is to be opened again', () async {
       final (phone, _) = await made();
       final iphone = _Stuck(accounts, handles);
-      await iphone.account.finish(await iphone.account.signInWithPassword('maya', 'correct horse battery'));
+      var signInTold = 0;
+      iphone.account.addListener(() => signInTold++);
+      expect(await iphone.account.finish(await iphone.account.signInWithPassword('maya', 'correct horse battery')), isFalse);
+      expect(iphone.account.needsRestart, isTrue);
+      expect(iphone.account.stopped, isTrue);
+      expect(iphone.account.ended, isFalse, reason: 'signed in, not wiped: RestartScreen shows the sign-in wording');
+      expect(signInTold, greaterThan(0));
       await phone.account.removeDevice((await phone.account.devices()).firstWhere((d) => !d.here).id);
       var told = 0;
       iphone.account.addListener(() => told++);
       await iphone.account.check();
       expect(iphone.account.ended, isTrue);
+      expect(iphone.account.stopped, isTrue);
       expect(told, greaterThan(0));
     });
   });

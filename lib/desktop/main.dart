@@ -105,6 +105,8 @@ import 'review_sync.dart';
 import 'ui/link_offer.dart';
 import '../l10n/words.dart';
 import '../net/tunnel/tunnel.dart' show Tunnel, TunnelHttpOverrides;
+import '../stardust/stardust_v2.dart';
+import '../store_build.dart';
 import '../ui/motion/motion.dart' show ThemeWash;
 
 /// How long a window's size stands still before the theme is worked out for it. Null in a test that sizes a window
@@ -428,6 +430,11 @@ Future<VoidCallback> startDesktopServices(
   final peopleUp = Future.wait<void>(local).then<void>((_) {}, onError: (Object error) {
     debugPrint('Desktop conversation startup failed: $error');
   });
+  if (!StoreBuild.on && (alone || own != null)) {
+    // Stardust on chain (lib/stardust/stardust_v2.dart): the Uplink wallet links itself once the relay says the chain is
+    // the only ledger, and spends by signature are followed to the end.
+    StardustV2.instance.watch();
+  }
   late final Future<void> networksUp, inboxUp;
   for (final service in schedule.connect) {
     switch (service) {
@@ -987,7 +994,7 @@ class _DeskHomeState extends State<DeskHome> {
       builder: (context, _) {
         final choice = core.deskDestination((
           phase: link.attempt?.phase, phone: link.phone != null, standalone: Sms.standalone, paired: Sms.paired,
-          own: Sms.ownNetwork, signedIn: Account.instance.signedIn, offered: _accountOffered, ended: Account.instance.ended,
+          own: Sms.ownNetwork, signedIn: Account.instance.signedIn, offered: _accountOffered, ended: Account.instance.stopped,
           texts: Sms.phoneTexts, named: Me.instance.username != null,
         ));
         if (choice.dismiss) WidgetsBinding.instance.addPostFrameCallback((_) => link.pairingShown());
