@@ -137,7 +137,7 @@ import '../../chat/scheduled.dart' show ScheduleTarget;
 import '../../kit/picture_decode.dart';
 import '../../plugins/plugin_sync.dart';
 import '../../l10n/words.dart';
-import '../../chat/typing.dart' show BusyLine;
+import '../../chat/typing.dart' show BusyLine, TypingQuill, typingWords;
 import '../chat/text_select_gestures.dart';
 
 /// The screens of the inbox of other networks (lib/inbox): a chat's row in the list, the chat itself, signing in, and
@@ -200,8 +200,18 @@ class InboxChatRow extends StatelessWidget {
       onPointerDown: (_) => network?.messagesOf(chat.id),
       child: ConversationRow(
         conversation: c, selected: selected, badge: badge,
-        nameBadge: network is MergedChats ? mergedBadge(context, chat.id) : null,
-        typing: network == null ? null : SidebarTyping.workspace(network, chat.id),
+        nameBadge: network is MergedChats
+            ? mergedBadge(context, chat.id)
+            : chat.channel
+                ? Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 5),
+                    child: Semantics(
+                      label: 'Channel'.t,
+                      child: AppIcon(Lucide.megaphone, key: const ValueKey('channel-icon'), size: 13, color: context.tokens.color('app-ink-3')),
+                    ),
+                  )
+                : null,
+        typing: network == null ? null : SidebarTyping.inbox(network, chat.id),
         onPress: onPress, onLongPress: onLongPress ?? onPress,
         onSecondary: onMenu ?? onLongPress ?? () {},
       ),
@@ -508,7 +518,7 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
   }
 
   VoidCallback? _reactionImage(InboxMessage m) {
-    if (!_n.canSendFiles || !_n.canSendEmoji || !workspaceCanWrite(_n, widget.chatId) || !mcpImagesEnabled(context)) return null;
+    if (!_n.canSendFiles || !_n.canSendEmoji || !workspaceCanWrite(_n, widget.chatId, fallback: widget.fallback) || !mcpImagesEnabled(context)) return null;
     final chat = (_n, widget.chatId);
     return () {
       if (mounted && chat == (_n, widget.chatId)) _composer.currentState?._createImage(McpImageKind.reaction, m);
@@ -564,7 +574,7 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
   void _prepareRows() {
     final messages = _n.shownMessages(widget.chatId);
     prepareInboxWords(_n, messages);
-    final threads = _n.threadsIn(widget.chatId), writable = workspaceCanWrite(_n, widget.chatId);
+    final threads = _n.threadsIn(widget.chatId), writable = workspaceCanWrite(_n, widget.chatId, fallback: widget.fallback);
     _menus.update(messages.map((m) => (m.rowId, _inboxMessageFacts(
       _n, widget.chatId, m, writable: writable, reply: true, thread: threads, edit: true,
     ))));
@@ -719,6 +729,7 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
   void _chatMenu(BuildContext context, Tokens t) {
     final chat = _n.chatById(widget.chatId) ?? widget.fallback;
     final group = chat?.group ?? false;
+    final channel = chat?.channel ?? false;
     final merged = _n is MergedChats;
     final channelTitle = t.graphite && workspacesOf(_n)?.channelOf(widget.chatId) != null;
     if (channelTitle) {
@@ -731,10 +742,10 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
       if (chat != null) ?ChatSearch.inbox(context, _n, chat, jump: _jump),
       ?jumpToLatest(_scroll),
       if (merged) Choice('Linked chats…', Lucide.link, () => showMergedMenu(context, widget.chatId, title: chat?.title, jump: _jump, reading: _linkedReading))
-      else if (group) ...[
+      else if (group && !channel) ...[
         Choice('Group details', Lucide.info, () => showGroupDrawer(context, _n, widget.chatId)),
         if (_n.listsGroupMembers) Choice('Members', Lucide.users, () => showGroupMembers(context, _n, widget.chatId, title: chat?.title ?? _n.name, photo: chat?.avatar)),
-      ] else if (chat != null && !chat.service) ...[
+      ] else if (!group && chat != null && !chat.service) ...[
         if (_n.hasProfiles) Choice('View profile', Lucide.userRound, () => showProfile(context, ProfileSubject.on(_n, id: widget.chatId, name: chat.title))),
         if (_n.canBlock) Choice('Contact actions', Lucide.userRound, () => showPersonBlock(context, BlockTarget.network(_n, widget.chatId, chat.title))),
       ],
@@ -752,12 +763,12 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
     return (
       (
         helper?.accessRevoked(widget.chatId),
-        chat?.id, chat?.title, chat?.avatar, chat?.group, chat?.service,
+        chat?.id, chat?.title, chat?.avatar, chat?.group, chat?.channel, chat?.canSend, chat?.adminsWrite, chat?.service,
         chat != null && linkable(chat),
         _n.id, _n.name, _n.state, _n.error, _n.account, _n.listsGroupMembers, _n.hasProfiles, _n.canBlock,
       ),
       (
-        workspaceCanWrite(_n, widget.chatId),
+        workspaceCanWrite(_n, widget.chatId, fallback: widget.fallback),
         ws?.id, w?.kindOf(widget.chatId), w?.offers(WorkspaceFeature.people), w?.offers(WorkspaceFeature.pins),
         ch?.name, ch?.members, ch?.member, ch?.archived, ch?.private, ch?.topic,
         helper?.threadOrigin(widget.chatId),
@@ -783,13 +794,17 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
           return const GhostPage(title: 'Conversation', body: Center(child: Text('This conversation is no longer available.')));
         }
         final group = chat?.group ?? false;
+        final channel = chat?.channel ?? false;
+        final writable = workspaceCanWrite(_n, widget.chatId, fallback: widget.fallback);
+        final inWorkspace = workspacesOf(_n)?.workspaceOf(widget.chatId) != null;
+        final isWorkspaceChannel = workspacesOf(_n)?.channelOf(widget.chatId) != null;
         // The window is named for the chat while it is open (lib/ui/shell/window_title.dart).
         // What the name brings up, held down or pressed with a mouse's other button: a group's drawer, or one to one
         // Block or Unblock, on the network itself (lib/ui/people/blocking.dart).
         // One person's chats put together (lib/inbox/merged_chats.dart): each chat on its own, linked or let go.
         final merged = _n is MergedChats;
-        final channelTitle = t.graphite && workspacesOf(_n)?.channelOf(widget.chatId) != null;
-        final menuTitle = channelTitle || (t.graphite && group && !merged);
+        final channelTitle = t.graphite && isWorkspaceChannel;
+        final menuTitle = channelTitle || (t.graphite && group && !channel && !merged);
         void chatMenu() => _chatMenu(context, t);
         void openTitle(Offset anchor) {
           if (channelTitle) return showWorkspaceChannelMenu(context, _n, widget.chatId, anchor: anchor);
@@ -805,12 +820,12 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
                 HapticFeedback.mediumImpact();
                 showMergedMenu(context, widget.chatId, title: chat?.title, jump: _jump, reading: _linkedReading);
               }
-            : chat?.group == true
+            : group && !channel
             ? () {
                 HapticFeedback.mediumImpact();
                 showGroupDrawer(context, _n, widget.chatId);
               }
-            : chat != null && !chat.service && _n.canBlock
+            : !group && chat != null && !chat.service && _n.canBlock
                 ? () {
                     HapticFeedback.mediumImpact();
                     showPersonBlock(context, BlockTarget.network(_n, widget.chatId, chat.title));
@@ -844,7 +859,7 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
               draft: () => _composer.currentState?.workspaceDraft,
               insert: (before, text) => _composer.currentState?.insertWorkspaceDraft(before, text) ?? false),
             // A group's people, in a drawer (lib/ui/inbox/group_members.dart); its details and rules stay behind the name.
-            if (group && !merged && _n.listsGroupMembers)
+            if (group && !channel && !merged && _n.listsGroupMembers)
               IconTap(key: const ValueKey('group-members'), icon: Lucide.users, label: 'Members', onPressed: () => showGroupMembers(context, _n, widget.chatId, title: chat?.title ?? _n.name, photo: chat?.avatar)),
             // Linking this chat to the same person's elsewhere, or the linked chats of a merged one.
             if (merged) ...[
@@ -877,6 +892,17 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
                 if (merged)
                   Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: title),
                     ?mergedBadge(context, widget.chatId, held: _composer.currentState?._editAt ?? _composer.currentState?._held)])
+                else if (channel)
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(child: title),
+                    Padding(
+                      padding: EdgeInsetsDirectional.only(start: t.space(1) + 2),
+                      child: Semantics(
+                        label: 'Channel'.t,
+                        child: AppIcon(Lucide.megaphone, key: const ValueKey('chat-channel-icon'), size: 14, color: t.color('app-ink-3')),
+                      ),
+                    ),
+                  ])
                 else
                   title,
                 // One to one: whether they are on now, or when they were, where the network says (Telegram does).
@@ -887,7 +913,7 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
                     final seen = chat?.group == true ? null : _n.presenceOf(widget.chatId)?.words();
                     // A merged chat says every place it is on.
                     final where = merged ? [for (final m in MergedChats.instance.membersOf(widget.chatId)) MergedChats.placeName(m.address).t].join(' · ') : _n.name;
-                    return chat?.group == true ? (workspacesOf(_n)?.workspaceOf(widget.chatId)?.name ?? '${_n.name} group') : (seen == null ? where : '$where · $seen');
+                    return chat?.group == true ? (workspacesOf(_n)?.workspaceOf(widget.chatId)?.name ?? (channel ? '${_n.name} channel' : '${_n.name} group')) : (seen == null ? where : '$where · $seen');
                   },
                   builder: (context, words) => Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                 ),
@@ -916,7 +942,35 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
                   },child:const Text('Back to original'))),
               // Who is at work on an answer here (Claude, on its tasks).
               InboxBusyLine(network: _n, chatId: widget.chatId),
-              if (workspaceCanWrite(_n, widget.chatId)) InboxComposer(key: _composer, jump: _jump, network: _n, chatId: widget.chatId, title: chat?.title ?? _n.name,
+              if (!isWorkspaceChannel && !writable)
+                Padding(
+                  key: const ValueKey('inbox-read-only'),
+                  padding: EdgeInsets.symmetric(vertical: t.space(2)),
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    AppIcon(channel ? Lucide.megaphone : Lucide.lock, size: 14, color: t.color('app-ink-3')),
+                    SizedBox(width: t.space(1) + 2),
+                    Flexible(
+                      child: Text(
+                        chat?.adminsWrite == true ? 'Only admins can post here'.t : 'You can\'t write in this chat.'.t,
+                        textAlign: TextAlign.center,
+                        style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
+                      ),
+                    ),
+                  ]),
+                ),
+              if (!isWorkspaceChannel && writable && chat?.adminsWrite == true)
+                Padding(
+                  key: const ValueKey('inbox-read-only-admin'),
+                  padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), t.space(1)),
+                  child: Row(children: [
+                    AppIcon(Lucide.megaphone, size: 13, color: t.color('app-ink-3')),
+                    SizedBox(width: t.space(1) + 2),
+                    Expanded(child: Tr('Only admins can post here', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
+                  ]),
+                ),
+              if (!inWorkspace && writable && _n is! ClaudeNetwork)
+                _InboxTypingLine(network: _n, chatId: widget.chatId),
+              if (writable) InboxComposer(key: _composer, jump: _jump, network: _n, chatId: widget.chatId, title: chat?.title ?? _n.name,
                   draft: widget.draft, validateDraft: widget.validateDraft),
             ]),
           ),
@@ -3707,8 +3761,17 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _suggest();
     final typing = _text.text.isNotEmpty;
     if (!typing) _starterPrefix = null;
-    // Said on the network as it is written, where it says who is typing (a workspace's chat; lib/inbox/workspaces.dart).
-    if (typing && _editing == null && _replying==null) workspacesOf(_n)?.typing(widget.chatId);
+    // Said on the network as it is written, where it says who is typing.
+    if (typing && _editing == null && _replying == null) {
+      if (_merged != null) {
+        final to = _writingAt;
+        if (to?.network case final n? when workspaceCanWrite(n, to!.endpoint.place.chat)) {
+          n.typing(to.endpoint.place.chat);
+        }
+      } else if (workspaceCanWrite(_n, widget.chatId)) {
+        _n.typing(widget.chatId);
+      }
+    }
     _look();
   }
 
@@ -4489,6 +4552,45 @@ class _InboxBusyLineState extends State<InboxBusyLine> {
           }
           // In a thread, Stop is in the box itself (InboxComposer's send), not on this line too.
           return BusyLine(words: words, live: live, onStop: stop ? () => widget.network.stopIn(widget.chatId, thread: widget.thread) : null);
+        },
+      );
+}
+
+/// Over a non-workspace chat's box: who is typing there, as its network says ([InboxNetwork.typingIn]).
+/// Its single-line height is kept while nobody types so the messages above stay still as people begin and stop.
+class _InboxTypingLine extends StatelessWidget {
+  const _InboxTypingLine({required this.network, required this.chatId});
+  final InboxNetwork network;
+  final String chatId;
+
+  @override
+  Widget build(BuildContext context) => Told<String>(
+        listenable: network.changesFor(chatId),
+        of: () => typingWords(network.typingIn(chatId)),
+        builder: (context, words) {
+          final t = context.tokens;
+          final ink = t.color('app-ink-3');
+          final row = Row(children: [
+            if (words.isNotEmpty) ...[
+              TypingQuill(color: ink),
+              SizedBox(width: t.space(1) + 2),
+            ],
+            Expanded(
+              child: Text(
+                words.isEmpty ? '\u00a0' : words,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: pageText(t, t.fontSize('xs'), color: ink),
+              ),
+            ),
+          ]);
+          return Padding(
+            key: const ValueKey('inbox-typing'),
+            padding: EdgeInsetsDirectional.only(bottom: t.space(1), start: t.space(1)),
+            child: words.isEmpty
+                ? ExcludeSemantics(child: row)
+                : Semantics(liveRegion: true, label: words, child: ExcludeSemantics(child: row)),
+          );
         },
       );
 }

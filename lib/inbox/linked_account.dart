@@ -548,6 +548,9 @@ abstract class LinkedAccount extends InboxNetwork {
     flag: flagOf(c),
     muted: c.muted,
     listed: c.listed,
+    channel: c.channel,
+    canSend: c.canSend,
+    adminsWrite: c.adminsWrite,
   );
 
   /// A message as the screens have it.
@@ -680,6 +683,14 @@ abstract class LinkedAccount extends InboxNetwork {
   Future<void> read(List<String> chats, LinkedReading how) async {
     if (isUp && chats.isNotEmpty) await core.linkedRead(network: there!, chats: chats, how: how);
   }
+
+  @override
+  Future<void> typing(String chatId) async {
+    if (isUp) tell(core.linkedTyping(there!, chatId));
+  }
+
+  @override
+  List<String> typingIn(String chatId) => [for (final who in rows[chatId]?.typing ?? const <String>[]) who.isEmpty ? 'Someone' : who];
 
   // --- sending ------------------------------------------------------------------------------------------------------
 

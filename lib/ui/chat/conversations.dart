@@ -2131,7 +2131,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                         Choice(pinned ? 'Unpin' : 'Pin', pinned ? Lucide.pinOff : Lucide.pin, () => _pinChat(network, chat)),
                         Choice(widget.archived ? 'Unarchive' : 'Archive', widget.archived ? Lucide.archiveRestore : Lucide.archive, () => _archiveChat(network, chat)),
                         Choice('Hide chat'.t, Lucide.eyeOff, () => hideChats(context, [chat])),
-                        if (chat.group) Choice('Group details', Lucide.users, () => showGroupDrawer(context, network, chat.id)),
+                        if (chat.group && !chat.channel) Choice('Group details', Lucide.users, () => showGroupDrawer(context, network, chat.id)),
                         // One person's chats as one (lib/ui/chat/merged_chat_ui.dart): linked from here, or let go.
                         if (network is MergedChats) Choice('Linked chats…', Lucide.link, () => showMergedMenu(context, chat.id, title: chat.title)),
                         if (linkable(chat)) combineChoice(context, chatAddressOf(network, chat), chat.title),
@@ -2443,6 +2443,9 @@ class ChatsSeen {
           a.avatar != b.avatar ||
           a.lastFromMe != b.lastFromMe ||
           a.group != b.group ||
+          a.channel != b.channel ||
+          a.canSend != b.canSend ||
+          a.adminsWrite != b.adminsWrite ||
           a.pinned != b.pinned ||
           a.muted != b.muted ||
           a.service != b.service ||

@@ -1006,6 +1006,26 @@ class MergedChats extends InboxNetwork {
   }
 
   @override
+  Future<void> typing(String chatId) async {
+    final to = destination(chatId);
+    final n = to?.network;
+    if (n != null) await n.typing(to!.endpoint.place.chat);
+  }
+
+  @override
+  List<String> typingIn(String chatId) {
+    final names = <String>[];
+    for (final m in membersOf(chatId)) {
+      final n = m.network;
+      if (n == null) continue;
+      for (final who in n.typingIn(m.chatId)) {
+        if (!names.contains(who)) names.add(who);
+      }
+    }
+    return names;
+  }
+
+  @override
   InboxPresence? presenceOf(String id) {
     final all = [for (final m in membersOf(id)) ?m.network?.presenceOf(m.chatId)];
     final index = core.mergedActive([for (final p in all) (online: p.online, seen: p.lastSeen?.microsecondsSinceEpoch)]);

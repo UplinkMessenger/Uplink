@@ -80,7 +80,7 @@ class _Chats extends FakeNetwork {
   InboxState get state => now;
   @override
   String? get account => as;
-  void typing(String chat) => tellAside(() => notifyChat(chat));
+  void someoneTyping(String chat) => tellAside(() => notifyChat(chat));
 
   /// Each chat takes as long to read as the search reads at a time, so it reads one of them every 4 ms however quick
   /// the machine is.
@@ -219,7 +219,7 @@ void main() {
       final n = _Chats('telegram', 'Telegram', [], {})..listStore = AppState();
       expect(await during(n, n.notifyListeners), change);
       expect(await during(n, () => n.notifyChat('c1')), change);
-      expect(await during(n, () => n.typing('c1')), aside);
+      expect(await during(n, () => n.someoneTyping('c1')), aside);
       expect(await during(n, () => n.archive('c1', true)), change);
       expect(await during(n, () => n.deleteChat('c2')), change);
       expect(await during(n, () => n.block('c3', name: 'Person 3')), change);
@@ -233,9 +233,9 @@ void main() {
       }
 
       n.addListener(read);
-      expect(await during(n, () => n.typing('c1')), change);
+      expect(await during(n, () => n.someoneTyping('c1')), change);
       n.removeListener(read);
-      expect(await during(n, () => n.typing('c1')), aside);
+      expect(await during(n, () => n.someoneTyping('c1')), aside);
     });
 
     for (final (service, team, chat) in [(slackService, 'T1', 'T1-D1'), (discordService, '100', 'guild:100:1')]) {
@@ -261,7 +261,7 @@ void main() {
       });
     }
 
-    test('Signal, WhatsApp, Matrix and Telegram: a message and a block; of someone typing they say nothing', () async {
+    test('Signal, WhatsApp, Matrix and Telegram: a message and a block; someone typing is told aside', () async {
       final s = sig.FakeHelper()..linked = true, w = wa.FakeHelper()..linked = true, td = FakeTd();
       final x = mx.FakeHelper()
         ..status = mx.signedIn
@@ -320,7 +320,8 @@ void main() {
         expect(n.state, InboxState.ready, reason: n.name);
         expect(await during(n, message), change, reason: n.name);
         expect(n.messagesOf(chat).last.text, 'Hello', reason: n.name);
-        expect(await during(n, typing), nothing, reason: n.name);
+        expect(await during(n, typing), aside, reason: n.name);
+        expect(n.typingIn(chat), isNotEmpty, reason: n.name);
         expect(await during(n, () => n.block(chat, name: 'Jo')), change, reason: n.name);
       }
     });
@@ -478,7 +479,7 @@ void main() {
       expect(chosen(t), first);
       await down(t);
       expect(chosen(t), last);
-      final typing = await during(t, () => network.typing('c7'));
+      final typing = await during(t, () => network.someoneTyping('c7'));
       perf('sources1', 'messages gone through again as someone types in a chat, a word being searched for in 200 chats of 30 messages', typing.read, 'messages', most: 0); // 6,000 before
       perf('sources1', 'the fewest of the 2 rows found left on the screen in any frame while that was taken in', typing.least, 'rows', least: 2); // 1 before
       perf('sources1', 'times the row chosen with the arrow key gave way to another by itself for it', typing.lost, 'times', most: 0); // 1 before
@@ -553,7 +554,7 @@ void main() {
       await type(t, 'petals', ['msg:inbox:telegram:c1:m0', file]);
       await down(t);
       expect(chosen(t), file);
-      final typing = await during(t, () => network.typing('c7'));
+      final typing = await during(t, () => network.someoneTyping('c7'));
       perf('sources1', 'times a file of My files chosen in the search gave way to another row by itself as someone typed in a chat', typing.lost, 'times', most: 0); // 1 before
       expect(rows(), ['msg:inbox:telegram:c1:m0', file]);
       expect(chosen(t), file);
@@ -573,7 +574,7 @@ void main() {
       await still(t);
       expect(digest(), 1);
       final read = network.given;
-      network.typing('c7');
+      network.someoneTyping('c7');
       await still(t);
       perf('sources1', 'messages gone through again by a rule for new messages, the search shut, as someone types in a chat (31 chats of 30 newer than the rule)', network.given - read, 'messages', most: 0); // 930 before
       expect(digest(), 1);
@@ -796,7 +797,7 @@ void main() {
       var wrong = 0;
       final opened = <String?>[];
       for (final news in <void Function()>[
-        () => network.typing('c7'),
+        () => network.someoneTyping('c7'),
         () => say(5, 'fresh', 'Nothing of the kind'),
         () => unawaited(network.block('c199', name: 'Person 199')),
       ]) {
@@ -1022,13 +1023,13 @@ void main() {
         ('held back', (on) => InboxNetwork.holding = on ? (n) => identical(n, network) ? held : const {} : null),
       ]) {
         put(true);
-        other.typing('x');
+        other.someoneTyping('x');
         await t.pump(const Duration(milliseconds: 301));
         expect(rows(), isNot(contains(last)), reason: what);
         await still(t);
         expect(rows(), [first], reason: what);
         put(false);
-        other.typing('x');
+        other.someoneTyping('x');
         await still(t);
         expect(rows(), [first, last], reason: 'no longer $what');
       }

@@ -827,6 +827,12 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Sends [text] into the thread of [chatId] that hangs from the message [rootId], begun where it has none yet.
   Future<void> replyInThread(String chatId, String rootId, String text) => reply(chatId, rootId, text);
 
+  /// Tells the network this account is typing in [chatId]; nothing where it has no typing signal.
+  Future<void> typing(String chatId) async {}
+
+  /// Who else is typing in [chatId] now, by name; empty where none or unsupported.
+  List<String> typingIn(String chatId) => const [];
+
   /// Who is at work on an answer in [chatId], or in its thread that hangs from [thread], said over its box: [words],
   /// with dots as someone typing has where [live] (the Claude chat's, while Claude works on a task); null where nobody
   /// is.

@@ -1404,10 +1404,11 @@ class WorkspaceChatBar extends StatelessWidget {
 }
 
 /// Whether the composer of [chatId] can be written in: not a channel this account is not in, nor an archived one, nor
-/// one it may only read.
-bool workspaceCanWrite(InboxNetwork n, String chatId) {
+/// a channel or read-only chat it may only read.
+bool workspaceCanWrite(InboxNetwork n, String chatId, {InboxChat? fallback}) {
   final ch = workspacesOf(n)?.channelOf(chatId);
-  return core.workspaceWrite(ch == null ? null : linkedWorkspaceChannel(ch));
+  if (ch != null) return core.workspaceWrite(linkedWorkspaceChannel(ch));
+  return (n.chatById(chatId) ?? fallback)?.canSend ?? true;
 }
 
 /// A slowmode's wait in words: "10 seconds", "5 minutes", "1 hour".

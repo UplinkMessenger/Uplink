@@ -197,7 +197,7 @@ void main() {
     expect(tg.account, '@matt');
     expect(td.types, contains('loadChats'));
 
-    // Three chats: a person, a group, and a channel, which can't be written in and so is left out.
+    // Three chats: a person, a group, and a broadcast channel (shown as read-only unless the account may post).
     td.say({'@type': 'updateUser', 'user': {'id': 7, 'first_name': 'Jo', 'last_name': 'Park'}});
     for (final (id, title, type, order) in [
       (10, 'Jo Park', {'@type': 'chatTypePrivate', 'user_id': 7}, '300'),
@@ -219,10 +219,26 @@ void main() {
       });
     }
     await settle();
-    expect(tg.chats.map((c) => c.title), ['Jo Park', 'Weekend crew']);
-    expect(tg.chats.first.unread, 2);
-    expect(tg.chats.last.group, isTrue);
+    expect(tg.chats.map((c) => c.title).toSet(), {'Jo Park', 'Weekend crew', 'News'});
+    expect(tg.chatById('10')!.unread, 2);
+    expect(tg.chatById('20')!.group, isTrue);
+    expect(tg.chatById('20')!.channel, isFalse);
+    expect(tg.chatById('20')!.canSend, isTrue);
+    final channel = tg.chatById('30')!;
+    expect((channel.group, channel.channel, channel.canSend, channel.adminsWrite), (true, true, false, true));
     expect(tg.unreadChats, 1);
+
+    // An admin with posting rights can post in the channel while adminsWrite stays true.
+    td.say({
+      '@type': 'updateSupergroup',
+      'supergroup': {
+        'id': 3,
+        'is_channel': true,
+        'status': {'@type': 'chatMemberStatusAdministrator', 'rights': {'can_post_messages': true}},
+      },
+    });
+    await settle();
+    expect((tg.chatById('30')!.canSend, tg.chatById('30')!.adminsWrite), (true, true));
     tg.dispose();
   });
 

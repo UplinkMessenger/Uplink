@@ -51,6 +51,7 @@ core.LinkedChat noticeChat(InboxChat c, {int? at}) => (
   id: c.id, title: c.title, at: at ?? c.date.millisecondsSinceEpoch, said: c.snippet, kind: null,
   unread: c.unread, group: c.group, picture: c.avatar, fromMe: c.lastFromMe, muted: c.muted,
   pinned: c.pinned, archived: false, listed: c.listed, invite: false, service: c.service, stranger: c.stranger, cold: c.cold, flag: c.flag,
+  channel: c.channel, canSend: c.canSend, adminsWrite: c.adminsWrite,
 );
 
 String? _scamOf(InboxChat chat) {
