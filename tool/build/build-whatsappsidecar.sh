@@ -1,13 +1,13 @@
 #!/bin/sh
 # Builds the WhatsApp helper (AGPL-3.0-only, on whatsmeow, MPL-2.0):
 #   build/whatsapp-sidecar/mac/whatsapp-sidecar             Apple silicon
+#   build/whatsapp-sidecar/linux/whatsapp-sidecar           Linux x86-64
 #   build/whatsapp-sidecar/android/libwhatsappsidecar.so    the phone's (an executable named as a library, as libsignalsidecar.so is)
-# whatsmeow is pure Go; only SQLite (mattn/go-sqlite3) is C, built by cgo with the system compiler on a Mac and the
+# whatsmeow is pure Go; only SQLite (mattn/go-sqlite3) is C, built by cgo with the system compiler on a Mac or Linux and the
 # NDK's clang for the phone. It uses the Go libsignal module and needs no Rust or C++ library.
 #
-# WhatsApp is not yet in a release, so the phone's copy goes to build/, not android/.../jniLibs, which would pack it
-# into every APK; `android --ship` puts it there for a build that is to carry it.
-# Usage: tool/build/build-whatsappsidecar.sh [mac|android] [--ship]
+# Android builds go to build/ unless --ship is given to include them in the APK.
+# Usage: tool/build/build-whatsappsidecar.sh [mac|linux|android] [--ship]
 set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out="$root/build/whatsapp-sidecar"
@@ -17,6 +17,11 @@ if [ "$want" = mac ]; then
   mkdir -p "$out/mac"
   (cd "$root/native/bridges/whatsapp" && CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build $flags -o "$out/mac/whatsapp-sidecar" .)
   echo "ok $out/mac/whatsapp-sidecar"
+fi
+if [ "$want" = linux ]; then
+  mkdir -p "$out/linux"
+  (cd "$root/native/bridges/whatsapp" && CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -buildvcs=false $flags -o "$out/linux/whatsapp-sidecar" .)
+  echo "ok $out/linux/whatsapp-sidecar"
 fi
 if [ "$want" = android ]; then
   sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}

@@ -14,6 +14,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -30,7 +31,10 @@ import 'helper_pins.g.dart';
 /// One helper as this build asks for it: the file's name, the version of its source it was built from, and what the
 /// file must be.
 class HelperPin {
-  const HelperPin({required this.file, required this.version, required this.sha256, required this.bytes});
+  const HelperPin({required this.file, required this.version, required this.sha256, required this.bytes, this.bundledPath});
+
+  /// Read-only package file. Its expected digest and size are compiled into the app.
+  final String? bundledPath;
 
   /// The file's name as it is kept and run: 'signal-sidecar', 'whatsapp-sidecar.exe', 'libtdjson.dylib'.
   final String file;
@@ -41,6 +45,30 @@ class HelperPin {
   /// The file's SHA-256, 64 hex digits in lower case, and its size in bytes.
   final String sha256;
   final int bytes;
+}
+
+/// Until a Linux helper is published separately, the package carries that build's copy and its papers.
+/// The manifest comes from the compiler, never from a file beside the executable.
+Map<String, HelperPin> linuxBundlePins(String manifest, Directory bundle) {
+  if (manifest.isEmpty) return const {};
+  final pins = <String, HelperPin>{};
+  for (final entry in jsonDecode(manifest) as List) {
+    if (entry case {'name': final String name, 'version': final String version, 'sha256': final String sha, 'bytes': final int bytes}) {
+      if (!const {'signal', 'whatsapp', 'matrix'}.contains(name) || !RegExp(r'^[0-9a-f]{64}$').hasMatch(sha) || bytes <= 0) continue;
+      final file = '$name-sidecar';
+      pins['linux-x64/$name'] = HelperPin(
+        file: file, version: version, sha256: sha, bytes: bytes, bundledPath: '${bundle.path}/data/helpers/$name/$sha/$file',
+      );
+    }
+  }
+  return pins;
+}
+
+Map<String, HelperPin> _devicePins() {
+  if (PlatformInfo.isAndroid) return androidPins();
+  const bundled = String.fromEnvironment('UPLINK_LINUX_HELPERS');
+  if (!PlatformInfo.isLinux || bundled.isEmpty) return helperPins;
+  return {...linuxBundlePins(bundled, File(PlatformInfo.resolvedExecutable).parent), ...helperPins};
 }
 
 /// The helpers built with this Android release, as tool/release/release.mjs names them to the build:
@@ -59,7 +87,7 @@ typedef HelperFetch = Future<void> Function(String url, String path, {int? most,
 class HelperStore extends ChangeNotifier {
   /// Nothing is read or fetched here: a test gives its own [pins], [root], [platform] and [fetch].
   HelperStore({Map<String, HelperPin>? pins, Directory? root, String? platform, String? base, HelperFetch? fetch})
-      : _pins = pins ?? (PlatformInfo.isAndroid ? androidPins() : helperPins),
+      : _pins = pins ?? _devicePins(),
         _root = root,
         _platform = platform,
         _base = base ?? '$backendUrl/helpers',
@@ -103,6 +131,7 @@ class HelperStore extends ChangeNotifier {
   String? _pathOf(String name) {
     final p = pin(name);
     if (p == null) return null;
+    if (p.bundledPath != null) return p.bundledPath;
     final s = PlatformInfo.pathSeparator;
     return '${root.path}$s$name$s${p.sha256}$s${p.file}';
   }
@@ -150,6 +179,18 @@ class HelperStore extends ChangeNotifier {
     final p = pin(name), path = _pathOf(name);
     if (p == null || path == null) return null;
     _errors.remove(name);
+    // Installed packages may belong to root. Never chmod, replace or delete a bundled file.
+    if (p.bundledPath != null) {
+      try {
+        if (await File(path).length() == p.bytes && await shaOfFile(path) == p.sha256) {
+          return _cancelled.contains(name) ? null : path;
+        }
+      } on FileSystemException {
+        // Missing and unreadable files both require the package to be restored.
+      }
+      _errors[name] = 'The installed helper is missing or damaged. Reinstall Uplink.';
+      return null;
+    }
     return AppCore.use((device) async {
       final core = device.running;
       var active = false;
