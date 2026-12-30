@@ -2,10 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show MethodChannel, SystemChannels;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/ui/people/collectible_names.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_usernames.dart';
+import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/username_book.dart';
 import 'package:ghost_messaging/wallet/username_chain.dart';
@@ -42,15 +46,29 @@ class _Wallet implements OwnWallet {
   void forget() => _own.forget();
 }
 
+class _Storage extends AppState {
+  bool full = false, unreadable = false;
+  @override
+  void set(String key, String value) {
+    if (full && key.startsWith('username_book_')) throw StateError('No space');
+    super.set(key, value);
+  }
+
+  @override
+  String choice(String key, String fallback) =>
+      unreadable && key.endsWith('_registration') ? 'incomplete' : super.choice(key, fallback);
+}
+
 class _Directory extends UsernameChain {
   final wallet = _Wallet();
   final identity = KeysSigner(NetKeys.fromScalar(Uint8List(32)..last = 1));
   final expires = DateTime.now().millisecondsSinceEpoch + 300000;
   final nonce = '0x${'7'.padLeft(64, '0')}';
   final requests = <Map>[];
-  final app = AppState()..setTheme('dark');
+  final app = _Storage()..setTheme('dark');
   int limit = 3, reads = 0, estimates = 0, sends = 0;
   bool active = true, short = false, pending = false, revert = false, drift = false;
+  bool refuseHold = false, receiptUnavailable = false;
   String? transaction;
   String get buyer => wallet.address.toLowerCase();
   UsernameBook get book => UsernameBook(app, identity.id, buyer);
@@ -65,11 +83,18 @@ class _Directory extends UsernameChain {
         'dir': reply,
         'limit': limit,
         'rows': [
-          for (final name in input['names']) {'name': name, 'status': name == 'takenname' ? 'taken' : 'available'},
+          for (final name in input['names'])
+            {'name': name, 'status': switch (name) {
+              'takenname' => 'taken',
+              'upgrade' => 'owned',
+              'unknown' => 'unknown',
+              _ => 'available',
+            }},
         ],
       });
     }
     expectSync(reply, 'premiumBatch');
+    if (refuseHold) throw const FormatException('Hold refused');
     expectSync(input['payer'], buyer);
     return jsonEncode({
       'ok': true,
@@ -111,6 +136,7 @@ class _Directory extends UsernameChain {
   @override
   Future<BatchConfirmation?> batchReceipt(UsernameBatchPin pin, core.BatchOrder order, String hash) async {
     expectSync(hash, transaction);
+    if (receiptUnavailable) throw TimeoutException('Receipt unavailable');
     expectSync(order.payer, core.walletAddress(buyer));
     expectSync(order.collection, core.walletAddress(UsernameChain.collection));
     expectSync(order.helper, core.walletAddress(_pin.helper));
@@ -210,6 +236,116 @@ void main() {
     await settle(tester);
     await tap(tester, 'bulk-check');
   }
+
+  testWidgets('pasting appends rows and refuses an oversized combined list without losing recipients', (tester) async {
+    await show(tester);
+    var clip = 'username,recipient\nmaya,$_recipient';
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') return {'text': clip};
+      return null;
+    });
+    await tester.enterText(find.byType(EditableText), 'luna');
+    await tester.tap(find.text('Paste list'));
+    await settle(tester);
+    String text() => tester.widget<EditableText>(find.byType(EditableText)).controller.text;
+    final saved = text();
+    expect(saved, 'username,recipient\nluna,\nmaya,$_recipient');
+    clip = 'other\n' * 31;
+    await tester.tap(find.text('Paste list'));
+    await settle(tester);
+    expect(find.textContaining('Use up to 32 names'), findsOneWidget);
+    expect(text(), saved);
+    expect(f.requests, isEmpty);
+  });
+
+  testWidgets('lookup refuses malformed CSV, invalid batch limits and a queue that fails to save', (tester) async {
+    await input(tester, 'username,recipient\nmaya,one,two');
+    expect(find.textContaining('Use up to 32 names'), findsOneWidget);
+    expect(f.requests, isEmpty);
+    f.limit = 4;
+    await tester.enterText(find.byType(EditableText), 'maya');
+    await settle(tester);
+    await tap(tester, 'bulk-check');
+    expect(find.textContaining('Couldn’t check these names'), findsOneWidget);
+    f.limit = 3;
+    f.app.full = true;
+    await tap(tester, 'bulk-check');
+    expect(f.requests, hasLength(2));
+    expect(find.textContaining('Couldn’t check these names'), findsOneWidget);
+    expect(_key('batch-reserve'), findsNothing);
+    expect(f.wallet.signatures, 0);
+  });
+
+  testWidgets('an unreadable pending registration blocks a second payment', (tester) async {
+    f.app.unreadable = true;
+    await show(tester);
+    expect(find.textContaining('Payment pending'), findsOneWidget);
+    expect(_key('bulk-check'), findsNothing);
+    expect(f.requests, isEmpty);
+  });
+
+  testWidgets('an owned name opens individually while an unknown answer cannot be reserved', (tester) async {
+    await input(tester, 'upgrade unknown');
+    expect(find.text('Upgrade separately'), findsOneWidget);
+    expect(find.text('Unavailable'), findsOneWidget);
+    expect(_key('batch-reserve'), findsNothing);
+    await tap(tester, 'batch-item-0');
+    final page = tester.widget<CollectibleNamesPage>(find.byType(CollectibleNamesPage));
+    expect(page.initialName, 'upgrade');
+    expect(page.queueOwner, same(f.purchase));
+    expect(f.wallet.signatures, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('cancelling a recipient edit and refusing a hold leave the quote unpaid', (tester) async {
+    await input(tester, 'maya');
+    await tap(tester, 'batch-item-0');
+    await tester.enterText(find.byType(EditableText), _recipient);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(f.book.destinations, isEmpty);
+    f.refuseHold = true;
+    await tap(tester, 'batch-reserve');
+    expect(find.textContaining('Couldn’t confirm the hold'), findsOneWidget);
+    expect(_key('batch-pay'), findsNothing);
+    expect(f.wallet.signatures, 0);
+  });
+
+  testWidgets('an expired quote requires a fresh availability check before signing', (tester) async {
+    final clock = AppCore.clock;
+    addTearDown(() => AppCore.clock = clock);
+    await input(tester, 'maya');
+    await tap(tester, 'batch-reserve');
+    expect(_key('batch-pay'), findsOneWidget);
+    AppCore.clock = () => DateTime.fromMillisecondsSinceEpoch(f.expires);
+    await tester.pump(const Duration(minutes: 6));
+    expect(_key('batch-pay'), findsNothing);
+    await tap(tester, 'batch-recheck');
+    expect(f.requests.last['dir'], 'premiumBatchLookup');
+    expect(f.wallet.signatures, 0);
+  });
+
+  testWidgets('receipt errors retain the submitted hash and only retry confirmation', (tester) async {
+    f.receiptUnavailable = true;
+    await input(tester, 'maya');
+    await tap(tester, 'batch-reserve');
+    await tap(tester, 'batch-pay');
+    expect(find.text('Waiting for both network confirmations.'), findsOneWidget);
+    expect(f.book.batchPending, isTrue);
+    String? opened;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method == 'openLink') opened = (call.arguments as Map)['url'] as String;
+      return true;
+    });
+    await tester.ensureVisible(find.text('View on MonadScan'));
+    await tester.tap(find.text('View on MonadScan'));
+    await settle(tester);
+    expect(opened, WalletChain.monad.txPage(f.transaction!));
+    f.receiptUnavailable = false;
+    await tap(tester, 'batch-refresh');
+    expect(f.book.known, {'maya'});
+    expect(f.sends, 1);
+  });
 
   testWidgets('a native list checks once and keeps every recipient, fee and refund tied to one signature', (tester) async {
     await input(tester, 'username,recipient\n@Maya,\nLuna,$_recipient\nskipname,\nsunlight,\ntakenname,');

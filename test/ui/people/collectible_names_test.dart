@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
@@ -9,6 +11,7 @@ import 'package:ghost_messaging/ui/people/username_payment.dart';
 import 'package:ghost_messaging/ui/people/username_steps.dart';
 import 'package:ghost_messaging/ui/people/username_editor.dart';
 import 'package:ghost_messaging/ui/people/collectible_names.dart';
+import 'package:ghost_messaging/ui/wallet/wallet_usernames.dart';
 import 'package:ghost_messaging/web/app.dart' show reservationFromFragment;
 import 'package:uplink_core/uplink_core.dart' as core;
 
@@ -18,12 +21,15 @@ class _Local implements LocalNameCheckout {
   @override
   List<String> get examples => ['mattmattmattmatt', 'Matt'];
   @override
-  Future<String?> receiptFor(String typed) async => null;
+  Future<String?> receiptFor(String typed) async => receipts[typed.toLowerCase()];
+  final receipts = <String, String>{};
+  bool offline = false;
   String? held;
   final minted = <String>[];
 
   @override
   Future<core.CollectibleStatus> ask(String typed, String op) async {
+    if (offline) throw StateError('Local chain stopped');
     final name = typed.toLowerCase();
     if (op == 'reserve') held = name;
     if (op == 'cancel') held = null;
@@ -231,6 +237,115 @@ void main() {
     }
     expect(requests, ['lookup', 'reserve', 'cancel']);
     expect(me.username, isNull);
+  });
+
+  testWidgets('local recovery verifies stored receipts and refreshes ownership on reload and hold expiry', (tester) async {
+    final local = _Local();
+    local.receipts['matt'] = '0x${'a' * 64}';
+    local.receipts['mattmattmattmatt'] = '0x${'b' * 64}';
+    local.minted.add('matt');
+    await open(tester, CollectibleNamesPage(initialName: 'Matt', local: local));
+    expect(find.text('@matt is in your local test wallet.'), findsOneWidget);
+    expect(find.textContaining('0xaaaaaaaa'), findsOneWidget);
+    expect(find.textContaining('0xbbbbbbbb'), findsNothing);
+    local.minted.add('mattmattmattmatt');
+    await tester.tap(find.text('@mattmattmattmatt'));
+    await settle(tester);
+    expect(find.textContaining('0xbbbbbbbb'), findsOneWidget);
+    local.offline = true;
+    final reload = tester.binding.reassembleApplication();
+    await settle(tester);
+    await reload;
+    expect(find.text('Check the local chain and try again.'), findsOneWidget);
+    local.offline = false;
+    local.minted.clear();
+    local.held = 'matt';
+    await tester.tap(find.text('@Matt'));
+    await settle(tester);
+    expect(find.text('Cancel reservation'), findsOneWidget);
+    local.held = null;
+    await tester.pump(const Duration(minutes: 11));
+    await settle(tester);
+    expect(find.text('@matt is available.'), findsOneWidget);
+  });
+
+  testWidgets('the profile shortcut offers the unnumbered spelling and opens batch registration', (tester) async {
+    ListPhone([]).install();
+    final me = Me.instance;
+    await me.start(MemoryMeStore(), ValueNotifier(0), () => null);
+    me.asking = (request) async => {...request, 'ok': true, 'name': 'maya#0003'};
+    addTearDown(() => me.asking = null);
+    await me.freeName(claim: 'maya');
+    await pumpScreen(tester, await loadSheet(tester), Builder(builder: (context) => Center(child: collectibleNamesRow(context))), AppState());
+    expect(find.text('Get @maya without the number'), findsOneWidget);
+    await tester.tap(find.text('Register premium username'));
+    await settle(tester);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, 'maya');
+    await tester.tap(find.byKey(const ValueKey('profile-batch-usernames')));
+    await settle(tester);
+    expect(tester.widget<WalletUsernames>(find.byType(WalletUsernames)).bulk, isTrue);
+  });
+
+  testWidgets('plugin access is rechecked before sending and after a delayed response', (tester) async {
+    final pending = Completer<Map<String, dynamic>>();
+    var allowed = true, asks = 0;
+    Me.instance.asking = (request) async {
+      asks++;
+      return {...request, ...await pending.future};
+    };
+    addTearDown(() => Me.instance.asking = null);
+    await open(tester, CollectibleNamesPage(initialName: 'maya', stillAllowed: () => allowed));
+    await tester.tap(find.text('Check availability'));
+    await settle(tester);
+    expect(find.text('Please wait…'), findsOneWidget);
+    allowed = false;
+    pending.complete({'ok': true, 'status': 'available'});
+    await settle(tester);
+    expect(find.text('Check access and try again.'), findsOneWidget);
+    await tester.tap(find.text('Check availability'));
+    await settle(tester);
+    expect(find.text('Plugin access has been removed.'), findsOneWidget);
+    expect(asks, 1);
+    allowed = true;
+    await tester.tap(find.text('Check availability'));
+    await settle(tester);
+    expect(find.textContaining('Open your profile in Uplink'), findsOneWidget);
+    await tester.tap(find.text('Reserve for 10 minutes'));
+    await settle(tester);
+    expect(find.text('Sign in to reserve a username.'), findsOneWidget);
+    expect(asks, 2);
+  });
+
+  testWidgets('search reports directory refusals, protected names and expired holds without offering payment', (tester) async {
+    var reply = <String, dynamic>{};
+    Me.instance.asking = (request) async => {...request, ...reply};
+    addTearDown(() => Me.instance.asking = null);
+    await open(tester, CollectibleNamesPage(stillAllowed: () => true));
+    Future<void> search(String name, String message) async {
+      await tester.enterText(find.byType(EditableText), name);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await settle(tester);
+      expect(find.textContaining(message), findsOneWidget);
+      expect(find.text('Reserve for 10 minutes'), findsNothing);
+    }
+    await search('a..b', 'Start with a letter');
+    await search('admin', 'can’t be reserved');
+    for (final (error, text) in [
+      ('conflict', 'hold on another name'),
+      ('limit', 'Too many requests'),
+      ('disabled', 'aren’t available on this relay'),
+      ('down', 'Couldn’t reach the username directory'),
+    ]) {
+      reply = {'ok': false, 'err': error};
+      await search('maya', text);
+    }
+    reply = {'ok': true, 'status': 'priority'};
+    await search('maya', 'Reconnect to Uplink');
+    reply = {'ok': true, 'status': 'held', 'expires': DateTime.now().millisecondsSinceEpoch + 300000};
+    await search('maya', 'Reserved for you until');
+    await tester.pump(const Duration(minutes: 6));
+    await settle(tester);
+    expect(find.textContaining('The hold expired'), findsOneWidget);
   });
 
   testWidgets('preview includes the MON network fee, requires confirmation and offers the other name', (tester) async {

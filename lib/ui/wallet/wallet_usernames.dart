@@ -30,7 +30,18 @@ import 'wallet_username_market.dart';
 /// Entries are scoped to the wallet that opened the page, including a hardware
 /// account. A payer switch closes access to any checkout already in progress.
 class WalletUsernames extends StatefulWidget {
-  const WalletUsernames({super.key, this.ledger, this.source, this.bulk = false, this.registration, this.pane = false}) : assert(registration == null || bulk);
+  const WalletUsernames({
+    super.key,
+    this.ledger,
+    this.source,
+    this.bulk = false,
+    this.registration,
+    this.pane = false,
+    this.market,
+  }) : assert(registration == null || bulk);
+
+  /// Keep a native host’s listings presenter together with its sponsor configuration.
+  final ({SponsoredPin pin, Future<void> Function(BuildContext, {required String name, required bool selling}) open})? market;
   final UsernameRegistrationReview? registration;
   final LedgerSession? ledger;
   final UsernamePurchase? source;
@@ -223,9 +234,15 @@ class _WalletUsernamesState extends State<WalletUsernames> {
     }
   }
 
+  bool get _hasMarket =>
+      widget.registration == null &&
+      _source?.external == false &&
+      StardustHere.spends &&
+      UsernameChain.validSponsor(widget.market?.pin ?? UsernameChain.sponsoredPin);
+
   Future<void> _sale(String name) async {
-    if (_busy || !_valid || !_source!.allowed() || _source.external || _book!.pending.containsKey(name)) return;
-    await showStardustMarket(context, name: name, selling: name.isNotEmpty);
+    if (_busy || !_valid || !_source!.allowed() || !_hasMarket || _book!.pending.containsKey(name)) return;
+    await (widget.market?.open ?? showStardustMarket)(context, name: name, selling: name.isNotEmpty);
     if (!mounted || !_source.allowed()) return;
     _reload();
     await _refresh();
@@ -387,8 +404,7 @@ class _WalletUsernamesState extends State<WalletUsernames> {
               ),
               onPress: _busy ? null : () => _open(view.name),
               control: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (widget.registration == null && !_source.external && StardustHere.spends &&
-                    UsernameChain.validSponsor(UsernameChain.sponsoredPin) && !book.pending.containsKey(view.name))
+                if (_hasMarket && !book.pending.containsKey(view.name))
                   IconTap(
                     key: ValueKey('username-sell-${view.name}'),
                     icon: Lucide.tag,
@@ -414,7 +430,7 @@ class _WalletUsernamesState extends State<WalletUsernames> {
     const SizedBox(height: 18),
     PaneSection(
       children: [
-        if (widget.registration == null && _source?.external == false && StardustHere.spends && UsernameChain.validSponsor(UsernameChain.sponsoredPin))
+        if (_hasMarket)
           SettingRow(
             key: const ValueKey('username-listings'),
             label: 'Stardust listings',

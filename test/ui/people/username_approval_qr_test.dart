@@ -16,6 +16,33 @@ import '../../support/wallet_harness.dart';
 
 class _NeverUsed extends Fake implements Wallet {}
 
+class _Account extends Fake with ChangeNotifier implements Account {
+  @override
+  String address = 'example-a';
+
+  void change(String next) {
+    address = next;
+    notifyListeners();
+  }
+}
+
+class _Pairing extends Wallet {
+  _Pairing() : super(vault: MemoryVault(), config: testConfig);
+  int holds = 0;
+  bool fail = true;
+
+  @override
+  Future<void> load() async {}
+  @override
+  void hold() => holds++;
+  @override
+  void release() => holds--;
+  @override
+  Future<void> startConnecting() async {
+    if (fail) throw StateError('offline');
+  }
+}
+
 void main() {
   int expiry() => DateTime.now().millisecondsSinceEpoch + 300000;
 
@@ -51,14 +78,17 @@ void main() {
     return store;
   }
 
-  Wallet makeWallet(FakeWcRelay relay) {
+  Wallet makeWallet(FakeWcRelay relay, {List<String>? opened}) {
     final wallet = Wallet(
       seat: pumpedCore(),
       config: testConfig,
       vault: MemoryVault(),
       dial: relay.dial,
-      phone: false,
-      open: (_) async => false,
+      phone: opened != null,
+      open: (url) async {
+        opened?.add(url);
+        return false;
+      },
       post: FakeChain().post,
       words: () async => null,
       write: (_, _) async => false,
@@ -161,6 +191,64 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a different account immediately closes the public hold and returning cannot revive it', (tester) async {
+    final account = _Account();
+    Account.instance = account;
+    addTearDown(() => Account.instance = null);
+    await open(tester, ListView(children: [
+      UsernameApprovalQr(name: 'maya', expires: expiry(), local: false, includeWallet: false),
+    ]));
+    expect(find.byType(QrView), findsOneWidget);
+    account.change('example-b');
+    await tester.pump();
+    expect(find.byType(QrView), findsNothing);
+    account.change('example-a');
+    await tester.pump();
+    expect(find.textContaining('account that made it'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('on a phone a failed wallet handoff keeps the private code until the wallet changes', (tester) async {
+    final opened = <String>[];
+    final wallet = makeWallet(FakeWcRelay(), opened: opened);
+    final active = ValueNotifier(wallet);
+    addTearDown(active.dispose);
+    await open(tester, ValueListenableBuilder<Wallet>(
+      valueListenable: active,
+      builder: (_, current, _) => UsernameWalletConnect(wallet: current, allowed: () => true),
+    ));
+    await press(tester, 'username-connect-wallet');
+    final uri = wallet.connectUri!;
+    expect(opened, isEmpty);
+    await tester.tap(find.text('Open MetaMask'));
+    await settle(tester);
+    expect(opened.single, contains(Uri.encodeComponent(uri)));
+    expect(find.textContaining('scan the pairing code'), findsOneWidget);
+    expect(tester.widget<QrView>(find.byType(QrView)).data, uri);
+    active.value = makeWallet(FakeWcRelay());
+    await settle(tester);
+    expect(wallet.connectUri, isNull);
+    expect(find.byType(QrView), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('starting errors and closed attempts release their hold for another try', (tester) async {
+    final wallet = _Pairing();
+    await open(tester, UsernameWalletConnect(wallet: wallet, allowed: () => true));
+    await press(tester, 'username-connect-wallet');
+    expect(find.textContaining('Couldn’t start WalletConnect'), findsOneWidget);
+    expect(wallet.holds, 0);
+    wallet.fail = false;
+    await press(tester, 'username-connect-wallet');
+    expect(wallet.holds, 1);
+    expect(find.text('No connection yet.'), findsOneWidget);
+    await tester.tap(find.text('Close pairing'));
+    await settle(tester);
+    expect(wallet.holds, 0);
+    expect(find.text('Connect a wallet'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('expiry removes both codes and stops this pairing', (tester) async {
     signIn();
     final wallet = makeWallet(FakeWcRelay());
@@ -179,7 +267,7 @@ void main() {
     await close(tester);
   });
 
-  for (final scenario in ['exact', 'unavailable', 'busy', 'replaced', 'account changed', 'review withdrawn']) {
+  for (final scenario in ['exact', 'unavailable', 'busy', 'offline', 'replaced', 'account changed', 'review withdrawn']) {
     testWidgets('scanned hold needs its signed-in account and a fresh review ($scenario)', (tester) async {
       final store = signIn();
       final me = Me.instance;
@@ -195,6 +283,7 @@ void main() {
         requests.add(request['op']! as String);
         expect(request['name'], link.name);
         if (waits && requests.length == 2) await pending.future;
+        if (scenario == 'offline' && requests.length == 2) throw MeError('offline');
         if (scenario == 'busy' && requests.length == 2) return {...request, 'ok': true, 'status': 'busy'};
         return {
           ...request,
@@ -231,6 +320,7 @@ void main() {
       } else {
         expect(requests, ['lookup', 'lookup']);
       }
+      if (scenario == 'offline') expect(find.textContaining('Couldn’t verify this reservation'), findsOneWidget);
       if (scenario == 'exact') {
         expect(reviews, [(link.name, link.expires)]);
       } else {

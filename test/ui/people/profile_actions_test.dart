@@ -31,6 +31,7 @@ import '../../support/network.dart' show Device, Went;
 import '../../support/profile_actions.dart';
 import '../../support/settings_actions.dart';
 import '../../support/still_clock.dart';
+import '../../support/username_directory.dart';
 
 void main() {
   late ProfileFriends friends;
@@ -44,6 +45,21 @@ void main() {
     phone = ListPhone([])..install();
     friends = ProfileFriends();
     opens = settings = 0;
+  });
+
+  testWidgets('profile selects the original username without losing a linked alias', (tester) async {
+    await withUsernameDirectory(tester, (directory) async {
+      await drawSettings(tester, const ProfileScreen(), desktop: true, size: const Size(1080, 1550));
+      expect(me.displayAs, 'maya');
+      final original = find.byKey(const ValueKey('display-as-'));
+      await tester.ensureVisible(original);
+      await settle(tester);
+      await tester.tap(original);
+      await directory.until(tester, () => me.displayAs == null);
+      expect(directory.selected, isEmpty);
+      expect(me.username, 'robin');
+      expect(me.linkedNames, contains('maya'));
+    });
   });
 
   void testProfile(String description, WidgetTesterCallback body, {String name = 'robin'}) {
