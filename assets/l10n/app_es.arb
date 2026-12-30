@@ -5282,5 +5282,17 @@
   "wf8527853": "Cartera del comprador",
   "wfca1dd87": "Crédito de vinculación del comprador",
   "wfe669755": "Comprobando Stardust…",
-  "wff2e1b24": "Una sola cartera"
+  "wff2e1b24": "Una sola cartera",
+  "w11df7fe2": "Cotización caducada",
+  "w23463d1b": "El límite de gasto de USDC quedará en cero. Solo pagas la comisión de red.",
+  "w3bef4365": "Comprar Stardust",
+  "w4ce1dae1": "No hay suficiente Stardust. Prueba más tarde con un importe menor.",
+  "w70bb0909": "Recibes",
+  "w72a051b0": "Revocar autorización de USDC",
+  "w79e13f22": "Uplink fija este precio. No se garantiza la reventa ni el cambio por dinero.",
+  "w7c4aaf48": "Contrato de venta",
+  "w9c37f50f": "Autorizar USDC",
+  "wa9ae34fa": "Introduce un importe en USDC que permita comprar unidades enteras de Stardust.",
+  "wdace2ec3": "No tienes suficiente USDC en la red principal de Monad.",
+  "wdaf1ac2d": "La transacción se revirtió. Puede que se apliquen comisiones de red."
 }

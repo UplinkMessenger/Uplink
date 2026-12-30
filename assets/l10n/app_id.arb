@@ -5282,5 +5282,17 @@
   "wf8527853": "Dompet pembeli",
   "wfca1dd87": "Kredit penautan pembeli",
   "wfe669755": "Memeriksa Stardust…",
-  "wff2e1b24": "Satu dompet"
+  "wff2e1b24": "Satu dompet",
+  "w11df7fe2": "Penawaran kedaluwarsa",
+  "w23463d1b": "Batas pengeluaran USDC akan menjadi nol. Anda hanya membayar biaya jaringan.",
+  "w3bef4365": "Beli Stardust",
+  "w4ce1dae1": "Stardust yang tersedia tidak cukup. Coba lagi nanti dengan jumlah lebih kecil.",
+  "w70bb0909": "Anda menerima",
+  "w72a051b0": "Nolkan izin USDC",
+  "w79e13f22": "Uplink menetapkan harga ini. Penjualan kembali dan pencairan dana tidak dijamin.",
+  "w7c4aaf48": "Kontrak penjualan",
+  "w9c37f50f": "Izinkan penggunaan USDC",
+  "wa9ae34fa": "Masukkan jumlah USDC yang dapat membeli Stardust dalam satuan utuh.",
+  "wdace2ec3": "USDC di jaringan utama Monad tidak cukup.",
+  "wdaf1ac2d": "Transaksi dibatalkan. Biaya jaringan mungkin tetap berlaku."
 }

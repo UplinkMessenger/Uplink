@@ -5282,5 +5282,17 @@
   "wf8527853": "Wallet dell’acquirente",
   "wfca1dd87": "Credito per il collegamento dell’acquirente",
   "wfe669755": "Verifica di Stardust…",
-  "wff2e1b24": "Un solo wallet"
+  "wff2e1b24": "Un solo wallet",
+  "w11df7fe2": "Preventivo scaduto",
+  "w23463d1b": "Il limite di spesa in USDC sarà azzerato. Paghi solo la commissione di rete.",
+  "w3bef4365": "Acquista Stardust",
+  "w4ce1dae1": "Stardust disponibili insufficienti. Riprova più tardi con un importo inferiore.",
+  "w70bb0909": "Ricevi",
+  "w72a051b0": "Azzera l’autorizzazione USDC",
+  "w79e13f22": "Il prezzo è fissato da Uplink. La rivendita e la conversione in denaro non sono garantite.",
+  "w7c4aaf48": "Contratto di vendita",
+  "w9c37f50f": "Autorizza USDC",
+  "wa9ae34fa": "Inserisci un importo in USDC che permetta di acquistare un numero intero di Stardust.",
+  "wdace2ec3": "USDC insufficienti sulla rete principale Monad.",
+  "wdaf1ac2d": "Transazione annullata. Potrebbero comunque applicarsi commissioni di rete."
 }

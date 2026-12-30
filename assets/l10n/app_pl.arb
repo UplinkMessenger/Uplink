@@ -5282,5 +5282,17 @@
   "wf8527853": "Portfel kupującego",
   "wfca1dd87": "Środki kupującego na powiązanie",
   "wfe669755": "Sprawdzanie Stardust…",
-  "wff2e1b24": "Jeden portfel"
+  "wff2e1b24": "Jeden portfel",
+  "w11df7fe2": "Wycena wygasła",
+  "w23463d1b": "Limit wydatków w USDC spadnie do zera. Zapłacisz tylko opłatę sieciową.",
+  "w3bef4365": "Kup Stardust",
+  "w4ce1dae1": "Brakuje Stardust. Spróbuj później z mniejszą kwotą.",
+  "w70bb0909": "Otrzymasz",
+  "w72a051b0": "Wyzeruj limit USDC",
+  "w79e13f22": "Cenę ustala Uplink. Odsprzedaż i wypłata gotówki nie są gwarantowane.",
+  "w7c4aaf48": "Kontrakt sprzedaży",
+  "w9c37f50f": "Zezwól na użycie USDC",
+  "wa9ae34fa": "Podaj kwotę USDC, za którą kupisz całkowitą liczbę jednostek Stardust.",
+  "wdace2ec3": "Za mało USDC w sieci głównej Monad.",
+  "wdaf1ac2d": "Transakcję cofnięto. Opłaty sieciowe mogą nadal obowiązywać."
 }

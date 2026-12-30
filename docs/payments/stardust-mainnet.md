@@ -4,6 +4,8 @@
 
 The [sponsored username checkout](stardust-usernames.md) has its own deployment and funding requirements. It is disabled by default.
 
+The proposed [USDC sale and inventory policy](stardust-sale.md) is separate from the live token. The sale is not active.
+
 ## Cutover record
 
 The [Stardust deployment](https://github.com/UplinkMessenger/contracts/blob/main/deployments/stardust-mainnet.json) records the two-provider snapshot and transactions. The cutoff was finalized testnet block **92,496,743**. Eight wallet balances totaling **71,659 SDUST** were copied exactly, including transferred balances. Later testnet transfers have no effect on mainnet. Account links and outstanding earning locks stayed in the account ledger. They were not added a second time to token supply.

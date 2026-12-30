@@ -5282,5 +5282,17 @@
   "wf8527853": "Alıcının cüzdanı",
   "wfca1dd87": "Alıcının bağlama kredisi",
   "wfe669755": "Stardust kontrol ediliyor…",
-  "wff2e1b24": "Tek cüzdan"
+  "wff2e1b24": "Tek cüzdan",
+  "w11df7fe2": "Teklifin süresi doldu",
+  "w23463d1b": "USDC harcama izni sıfırlanır. Yalnızca ağ ücretini ödersin.",
+  "w3bef4365": "Stardust satın al",
+  "w4ce1dae1": "Yeterli Stardust yok. Daha düşük bir tutarla daha sonra tekrar dene.",
+  "w70bb0909": "Alacağın miktar",
+  "w72a051b0": "USDC iznini sıfırla",
+  "w79e13f22": "Fiyatı Uplink belirler. Yeniden satış veya nakde çevirme garantisi yoktur.",
+  "w7c4aaf48": "Satış sözleşmesi",
+  "w9c37f50f": "USDC kullanımına izin ver",
+  "wa9ae34fa": "Tam sayıda Stardust alabileceğin bir USDC tutarı gir.",
+  "wdace2ec3": "Monad ana ağında yeterli USDC yok.",
+  "wdaf1ac2d": "İşlem geri alındı. Ağ ücretleri yine de uygulanabilir."
 }

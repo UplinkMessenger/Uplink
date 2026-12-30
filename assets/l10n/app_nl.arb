@@ -5282,5 +5282,17 @@
   "wf8527853": "Wallet van de koper",
   "wfca1dd87": "Koppeltegoed voor de koper",
   "wfe669755": "Stardust controleren…",
-  "wff2e1b24": "Eén wallet"
+  "wff2e1b24": "Eén wallet",
+  "w11df7fe2": "Offerte verlopen",
+  "w23463d1b": "De bestedingslimiet voor USDC gaat naar nul. Je betaalt alleen de netwerkkosten.",
+  "w3bef4365": "Stardust kopen",
+  "w4ce1dae1": "Er is niet genoeg Stardust beschikbaar. Probeer het later met een lager bedrag.",
+  "w70bb0909": "Je ontvangt",
+  "w72a051b0": "USDC-toestemming intrekken",
+  "w79e13f22": "Uplink bepaalt deze prijs. Doorverkoop en uitbetaling zijn niet gegarandeerd.",
+  "w7c4aaf48": "Verkoopcontract",
+  "w9c37f50f": "USDC goedkeuren",
+  "wa9ae34fa": "Vul een USDC-bedrag in waarmee je een geheel aantal Stardust kunt kopen.",
+  "wdace2ec3": "Onvoldoende USDC op het hoofdnetwerk van Monad.",
+  "wdaf1ac2d": "De transactie is teruggedraaid. Er kunnen nog wel netwerkkosten gelden."
 }

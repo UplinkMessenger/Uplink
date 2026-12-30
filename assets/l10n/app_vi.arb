@@ -5282,5 +5282,17 @@
   "wf8527853": "Ví của người mua",
   "wfca1dd87": "Khoản hỗ trợ liên kết của người mua",
   "wfe669755": "Đang kiểm tra Stardust…",
-  "wff2e1b24": "Một ví"
+  "wff2e1b24": "Một ví",
+  "w11df7fe2": "Báo giá đã hết hạn",
+  "w23463d1b": "Hạn mức chi USDC sẽ về 0. Bạn chỉ trả phí mạng.",
+  "w3bef4365": "Mua Stardust",
+  "w4ce1dae1": "Không đủ Stardust để bán. Hãy thử lại sau với số tiền nhỏ hơn.",
+  "w70bb0909": "Bạn nhận được",
+  "w72a051b0": "Đặt lại hạn mức USDC",
+  "w79e13f22": "Uplink ấn định mức giá này. Không có gì đảm bảo bạn có thể bán lại hoặc đổi ra tiền mặt.",
+  "w7c4aaf48": "Hợp đồng bán",
+  "w9c37f50f": "Phê duyệt sử dụng USDC",
+  "wa9ae34fa": "Nhập số USDC để mua số lượng Stardust nguyên.",
+  "wdace2ec3": "Không đủ USDC trên mạng chính Monad.",
+  "wdaf1ac2d": "Giao dịch đã hoàn tác. Bạn vẫn có thể phải trả phí mạng."
 }

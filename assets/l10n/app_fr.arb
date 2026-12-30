@@ -5282,5 +5282,17 @@
   "wf8527853": "Portefeuille de l’acheteur",
   "wfca1dd87": "Crédit de liaison de l’acheteur",
   "wfe669755": "Vérification des Stardust…",
-  "wff2e1b24": "Un seul portefeuille"
+  "wff2e1b24": "Un seul portefeuille",
+  "w11df7fe2": "Devis expiré",
+  "w23463d1b": "Le plafond de dépense en USDC passe à zéro. Tu ne paies que les frais de réseau.",
+  "w3bef4365": "Acheter des Stardust",
+  "w4ce1dae1": "Il n’y a pas assez de Stardust disponibles. Réessaie plus tard avec un montant plus faible.",
+  "w70bb0909": "Tu reçois",
+  "w72a051b0": "Révoquer l’autorisation USDC",
+  "w79e13f22": "Uplink fixe ce prix. La revente et la conversion en argent ne sont pas garanties.",
+  "w7c4aaf48": "Contrat de vente",
+  "w9c37f50f": "Autoriser les USDC",
+  "wa9ae34fa": "Saisis un montant en USDC permettant d’acheter un nombre entier de Stardust.",
+  "wdace2ec3": "Solde USDC insuffisant sur le réseau principal Monad.",
+  "wdaf1ac2d": "La transaction a été annulée. Des frais de réseau peuvent s’appliquer."
 }

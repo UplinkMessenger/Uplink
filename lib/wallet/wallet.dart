@@ -455,8 +455,21 @@ class Wallet extends ChangeNotifier {
   /// The core reconstructs this mint/link from proofs before requesting
   /// eth_sendTransaction. Never fall back to a native transfer or retry.
   Future<String> payUsername(String topic, core.CollectiblePayment payment) async {
+    return _reviewMonad(topic, payment.reviewed.wallet, WalletAsset.mon, () => seat.money<String>(
+      (it, number) => it.walletUsername(number: number, topic: topic, payment: payment),
+    ));
+  }
+
+  /// Only the Rust-verified Stardust sale can produce this WalletConnect request.
+  Future<String> payStardustSale(String topic, core.StardustSaleSnapshot snapshot, core.StardustSaleReview review) {
+    return _reviewMonad(topic, snapshot.buyer, WalletAsset.usdcMonad, () => seat.money<String>(
+      (it, number) => it.walletStardustSale(number: number, topic: topic, snapshot: snapshot, review: review, approved: true),
+    ));
+  }
+
+  Future<String> _reviewMonad(String topic, String buyer, WalletAsset asset, Future<String> Function() request) async {
     if (usingOwn || session?.topic != topic || asking != null ||
-        addressOn(WalletChain.monad)?.toLowerCase() != payment.reviewed.wallet.toLowerCase()) {
+        addressOn(WalletChain.monad)?.toLowerCase() != buyer.toLowerCase()) {
       throw const WalletError('Check your connected Monad account.');
     }
     int? opened;
@@ -469,9 +482,9 @@ class Wallet extends ChangeNotifier {
     hold();
     addListener(prompt);
     try {
-      return await seat.money<String>((it, number) => it.walletUsername(number: number, topic: topic, payment: payment));
+      return await request();
     } on MoneyFault catch (error) {
-      throw _peerError(error, WalletAsset.mon);
+      throw _peerError(error, asset);
     } finally {
       removeListener(prompt);
       release();

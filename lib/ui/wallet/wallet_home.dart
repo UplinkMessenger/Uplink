@@ -42,6 +42,7 @@ import '../../sms.dart' show Person, Sms;
 import '../../stardust/stardust_here.dart';
 import '../../store_build.dart';
 import '../../wallet/chains.dart';
+import '../../wallet/stardust_purchase.dart';
 import '../../wallet/wallet.dart';
 import '../circles/circle_paid.dart' show PostBalancesSection, MyAccessLink, hasCirclePasses;
 import '../common/common.dart';
@@ -54,6 +55,7 @@ import '../shell/shell.dart' show AppShell;
 import '../shop/shop_page.dart';
 import '../people/souls.dart' show LockedSoulsCard, SoulFlame, SoulsWay, soulsCount, stardustGold;
 import '../people/username_payment.dart' show MainnetFunds;
+import 'stardust_buy.dart';
 import 'stardust_guide.dart' show showStardustGuide;
 import 'stardust_onchain.dart' show ChainStardustCard;
 import 'stardust_launch.dart' show StardustBanner, launchOffer;
@@ -1720,6 +1722,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final me = Me.instance;
     final gold = stardustGold(t);
     final address = _stardustAddress;
+    final sale = widget.ledger == null && !StoreBuild.on && StardustHere.spends && identical(wallet, Wallet.instance) ? StardustPurchase.current() : null;
     Widget way(String key, LucideIcon icon, String label, String tip, VoidCallback onPressed) => Expanded(child: SoulsWay(key: ValueKey('wallet-home-way-$key'), icon: icon, label: label, tip: tip, onPressed: onPressed));
     return [
       _card(
@@ -1744,6 +1747,22 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           ]),
         ]),
       ),
+      if (sale != null && sale.active) ...[
+        _gap,
+        PaneSection(children: [
+          SettingRow(
+            key: const ValueKey('wallet-buy-stardust'),
+            icon: CoinIcon(WalletAsset.usdcMonad, size: 24),
+            label: 'Buy Stardust',
+            hint: sale.pending == null ? Text(WalletAsset.usdcMonad.label) : Text('Waiting for confirmation…'.t),
+            onPress: () async {
+              if (!sale.active) return;
+              await push<void>(context, (_) => StardustBuyPage(purchase: sale, open: widget.open));
+              if (mounted && sale.active) _readAgain();
+            },
+          ),
+        ]),
+      ],
       if (StardustChain.current(me.chain) case final chain?) ...[_gap, ChainStardustCard(chain: chain, displayBalance: _stardustAmount)]
       else ...[_gap, launchOffer()],
       _gap,

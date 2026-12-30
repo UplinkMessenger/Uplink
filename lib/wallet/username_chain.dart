@@ -6,6 +6,8 @@ import '../stardust/stardust_chain.dart';
 import 'chains.dart' show WalletAsset;
 import 'rpc.dart';
 
+part 'stardust_sale_chain.dart';
+
 /// Both values come from a reviewed host build. There is no network fallback.
 typedef UsernameBatchPin = ({String helper, String codeHash});
 typedef SponsoredPin = ({String helper, String codeHash, String linkGasCredit});
@@ -168,7 +170,7 @@ class UsernameChain {
     return states;
   }
 
-  Future<void> _checkHelper(NameBlock head, String helper, String codeHash) async {
+  Future<String> _runtimeHash(NameBlock head, String helper) async {
     final bytes = (await _both('eth_getCode', [
       helper,
       {'blockHash': head.hash, 'requireCanonical': true},
@@ -176,7 +178,11 @@ class UsernameChain {
     _require(bytes.length > 2 && bytes.length <= 49154 && bytes.length.isEven && RegExp(r'^0x[0-9a-f]+$').hasMatch(bytes));
     final code = Uint8List.fromList([for (var i = 2; i < bytes.length; i += 2) int.parse(bytes.substring(i, i + 2), radix: 16)]);
     final hash = core.keccak256(code).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    _require('0x$hash' == codeHash);
+    return '0x$hash';
+  }
+
+  Future<void> _checkHelper(NameBlock head, String helper, String codeHash) async {
+    _require(await _runtimeHash(head, helper) == codeHash);
     final meta = await Future.wait([_read(head, '0x7de1e536', target: helper), _read(head, '0x8d859f3e', target: helper)]);
     _require(meta.first == _word(collection) && meta.last == _word('0xde0b6b3a7640000'));
   }
