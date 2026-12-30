@@ -142,6 +142,62 @@ class UsernameChain {
     return amounts.cast<String>().map(BigInt.parse).reduce((a, b) => a < b ? a : b);
   }
 
+  /// Only display data. A single provider's chart cannot authorize spending.
+  Future<List<BigInt>> history(String address, int seconds, {bool testnet = false}) async {
+    _require(RegExp(r'^0x[0-9a-fA-F]{40}$').hasMatch(address) && const {3600, 86400, 604800}.contains(seconds));
+    final node = testnet ? Uri.https('testnet-rpc.monad.xyz') : _relayNodes.first;
+    final latest = _int(await _ask(node, 'eth_blockNumber', [], relay: true));
+    _require(latest > 9000);
+    // Calibrate the approximate range against actual block timestamps.
+    Future<int> at(int height) async {
+      final block = await _ask(node, 'eth_getBlockByNumber', [_hex(height), false], relay: true);
+      _require(block is Map && _int(block['number']) == height);
+      return _int((block as Map)['timestamp']);
+    }
+
+    final times = await Future.wait([at(latest), at(latest - 9000)]);
+    final elapsed = times.first - times.last;
+    _require(elapsed > 0);
+    final blocks = seconds * 9000 ~/ elapsed;
+    _require(blocks >= 8 && latest > blocks);
+    Future<BigInt> sample(int i) async {
+      final value = await _ask(node, 'eth_getBalance', [address, _hex(latest - (8 - i) * blocks ~/ 8)], relay: true);
+      _require(value is String && RegExp(r'^0x(0|[1-9a-f][0-9a-f]{0,63})$').hasMatch(value));
+      return BigInt.parse(value as String);
+    }
+
+    final points = <BigInt>[];
+    for (var i = 0; i < 9; i += 3) {
+      points.addAll(await Future.wait([sample(i), sample(i + 1), sample(i + 2)]));
+    }
+    return points;
+  }
+
+  /// A direct Ledger send is native MON to a plain address. Both relay
+  /// providers must agree on the nonce and report no contract code.
+  Future<core.LedgerTransfer> ledgerOrder(String from, String to, BigInt amount) async {
+    final values = await Future.wait([
+      _both('eth_getTransactionCount', [from, 'pending'], relay: true),
+      _both('eth_gasPrice', [], relay: true),
+      _both('eth_getBalance', [from, 'latest'], relay: true),
+      _both('eth_getCode', [to, 'latest'], relay: true),
+    ]);
+    _require(values[3].every((v) => v == '0x'));
+    _require(values[2].every((v) => v is String && RegExp(r'^0x(0|[1-9a-f][0-9a-f]{0,63})$').hasMatch(v)));
+    final nonces = values[0].map(_int).toSet();
+    _require(nonces.length == 1);
+    final prices = values[1].map(_int);
+    _require(prices.every((n) => n >= 2000000000 && n <= 250000000000));
+    return (
+      from: from,
+      to: to,
+      amount: amount.toString(),
+      price: prices.reduce(math.max),
+      nonce: nonces.single,
+      held: values[2].cast<String>().map(BigInt.parse).reduce((a, b) => a < b ? a : b).toString(),
+    );
+  }
+
   Future<NameFees> quote(core.CollectibleReview review) async {
     _require(review.chain == 143 && review.contract.toLowerCase() == collection && review.approvalData == null);
     final request = {'from': review.wallet, 'to': collection, 'data': review.data, 'value': '0x${BigInt.parse(review.value).toRadixString(16)}'};

@@ -76,7 +76,7 @@ void main() {
   });
 
   for (final dark in [false, true]) {
-    testWidgets('on a computer: the sidebar of places, the wallet at its head, and every place drawn (${dark ? 'dark' : 'light'})', (tester) async {
+    testWidgets('on a computer: portfolio first, then every destination from the detail sidebar (${dark ? 'dark' : 'light'})', (tester) async {
       final w = await built(tester);
       final h = await SpaceHarness.load(tester);
       final opened = <String>[];
@@ -89,16 +89,24 @@ void main() {
           size: const Size(1280, 800), platform: 'desktop');
       await settle(tester);
       await h.again(tester, 'wallet-home', dark: dark, dir: '../build/shots');
-      expect(find.byKey(const ValueKey('wallet-home-side')), findsOneWidget);
+      expect(find.byKey(const ValueKey('wallet-home-side')), findsNothing);
       expect(find.byKey(const ValueKey('wallet-home-chips')), findsNothing);
+      expect(find.text('Portfolio'), findsOneWidget);
+      expect(find.text('Uplink wallet'), findsOneWidget);
+      expect(find.text('12,345.678'), findsWidgets, reason: 'the MON held, whole and grouped');
+      final activity = find.byKey(const ValueKey('wallet-home-action-activity'));
+      final balance = find.byKey(const ValueKey('wallet-home-holdings'));
+      expect(tester.getTopLeft(activity).dx, greaterThan(tester.getTopRight(balance).dx));
+      await tester.tap(find.byKey(const ValueKey('wallet-home-action-deposit')));
+      await settle(tester);
+      expect(tester.state<WalletHomeState>(find.byType(WalletHome)).place, WalletPlace.deposit);
+      expect(find.byKey(const ValueKey('wallet-home-side')), findsOneWidget);
       expect(find.byType(SettingsSectionRow), findsNWidgets(WalletPlace.values.length));
       for (final p in WalletPlace.values) {
         expect(find.byKey(ValueKey('wallet-home-place-${p.name}')), findsOneWidget, reason: p.name);
       }
-      expect(find.text('Uplink wallet'), findsOneWidget);
-      expect(find.text('12,345.678'), findsWidgets, reason: 'the MON held, whole and grouped');
-      // Each place, from the sidebar.
-      for (final p in WalletPlace.values) {
+      // Visit every detail, then return to the full-width portfolio.
+      for (final p in [...WalletPlace.values.skip(1), WalletPlace.overview]) {
         await tester.tap(find.byKey(ValueKey('wallet-home-place-${p.name}')));
           await settle(tester);
         expect(tester.state<WalletHomeState>(find.byType(WalletHome)).place, p);
@@ -156,7 +164,7 @@ void main() {
       await settle(tester);
       await tester.tap(find.text('Mainnet'));
       await settle(tester);
-      await tester.tap(find.byKey(ValueKey('wallet-home-place-${place.name}')));
+      await tester.tap(find.byKey(ValueKey('wallet-home-action-${place.name}')));
       await settle(tester);
       expect(find.byKey(const ValueKey('wallet-home-withdraw-stardust')), findsNothing);
       await typeIn(tester, 'wallet-home-out-to', _address);
@@ -268,12 +276,18 @@ void main() {
     await done(tester);
   });
 
-  testWidgets('on a phone: the places are chips over the page', (tester) async {
+  testWidgets('on a phone: activity stacks below assets, then the chips open every detail', (tester) async {
     final w = await built(tester);
     final h = await SpaceHarness.load(tester);
     await h.shoot(tester, WalletHome(wallet: w, open: (_) async => true), 'wallet-home-phone', dir: '../build/shots');
     await settle(tester);
     await h.again(tester, 'wallet-home-phone', dir: '../build/shots');
+    expect(find.byKey(const ValueKey('wallet-home-chips')), findsNothing);
+    final assets = find.byKey(const ValueKey('wallet-home-stardust'));
+    final activity = find.byKey(const ValueKey('wallet-home-action-activity'));
+    expect(tester.getTopLeft(activity).dy, greaterThan(tester.getBottomLeft(assets).dy));
+    await tester.tap(find.byKey(const ValueKey('wallet-home-action-deposit')));
+    await settle(tester);
     expect(find.byKey(const ValueKey('wallet-home-chips')), findsOneWidget);
     expect(find.byKey(const ValueKey('wallet-home-side')), findsNothing);
     expect(tester.takeException(), isNull);

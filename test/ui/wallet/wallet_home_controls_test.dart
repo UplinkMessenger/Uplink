@@ -245,6 +245,8 @@ void main() {
 
   testWidgets('the selected deposit network supplies the QR address, clipboard and explorer', (t) async {
     await show(t, WalletPlace.overview, phone: true);
+    await use(t, 'action-deposit');
+    await use(t, 'chip-balances');
     await use(t, 'chip-deposit');
     expect(t.widget<Text>(control('address')).data, _first);
     final chain = WalletChain.monadTestnet;
