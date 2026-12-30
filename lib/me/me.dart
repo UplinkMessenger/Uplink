@@ -23,7 +23,6 @@ import '../inbox/telegram_approval.dart';
 import '../chat/kept_lists.dart';
 import 'package:uplink_routes/carrier.dart';
 
-import 'name_chain.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../net/official_relays.dart' show soulsKeptElsewhere;
@@ -824,7 +823,6 @@ class Me extends ChangeNotifier {
 
   // Rust routes exact four-digit lookups to the authenticated directory.
   Future<({String id, String key})?> whois(String name) => _mine.whois(tidyHandle(name));
-  NameOnChain? chainSaid(String name) => _profile?.verdicts[tidyHandle(name)];
   String? get ownChain => _view.chain;
   Future<String?> heldName() async => (await _mine.request('name')).ifEmptyNull;
   static const relayName = 'me_relay', namesName = 'me_names', takenName = 'me_name_taken', givenUpName = 'me_names_none';
@@ -840,8 +838,6 @@ class Me extends ChangeNotifier {
   Duration chainLook = const Duration(seconds: 30);
   @visibleForTesting
   int chainLooks = 20;
-  @visibleForTesting
-  Future<void> toChain() async {}
   @visibleForTesting
   Future<void> relayGreeted(String url) => _mine.engine.profileGreeted(url, false);
 

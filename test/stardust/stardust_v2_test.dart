@@ -600,7 +600,10 @@ void main() {
       expect(find.textContaining('Another wallet is linked'), findsNothing);
       expect(_key('wallet-own-deposit'), findsNothing);
       expect(_key('wallet-own-withdraw'), findsNothing);
-      expect(find.textContaining('SDUST'), findsNothing);
+      // Once unlinked, the local wallet can still show its on-chain token balance.
+      expect(_key('wallet-own-stardust'), findsOneWidget);
+      expect(_key('wallet-own-held-stardust-v2'), findsNothing);
+      expect(find.text('62122 SDUST'), findsNothing);
 
       // Linked to this one again: its Stardust shows.
       Me.instance.seedChain(_chain(balance: 62122));

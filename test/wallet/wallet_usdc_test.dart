@@ -190,9 +190,9 @@ void main() {
   });
 
   test('an address card says what it receives on Monad, and an old card naming Ethereum too says only Monad', () {
-    expect(const WalletAddress(address: mayaAddress, chains: [143]).receiveWords, 'MON and USDC on Monad');
+    expect(const WalletAddress(address: mayaAddress, chains: [143]).receiveWords, 'MON, USDC and SDUST on Monad');
     final old = WalletCard.of('My wallet address is $mayaAddress.\nWallet address: ${jsonEncode({'a': mayaAddress, 'c': [1, 143]})}')! as WalletAddress;
     expect(old.chains, [143]);
-    expect(old.receiveWords, 'MON and USDC on Monad');
+    expect(old.receiveWords, 'MON, USDC and SDUST on Monad');
   });
 }

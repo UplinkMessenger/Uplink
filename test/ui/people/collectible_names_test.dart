@@ -35,12 +35,12 @@ class _Local implements LocalNameCheckout {
   @override
   Future<String?> mint(String typed, String symbol, ApproveUsernamePayment approve) async {
     if (!await approve((name: typed.toLowerCase(), wallet: 'test wallet', contract: 'collection', token: symbol, amount: '1',
-        units: BigInt.from(1000000), network: 'Anvil', gas: BigInt.from(1000000), allowance: false,
+        units: BigInt.from(10).pow(18), network: 'Anvil', gas: BigInt.from(10).pow(15), allowance: false,
         expires: DateTime.now().millisecondsSinceEpoch + 300000))) {
       return null;
     }
     expect(held, typed.toLowerCase());
-    expect(symbol, 'USDC');
+    expect(symbol, 'MON');
     minted.add(held!);
     held = null;
     return '0x${'a' * 64}';
@@ -196,22 +196,25 @@ void main() {
     expect(me.username, isNull);
   });
 
-  testWidgets('preview explicitly chooses currency and confirms, then offers the other name', (tester) async {
+  testWidgets('preview includes the MON network fee, requires confirmation and offers the other name', (tester) async {
     final local = _Local();
     await open(tester, CollectibleNamesPage(initialName: 'Matt', local: local));
-    for (final label in ['Check availability', 'Reserve for 10 minutes', 'USDC', 'Mint username']) {
+    for (final label in ['Check availability', 'Reserve for 10 minutes', 'Mint username']) {
       await tester.ensureVisible(find.text(label));
       await tester.tap(find.text(label));
       await settle(tester);
     }
     expect(local.minted, isEmpty);
+    expect(find.text('USDC'), findsNothing);
     expect(find.text('Network fee'), findsOneWidget);
+    expect(find.text('0.001 MON'), findsOneWidget);
+    expect(find.text('1.001 MON'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await settle(tester);
     expect(local.minted, isEmpty);
     await tester.tap(find.text('Mint username'));
     await settle(tester);
-    await tester.tap(find.text('Sign and pay 1 USDC'));
+    await tester.tap(find.text('Sign and pay 1.001 MON'));
     await settle(tester);
     expect(local.minted, ['matt']);
     expect(find.text('LOCAL TEST WALLET'), findsOneWidget);

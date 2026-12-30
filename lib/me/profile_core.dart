@@ -10,7 +10,6 @@ class _ProfileCore {
   final _pending = <int, Completer<String>>{};
   final _open = <int, Future<bool> Function(String)>{};
   final choices = <String, List<core.WornChoice>>{};
-  final verdicts = <String, NameOnChain>{};
   core.ProfileNow? profile;
   core.ProfilePhotos? pictures;
   core.ProfileHeld? held;
@@ -109,7 +108,6 @@ class _ProfileCore {
     }
     _pending.clear();
     _open.clear();
-    verdicts.clear();
   }
 
   void end() {
@@ -268,14 +266,6 @@ class _ProfileCore {
 
   Future<({String id, String key})?> whois(String name) async {
     final text = await request('whois', handle: name);
-    final verdict = await engine.profileVerdict(name).first;
-    if (verdict != null) {
-      final holder = verdict.holder;
-      verdicts[name] = (
-        stands: core.NameStands.values.byName(verdict.verdict),
-        holder: holder == null ? null : (id: holder.id, key: base64Decode(holder.key), since: verdict.since),
-      );
-    }
     if (text.isEmpty) return null;
     final got = jsonDecode(text) as Map;
     return (id: got['id'] as String, key: got['key'] as String);

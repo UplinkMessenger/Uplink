@@ -93,7 +93,7 @@ void main() {
     await f.shoot('wallet-places', const Rect.fromLTWH(0, 0, 900, 600), () async {
       await f.roll(150);
       for (final p in [WalletPlace.withdraw, WalletPlace.activity, WalletPlace.overview]) {
-        await f.click(key('wallet-home-place-${p.name}'), ms: 340);
+        await f.click(key(p == WalletPlace.withdraw ? 'wallet-home-action-withdraw' : 'wallet-home-place-${p.name}'), ms: 340);
         await f.roll(620);
       }
     });

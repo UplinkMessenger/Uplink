@@ -83,13 +83,14 @@ void main() {
       await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, size: size, platform: platform, theme: 'dark');
       await settle(tester);
       final contacts = _key('rail-contacts');
+      expect(_key('rail-connect'), findsNothing, reason: 'the phone host has no Connect shortcut');
       expect(contacts.hitTestable(), findsOneWidget);
       expect(tester.getTopLeft(contacts).dy, greaterThan(tester.getBottomLeft(_key('rail-home')).dy));
       expect(tester.getBottomLeft(contacts).dy, lessThan(tester.getTopLeft(_key('rail-circle-${_owls.seed}')).dy));
       final wallet = _key('rail-wallet');
       expect(wallet.hitTestable(), findsOneWidget);
-      expect(tester.getTopLeft(wallet).dy, greaterThan(tester.getBottomLeft(contacts).dy));
-      expect(tester.getBottomLeft(wallet).dy, lessThan(tester.getTopLeft(_key('rail-circle-${_owls.seed}')).dy));
+      expect(tester.getTopLeft(wallet).dy, greaterThan(tester.getBottomLeft(_key('rail-circle-${_owls.seed}')).dy));
+      expect(tester.getBottomLeft(wallet).dy, lessThan(tester.getTopLeft(_key('rail-new')).dy));
       for (final id in ['more', 'files', 'plugins', 'shop']) {
         expect(_key('rail-$id'), findsNothing);
       }
@@ -203,7 +204,7 @@ void main() {
           case NavStyle.rail:
             // No pill: the rail, its circles by their faces, and Home taking the circle away.
             expect(_key('nav-messages'), findsNothing);
-            // Contacts stays above the circles. Settings stays at the foot.
+            // Settings stays below Contacts in both rail arrangements.
             final contacts = tester.getTopLeft(_key('rail-contacts')).dy, settings = tester.getTopLeft(_key('rail-settings')).dy;
             expect(settings, greaterThan(contacts));
             expect(_key('rail-archive'), findsNothing);

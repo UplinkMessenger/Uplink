@@ -8,7 +8,7 @@ import { draw, totals } from '../../website/public/tests/banner.mjs';
 const labels = {
   relays:'Relay mesh', live_relays:'Fleet delivery', relay_journey:'Friend journeys',
   network:'Networking', network_tor:'Tor', relay_media_browser:'Browser calls',
-  chain:'Monad testnet', circles:'Circles', circles_messages:'Circle chat',
+  chain:'Monad mainnet', circles:'Circles', circles_messages:'Circle chat',
   circles_roles:'Roles', circles_paid:'Paid Circles', friends_dm:'Direct messages',
   friends_own_devices:'Device sync', notes:'Notes', me_directory:'Usernames',
   market:'Marketplace', automod:'Moderation', automod_sdk:'Moderation SDK',

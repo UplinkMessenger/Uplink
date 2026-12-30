@@ -778,7 +778,7 @@ void main() {
     final s = sd.body;
     final sm = s is Map ? s : const <String, Object?>{};
     print('/stardust: ${sd.status} on ${sm['on']} chain ${sm['chain']} v2 token ${(sm['v2'] as Map?)?['token']}');
-    if (sd.status != 200 || s is! Map || s['on'] != true || s['chain'] != Testnet.chainId || s['v2'] is! Map) problems.add('/stardust: ${sd.status} ${sd.text.length > 200 ? sd.text.substring(0, 200) : sd.text}');
+    if (sd.status != 200 || s is! Map || s['on'] != true || s['chain'] != Mainnet.chainId || s['v2'] is! Map) problems.add('/stardust: ${sd.status} ${sd.text.length > 200 ? sd.text.substring(0, 200) : sd.text}');
     // An invite word nobody has (the site's /c/ page asks this): a plain not-found, not an error.
     final word = await relayGet(box, '/word/${NetCrypto.hex(NetCrypto.randomBytes(32))}');
     print('/word/<nobody\'s>: ${word.status} ${word.text.trim()}');

@@ -249,7 +249,7 @@ void main() {
     expect(copies, [mayaAddress]);
     text.value = true;
     await settle(tester);
-    expect(find.textContaining('Receives MON and USDC on Monad'), findsOneWidget);
+    expect(find.textContaining('Receives MON, USDC and SDUST on Monad'), findsOneWidget);
     expect(find.textContaining('asked for your wallet address'), findsOneWidget);
     text.value = false;
     await settle(tester);
@@ -331,7 +331,7 @@ void main() {
     expect(find.text('Maya asked for your wallet address'), findsOneWidget);
     expect(find.text('Maya\'s wallet address'), findsOneWidget);
     expect(find.textContaining(mayaAddress), findsOneWidget);
-    expect(find.textContaining('Receives MON and USDC on Monad'), findsOneWidget);
+    expect(find.textContaining('Receives MON, USDC and SDUST on Monad'), findsOneWidget);
     expect(book.of('maya-id')!.card, theirAddress, reason: 'a friend\'s address is learned as its card is drawn');
     expect(cardSays('Maya sent you 0.05 MON on Monad'), findsOneWidget);
     expect(find.text('for the pizza'), findsOneWidget);
@@ -591,7 +591,8 @@ void main() {
       expect(find.byKey(const ValueKey('send-coins-ask')), findsOneWidget);
       replacement.value = true;
       await settle(t);
-      expect(find.textContaining('shared no account'), findsOneWidget);
+      expect(find.text(mayaAddress), findsOneWidget);
+      expect(find.byKey(const ValueKey('send-coins-amount')), findsOneWidget);
       next.learn('maya-id', const WalletAddress(address: myAddress, chains: [143]), 2);
       await settle(t);
       expect(find.text(myAddress), findsOneWidget);

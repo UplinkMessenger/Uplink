@@ -18,7 +18,6 @@ import '../../stardust/stardust_v2.dart';
 import '../../store_build.dart';
 import '../common/common.dart';
 import 'premium_username_badge.dart';
-import 'profile.dart' show chainWarning;
 import 'referral_page.dart' show InviteCodeCard, ReferralPage;
 import 'username_friends.dart' show IntroductionsRow, openIntroductions;
 import '../../kit/semantic_colors.dart';
@@ -221,7 +220,6 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
         setState(() => _problem = addUnreachedWords(b.username, buddies.unreachedWhy(b)));
       } else {
         toast(context, b.state == 'yes' ? 'You and @${b.username} are friends' : 'Friend request sent to @${b.username}');
-        chainWarning(context, b.username);
       }
     } catch (e) {
       if (mounted) setState(() => _problem = '$e');

@@ -1,5 +1,5 @@
 # Uplink's live end-to-end suite (test/live and test/live_relays_test.dart: the app's own classes on the twenty real
-# relays and Monad's testnet), run by CI (Matt, 2026-12-11: "code quality reports, unit tests, e2e tests, and more").
+# relays and Monad's mainnet), run by CI (Matt, 2026-12-11: "code quality reports, unit tests, e2e tests, and more").
 # It had only ever run on Matt's Mac.
 #
 # WHERE THIS RUNS. Uplink's own repository (UplinkMessenger/Uplink) can't start a job: its account's runners are locked

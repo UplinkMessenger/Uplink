@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/wallet/ledger_wallet.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/username_chain.dart';
 import 'package:ghost_messaging/wallet/username_purchase.dart';
+import 'package:ghost_messaging/wallet/wallet.dart' show WalletError;
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/account_crypto.dart';
 import 'package:uplink_crypto/crypto.dart';
@@ -42,6 +44,11 @@ class _Wallet implements OwnWallet {
 /// Both the directory and chain terminate here. The real core still verifies
 /// the disposable issuer, account proof, review and signed transaction.
 class _Checkout implements UsernameChain {
+  @override
+  Future<List<BigInt>> history(String address, int seconds) => throw StateError('Checkout cannot fetch portfolio history.');
+  @override
+  Future<core.LedgerTransfer> ledgerOrder(String from, String to, BigInt amount) => throw StateError('Checkout cannot create a MON transfer.');
+
   final wallet = _Wallet();
   final identity = KeysSigner(NetKeys.fromScalar(Uint8List(32)..last = 1));
   final expires = DateTime.now().millisecondsSinceEpoch + 300000;
@@ -161,11 +168,55 @@ class _Checkout implements UsernameChain {
   }
 }
 
+class _Hardware extends LedgerDevice {
+  _Hardware(this.checkout);
+  final _Checkout checkout;
+  final payments = <core.CollectiblePayment>[];
+  bool disconnected = false;
+
+  @override
+  Future<core.LedgerSigned> username(int account, String expected, core.CollectiblePayment payment) async {
+    expectSync(account, 3);
+    expectSync(expected, checkout.buyer);
+    expectSync(payment.reviewed.wallet.toLowerCase(), expected);
+    expectSync(payment.approved, isTrue);
+    payments.add(payment);
+    checkout.owned = true;
+    return (issue: null, sent: (raw: '0x0102', hash: '0x${'a' * 64}'));
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _Checkout checkout;
   setUp(() => checkout = _Checkout());
   tearDown(() => checkout.wallet.forget());
+
+  testWidgets('Ledger receives a reviewed mint only while its wallet is active, then submits once', (tester) async {
+    final usb = _Hardware(checkout);
+    final ledger = LedgerSession(device: usb, account: 3, address: checkout.buyer, active: () => !usb.disconnected, network: checkout);
+    final purchase = UsernamePurchase.hardware(
+      ledger: ledger, identity: checkout.identity,
+      request: (_, _) async => jsonEncode(checkout.voucher()),
+      allowed: () => checkout.allowed,
+    );
+    Future<String?> run(bool yes) => purchase.transact(name: _name, expires: checkout.expires,
+      approve: (_, _) async => yes, submitted: checkout.submitted.add);
+    expect(await run(false), isNull);
+    usb.disconnected = true;
+    await expectLater(run(true), throwsA(isA<WalletError>()));
+    checkout.noPayment();
+    expect(usb.payments, isEmpty);
+    usb.disconnected = false;
+    final result = run(true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(await result, checkout.sent.single.hash);
+    expect(checkout.submitted, [checkout.sent.single.hash]);
+    expect(checkout.wallet.signatures, 0);
+    expect(usb.payments.single.reviewed.value, '1000000000000000000');
+    expect(checkout.receipts, 1);
+  });
 
   testWidgets('a connected wallet explicitly approves a verified mint, without a local signature or rebroadcast', (tester) async {
     final payments = <core.CollectiblePayment>[];

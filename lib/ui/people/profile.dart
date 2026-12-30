@@ -527,7 +527,6 @@ class _BuddiesScreenState extends State<BuddiesScreen> {
       if (!mounted) return;
       if (tidyHandle(_who.text) == name) _who.clear();
       toast(context, b.state == 'yes' ? 'You and @$name are friends' : 'Asked @$name');
-      chainWarning(context, name);
     } catch (e) {
       if (mounted) setState(() => _problem = '$e');
     } finally {
@@ -749,19 +748,4 @@ class ModeMark extends StatelessWidget {
     }
     return PresenceDot(presence: InboxPresence(network: 'Uplink', online: mode == 'online', away: mode == 'away', busy: mode == 'busy'), size: size);
   }
-}
-
-/// What Settings › Profile says of this install's username on Monad ([Me.ownChain]).
-String chainWords(String state) => switch (state) {
-  'on' => 'Your username is on Monad, where anyone can check that it\'s yours.'.t,
-  'waiting' => 'Your username goes on Monad once you\'ve held it for a week.'.t,
-  'sending' => 'Putting your username on Monad…'.t,
-  _ => 'Your username couldn\'t be put on Monad. Uplink tries again when it next connects.'.t,
-};
-
-/// Says so where Monad named another key for [name] than the relay did: the chain wins, and its key is the one the
-/// friend request went to (lib/me/me.dart, _chainWins).
-void chainWarning(BuildContext context, String name) {
-  if (Me.instance.chainSaid(name)?.stands != core.NameStands.differs) return;
-  toast(context, 'Uplink\'s relay and Monad disagree about who @{name} is. Uplink uses the key on Monad.'.tf({'name': tidyHandle(name)}), tone: GlacierToastTone.warning);
 }

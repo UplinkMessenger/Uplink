@@ -170,7 +170,7 @@
     "me the watch list and \"tell friends I'm here\" are kept by the relay, and forgotten with everything else"
   ],
   "test/live/chain_live_test.dart": [
-    "ChainRpc Monad testnet is chain 10143 everywhere the app names it, and its server says so",
+    "ChainRpc Monad mainnet is chain 143 everywhere the app names it, and its server says so",
     "ChainRpc through the relay and straight, the app reads the same chain (fixed block)",
     "ChainRpc the relay refuses eth_getLogs, and says that it was the relay",
     "ChainRpc every official relay passes the app's chain reads on (a device asks its nearest)",
@@ -180,14 +180,14 @@
     "Stardust v2 the bridge (v2) reads as the record and the relay say: token, signer, limits, not paused",
     "Stardust v2 GET /stardust agrees with the chain and the app",
     "Stardust v2 a fresh identity asks the relay as the app does: its Stardust on chain, and a spend refused (no wallet)",
-    "usernames on Monad UplinkNames reads as the record says: registrar the payer, not paused, its words",
-    "usernames on Monad @matt's record reads back, and its claim is found without eth_getLogs",
-    "usernames on Monad the relay's whois for @matt agrees with the chain (the \"Verified on Monad\" pill's reading)",
-    "usernames on Monad the bytes a fresh identity signs for a claim and a release are the contract's, and its claim would be taken",
+    "premium usernames the live directory delegates registration to the active collection",
+    "premium usernames the approval signer, sale token and treasury match checkout",
+    "premium usernames registration costs one MON and a checkout can last ten minutes",
+    "premium usernames settled sales charge three percent",
     "CirclePass its parameters: v2's token, a 5% fee to the treasury, the owner, its constants and domain",
     "CirclePass a circle that is not on the chain reads as nothing, and a receipt for a post is signed as the contract has it",
     "built-in wallet a fresh wallet: its address from the recovery words, a personal-sign and an EIP-712 digest recovered by Monad",
-    "built-in wallet a transfer from it is worked out through the relay, and Monad reads its signed bytes (and refuses: no MON)",
+    "built-in wallet retired assets cannot start a signed transfer",
     "VPN the authority lists its nodes as the app reads them, and its usage for a fresh identity"
   ],
   "test/live/network_tor_live_test.dart": [

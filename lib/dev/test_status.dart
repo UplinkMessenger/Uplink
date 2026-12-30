@@ -1,7 +1,7 @@
 /// The tests' last results, for Settings › E2E & Unit Tests in developer mode (lib/ui/settings/test_status_pane.dart). A phone
 /// or a Mac can't run the tests, so what is shown is the last run of each suite: the unit tests (test/) and the live
 /// end-to-end suite (test/live, on
-/// Uplink's own relays and Monad's testnet), as tool/ci/test_status.dart wrote them.
+/// Uplink's own relays and Monad's mainnet), as tool/ci/test_status.dart wrote them.
 ///
 /// CI publishes its newest on a branch of the glyph repository after each release and each day
 /// (tool/ci/messaging-tests.yml and messaging-e2e.yml), and the app fetches them from there. Nothing is bundled with

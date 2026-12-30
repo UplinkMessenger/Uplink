@@ -1,5 +1,7 @@
 # Tips on messages, and pay to DM me (GMFB-161)
 
+**Historical design.** Message tips and paid first messages remain disabled on [Monad mainnet](stardust-mainnet.md). The previous escrow held no outstanding funds at cutover. A new escrow needs review before either feature can accept payment.
+
 Board item: "Monad: tips on messages and pay-to-DM for strangers" (GMFB-161, raised 2026-12-10 while writing the
 site's Built on Monad section). Two features, both paid in Stardust v2 on Monad testnet, both off on iPhone like the
 rest of Stardust spending (docs/payments/stardust-token.md §8).

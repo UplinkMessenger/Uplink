@@ -149,22 +149,21 @@ class PassWallet extends Wallet {
 }
 
 /// A receipt by which [wallet] says that the posts of [id] in the circle that asks [pay] cost [total] so far.
-Map<String, Object> receiptOf(CirclePay pay, String id, OwnWallet wallet, BigInt total, {String? post, int epoch = 1}) {
-  // Only the historical contract readback omits a post. New receipts commit to the exact post on chain 143.
-  final binding = post == null ? null : keccak256(utf8.encode('uplink-post v1\n$post'));
+Map<String, Object> receiptOf(CirclePay pay, String id, OwnWallet wallet, BigInt total, {required String post, int epoch = 1}) {
+  final binding = keccak256(utf8.encode('uplink-post v1\n$post'));
   final domain = Eip712.domainSeparator(
     name: 'Uplink Circle Pass',
-    version: binding == null ? '1' : '2',
-    chainId: binding == null ? 10143 : OwnChain.chain.id,
-    verifyingContract: binding == null ? '0x0756914Af1A02F5bfaC391eAEDeCE4d1C57EFF05' : passContract,
+    version: '2',
+    chainId: OwnChain.chain.id,
+    verifyingContract: passContract,
   );
   final said = keccak256([
-    ...Eip712.typeHash('Spend(address circleOwner,bytes32 tag,bytes32 member,uint32 epoch,uint256 total${binding == null ? '' : ',bytes32 post'})'),
+    ...Eip712.typeHash('Spend(address circleOwner,bytes32 tag,bytes32 member,uint32 epoch,uint256 total,bytes32 post)'),
     for (final it in [PassChain.address(pay.owner), PassChain.address(pay.tag), PassChain.member(pay, id), BigInt.from(epoch), total]) ...Eip712.uintWord(it),
-    if (binding != null) ...binding,
+    ...binding,
   ]);
   final signature = wallet.sign(Uint8List.fromList(Eip712.digest(domain, said)));
-  return {'n': '$total', 'e': epoch, 'w': wallet.address, 's': Eip712.hex0x(signature), if (binding != null) 'p': Eip712.hex0x(binding)};
+  return {'n': '$total', 'e': epoch, 'w': wallet.address, 's': Eip712.hex0x(signature), 'p': Eip712.hex0x(binding)};
 }
 
 /// What begins at [at] in RLP, which transactions are written in: bytes or a list of such, and where it ends.

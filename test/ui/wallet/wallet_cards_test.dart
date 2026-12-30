@@ -64,7 +64,7 @@ void main() {
       const card = WalletAddress(address: mayaAddress, chains: [143]);
       expect(card.words, 'My wallet address is $mayaAddress.\nWallet address: {"a":"$mayaAddress","c":[143]}');
       expect(WalletCard.of(card.words), card);
-      expect((card.chainWords, card.receiveWords), ('Monad', 'MON and USDC and SDUST on Monad'));
+      expect((card.chainWords, card.receiveWords), ('Monad', 'MON, USDC and SDUST on Monad'));
       expect((card.goodOn(WalletChain.monad), WalletChain.of(10143)), (true, null));
       expect(walletPreview(card.words), 'My wallet address is $mayaAddress.');
     });

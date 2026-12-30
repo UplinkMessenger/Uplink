@@ -33,6 +33,10 @@ The payer is also the token's designated spender. It submits wallet-authorized p
 
 ## Balances and launch claims
 
+In a mainnet client, open **Wallet → Stardust** while signed in. A verified phone number and a linked wallet are required. Select **Claim 5,000 Stardust** and keep both linked through the 90-day lock. Opening the page does not claim a slot. A change of phone or wallet freezes the claim for review. After the lock ends the relay rechecks eligibility before payment. Daily redemption limits may delay payment.
+
+A client discards cached balances for other chains or token contracts when it loads the account. Previously purchased items stay available. Message tips and paid first messages remain disabled pending separate escrow review.
+
 * V2 is the authoritative transferable ledger. Use every nonzero balance at a single finalized block, down to one base unit. Include transfers to unlinked wallets. Check any holder that is a contract or exchange on testnet for custody on mainnet before approval. The same address on two chains does not establish that a contract is usable on both.
 * V1 was retired with its tokens left in place. The relay records three completed v1 migration payouts totaling 65,772. The old design also identifies 600 test-tool units. Adding v1's 66,372 again would duplicate migrated balances. Use the v2 balance snapshot only.
 * Keep existing off-chain balances, locks, debt, referrals, unissued earnings and wallet history. Existing welcome gifts keep their original conditions. A mainnet launch stops new automatic 1,000 grants.

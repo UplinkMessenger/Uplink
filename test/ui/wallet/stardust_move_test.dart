@@ -65,7 +65,7 @@ class _Unavailable extends StardustV2 {
   Future<({int ready, int moved})> link() async => throw const SocketException('offline');
 }
 
-/// Monad's testnet, where the wallet holds 1.5 MON and 42 Stardust.
+/// A simulated mainnet ledger where the wallet holds 1.5 MON and 42 Stardust.
 FakeChain _monad() => FakeChain()
   ..balances[_address.toLowerCase()] = parseCoins('1.5')!
   ..tokens[StardustChain.token.toLowerCase()] = {_address.toLowerCase(): parseCoins('42')!};

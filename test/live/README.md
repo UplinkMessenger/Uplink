@@ -1,7 +1,7 @@
 # The live suite
 
-End-to-end tests on Uplink's real relays (the twenty in `lib/net/official_relays.dart`) and Monad's testnet (chain
-10143), using the app's own classes from the hub's route up. They are skipped unless asked for:
+End-to-end tests on Uplink's real relays (the twenty in `lib/net/official_relays.dart`) and Monad's mainnet (chain
+143), using the app's own classes from the hub's route up. They are skipped unless asked for:
 
     UPLINK_LIVE=1 flutter test test/live -j 1
 
@@ -36,7 +36,7 @@ A test that found a bug asserts what should happen and fails until the bug is fi
 | `files_live_test.dart` | A Files space across relays: upload, download, rename, folders, permissions, resuming, chat attachments, limits, deal links, circle keys, folder sync |
 | `market_live_test.dart` | The Marketplace from every relay, its rules against the plugin kit, the catalog, a dry run and reports |
 | `notes_live_test.dart` | One note on two devices: edits, merges, the same line, offline and back |
-| `chain_live_test.dart` | ChainRpc direct and through `/chain` on all 20; Stardust v2, its bridge and their EIP-712 domains; usernames on Monad and the claim's proof; CirclePass; the built-in wallet's signatures; the VPN's leases. Writes are simulated with `eth_call` as the payer, so nothing is spent |
+| `chain_live_test.dart` | ChainRpc direct and through `/chain` on all 20; Stardust v2, its bridge and their EIP-712 domains; premium username registration, checkout and sale fees; CirclePass; the built-in wallet's signatures; the VPN's leases. Writes are simulated with `eth_call` as the payer, so nothing is spent |
 
 ## Last run
 

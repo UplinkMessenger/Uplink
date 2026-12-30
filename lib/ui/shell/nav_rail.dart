@@ -1,11 +1,11 @@
 /// The rail (NavStyle.rail): a column down the window's left on every page.
-/// Home scrolls away, while Contacts stays in reach above the circles. Messages
+/// Home scrolls away. Contacts follows Connect where available and otherwise stays pinned. Messages
 /// owns the My files and Archived rows. The shell supplies the actions and counts.
 ///
 /// The circles and workspaces are in the order the person put them, some in folders, as Discord's servers are
 /// (lib/ui/shell/rail_order.dart, and lib/ui/shell/rail_folders.dart for the moving and the folders).
 ///
-/// Connect and New are under them, scrolling with them, and your face and Settings are a panel
+/// Wallet, Connect, Contacts and New scroll below the circles on desktop. Your face and Settings are a panel
 /// laid over the foot of the rail and the list together, as Discord's are (lib/ui/people/profile_bubble.dart's ProfilePanel,
 /// laid there by lib/ui/shell/shell.dart). Where the panel is not there (the list put away), the face and
 /// Settings stand at the rail's foot as they did.
@@ -100,7 +100,7 @@ class NavRail extends StatelessWidget {
   /// The ring at its head: Home, the conversations.
   final NavItem home;
 
-  /// Contacts at the head, Connect and New after the circles, Settings at the foot.
+  /// The core groups pinned tools, shortcuts below the circles and Settings at the foot.
   final List<NavItem> items;
 
   /// The ring shown now ('messages' for Home); none while a circle is open.
@@ -291,7 +291,7 @@ class NavRail extends StatelessWidget {
     final rings = [for (final i in places.rings) items[i]];
     final ground = isBevelChrome(t) ? DialupColors.of(t).chrome : t.color('glacier-bg');
     final rule = Container(width: t.len('app-rail-ring') * 0.6, height: t.len('app-line'), margin: EdgeInsets.symmetric(vertical: gap), color: t.color('app-rule'));
-    // Home scrolls away. Contacts and Wallet stay above the circles.
+    // Let the divider scroll away with Home when there are no pinned tools.
     final head = [
       SliverToBoxAdapter(
         child: Padding(
@@ -299,15 +299,18 @@ class NavRail extends StatelessWidget {
           child: Center(child: NavRing(key: const ValueKey('rail-home'), item: home, shown: active == home.id, onPressed: () => onSelect(home.id))),
         ),
       ),
-      PinnedHeaderSliver(
-        child: ColoredBox(
-          color: ground,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            for (final i in places.tools) Padding(padding: EdgeInsets.only(top: gap), child: _ring(items[i])),
-            rule,
-          ]),
+      if (places.tools.isEmpty)
+        SliverToBoxAdapter(child: rule)
+      else
+        PinnedHeaderSliver(
+          child: ColoredBox(
+            color: ground,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              for (final i in places.tools) Padding(padding: EdgeInsets.only(top: gap), child: _ring(items[i])),
+              rule,
+            ]),
+          ),
         ),
-      ),
     ];
     final beforeCircles = [
       if (circles.isEmpty && Circles.instance.loadingList)

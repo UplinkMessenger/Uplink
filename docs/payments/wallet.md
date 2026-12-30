@@ -6,17 +6,48 @@ sends, go ahead with this and call the plugin whatever wallet provider we use or
 "Remove Ethereum from the app since we're operating on monad, it will just confuse users so just support Monad, USDC
 monad and Stardust": since then it is Monad alone ([Ethereum, Base and Solana, until 2026-12-10](#ethereum-base-and-solana-until-2026-12-10)).
 
-## Built-in wallet in 0.17.6
+## Built-in wallet on Monad
 
-Open Wallet below Contacts. The built-in address is shared by Monad Mainnet and Testnet, with independent balances.
-Select **Mainnet** for real MON. Both **Send** and **Withdraw** take a destination address on Monad.
-The Rust core checks the selected account, address, amount and fee, then requests approval for the actual transaction
-on chain 143. Switching networks clears the draft. Testnet remains the initial selection, and the faucet stays there.
+Open Wallet below your circles. The portfolio uses Monad mainnet, chain 143. The built-in wallet holds MON and SDUST.
+Connected wallets can send MON and USDC. Incoming testnet cards remain text and cannot start mainnet payments.
+Send and Withdraw show the recipient, amount and maximum network fee before approval. The built-in wallet rechecks
+the selected account after approval. A missing submission response is reconciled by transaction hash before retrying.
+
+Stardust stays in the linked wallet. The old in-app deposit and withdrawal steps have been retired.
+See [Stardust on Monad mainnet](stardust-mainnet.md) for the import and the 90-day launch bonus lock.
 
 Username checkout always uses mainnet. If the selected wallet needs MON, scan its receiving QR code or copy its
 address and refresh the balance. To pay from another wallet, choose it before checkout approval. The WalletConnect
 pairing QR code is private. Connecting alone cannot fund a wallet or make a purchase. The selected wallet will own
 the name. The mint costs 1 MON plus gas and linking to a Uplink account requires a separate network fee.
+
+## Wallet chooser and Ledger over USB (development build)
+
+Wallet offers the built-in wallet, WalletConnect and, on native desktop builds, a Ledger over USB.
+**Remember this wallet** is off by default. With Ledger it remembers the account number, and asks
+for fresh device confirmation on each visit. **Switch wallet** forgets the choice and closes
+the current portfolio. WalletConnect sessions can still be managed separately in Settings.
+
+### Checking a Ledger with no payment
+
+1. Plug one device into the computer and unlock it. Open the Ethereum app on the device.
+   [Ledger’s guide to Monad](https://support.ledger.com/article/monad-mon)
+2. In Wallet choose **Ledger · USB**. Select the account number and connect. Account 1 uses
+   `m/44'/60'/0'/0/0` and account 2 uses `m/44'/60'/1'/0/0`.
+3. Compare the full address with the device display. Confirm the address and the local wallet
+   sign-in message only if they match. Reject any transaction request during this step.
+4. Check that the displayed MON balance belongs to the selected account. Switch wallets, try
+   another account and reject the prompt. The chooser must stay open without a portfolio.
+5. With **Remember this wallet** enabled, reopen Wallet. Check that the previous account number
+   is selected and that opening the portfolio still requires the device.
+
+The Rust core verifies a fresh message signature locally. This has no effect on Uplink sign-in,
+chat payments or recovery. The app receives the public address after verification. Sending MON
+and paying for a username each require their own review and device approval. Linking a name
+requires another transaction. Cancel if the device cannot show what you are signing.
+
+The automated tests use simulated USB, wallets and network responses. Device compatibility and
+the prompts on real hardware still need a separate check.
 
 ## Connected wallets
 

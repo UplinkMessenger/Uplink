@@ -158,7 +158,7 @@ void main() {
     expect(find.byKey(const ValueKey('vpn-wallet-why')), findsOneWidget);
     expect(find.textContaining('your wallet signs once to link it to your account, and your month of data is counted against it'), findsOneWidget);
     expect(find.byKey(const ValueKey('vpn-testnet')), findsNothing);
-    expect(find.textContaining('test coins worth nothing'), findsOneWidget);
+    expect(find.textContaining('test coins worth nothing'), findsNothing);
     expect(find.text('Built in'), findsOneWidget);
     final qr = find.descendant(of: find.byKey(const ValueKey('vpn-wallet-qr')), matching: find.byType(QrView));
     expect(qr, findsOneWidget);

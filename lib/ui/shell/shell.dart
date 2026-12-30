@@ -101,7 +101,7 @@ import '../tldr/tldr_dashboard.dart' show TldrDashboard, TldrPane, TldrSwitch;
 import '../people/username_prompt.dart' show maybePromptUsername;
 import '../calls/voice_screen.dart';
 import '../calls/watched.dart' show Look;
-import '../wallet/wallet_home.dart' show WalletHome;
+import '../wallet/wallet_entry.dart' show WalletEntry;
 import 'whats_new.dart' show changelogSeenKey, showWhatsNewIfUpdated;
 import '../people/your_callsign.dart' show showYourCallsign;
 import 'window_chrome.dart';
@@ -1997,8 +1997,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// nothing.
   static Widget _sideTone(Widget child, {bool rail = false, bool on = true}) => !on ? child : GlacierScope(classes: rail ? const {'app-side', 'app-rail'} : const {'app-side'}, child: child);
 
-  /// The rail (NavStyle.rail): Home, Contacts, Wallet, the circles, Connect and New, and at its foot your face and Settings,
-  /// unless the profile panel is laid over its foot ([panel]), the room it leaves for that [footRoom].
+  /// Wallet follows the circles. On desktop, Connect and Contacts sit between Wallet and New.
+  /// The profile panel ([panel]) reserves [footRoom] for the account and Settings.
   Widget _rail({bool panel = false, double footRoom = 0}) => ListenableBuilder(
         // Not what is said in the spaces: each circle's ring follows its own counts (lib/ui/shell/nav_rail.dart).
         listenable: _merged('rail', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread]),
@@ -2068,7 +2068,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     if (StoreBuild.on) return;
     if (circleOpen || _circlePage) leaveCircle();
     if (_showing == 'wallet' && _open != null) return;
-    show(const WalletHome(key: ValueKey('wallet-home')), showing: 'wallet');
+    show(const WalletEntry(key: ValueKey('wallet-home')), showing: 'wallet');
   }
 
   /// Your profile and Settings as a panel over the foot of the rail and the list together, as Discord's

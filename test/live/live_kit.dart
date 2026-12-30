@@ -1,8 +1,8 @@
 // ignore_for_file: avoid_print
 /// What every live test shares (test/live/): the switch that lets them run, waiting on a condition, connecting a new
-/// identity to one of Uplink's real relays, the relays' HTTP side, and Monad's testnet read straight from its RPC.
+/// identity to one of Uplink's real relays, the relays' HTTP side, and Monad's mainnet read straight from its RPC.
 ///
-/// The live tests reach the real relays and the real testnet, so they run only when asked:
+/// The live tests reach the real relays and the real mainnet, so they run only when asked:
 ///
 ///     UPLINK_LIVE=1 flutter test test/live/
 ///
@@ -26,7 +26,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 
-/// Whether this run may reach the real relays and the testnet.
+/// Whether this run may reach the real relays and the mainnet.
 final bool live = Platform.environment['UPLINK_LIVE'] == '1';
 
 /// For `skip:` on every live test: false when live, else the reason it is skipped.
@@ -138,13 +138,13 @@ Future<({int status, Object? body, String text})> relayGet(OfficialRelay r, Stri
   }
 }
 
-/// Monad's testnet, read straight from its public RPC (not through a relay), for checking what the app and relays say.
-class Testnet {
-  static const chainId = 10143;
-  static const rpcUrl = 'https://testnet-rpc.monad.xyz';
+/// Monad's mainnet, read straight from its public RPC (not through a relay), for checking what the app and relays say.
+class Mainnet {
+  static const chainId = 143;
+  static const rpcUrl = 'https://rpc.monad.xyz';
 
   /// The deployment record, copied from github.com/UplinkMessenger/contracts by tool/vectors/contracts-fixture.mjs.
-  static Map<String, Object?> get deployments => jsonDecode(File('test/fixtures/contracts/monad-testnet.json').readAsStringSync()) as Map<String, Object?>;
+  static Map<String, Object?> get deployments => jsonDecode(File('test/fixtures/contracts/stardust-mainnet.json').readAsStringSync()) as Map<String, Object?>;
 
   static int _id = 1;
 

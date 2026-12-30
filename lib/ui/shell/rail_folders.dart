@@ -76,7 +76,7 @@ class _RailEntry extends StatefulWidget {
   final bool isFolder;
   final VoidCallback? onTakeOut;
 
-  /// The places at the rail's end (Connect and New): dropped on, not taken.
+  /// The shortcuts after the last circle accept drops and stay in their assigned order.
   final bool end;
 
   @override
@@ -168,7 +168,7 @@ class _RailEntryState extends State<_RailEntry> {
               Positioned(
                 left: 0,
                 right: 0,
-                // At the end's head: what is dropped there goes after the last circle, above Contacts and the plus.
+                // At the end's head: what is dropped there goes after the last circle, above the shortcuts.
                 top: z == _Zone.before || widget.end ? -2 : null,
                 bottom: z == _Zone.after && !widget.end ? 0 : null,
                 child: IgnorePointer(

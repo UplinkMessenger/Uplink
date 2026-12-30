@@ -14,7 +14,7 @@ import '../../wallet/own_wallet.dart';
 import '../common/common.dart';
 
 /// Asks the person to approve [q]: true where they pressed to send. [name] is whom it is for, where it is a friend.
-Future<bool> approveOwnSend(BuildContext context, OwnSendQuote q, {String? name, String? from}) async {
+Future<bool> approveOwnSend(BuildContext context, OwnSendQuote q, {String? name, String? from, bool ledger=false}) async {
   var yes = false;
   final amount = q.asset.amount(q.value);
   await showChoices(
@@ -33,7 +33,7 @@ Future<bool> approveOwnSend(BuildContext context, OwnSendQuote q, {String? name,
     },
     header: OwnSendSummary(quote: q, name: name, from: from),
     choices: [
-      Choice(q.action.isEmpty ? 'Approve and send'.t : 'Approve'.t, Lucide.send, () => yes = true, hint: switch (q.action) {
+      Choice(ledger ? 'Continue in wallet'.t : q.action.isEmpty ? 'Approve and send'.t : 'Approve'.t, Lucide.send, () => yes = true, hint: ledger ? 'Check the name, amount and network fee in your wallet before signing.'.t : switch (q.action) {
           'withdraw' || 'terms' || 'collect' || 'takeback' => 'Your Uplink wallet pays the network\'s fee.'.t,
           'leave' => 'Posting there stops now. In a week the rest comes back to this wallet, less what the owner collects for posts you already made.'.t,
           'allow' => 'Nothing moves yet: this lets the circle\'s pass take it when you pay.'.t,

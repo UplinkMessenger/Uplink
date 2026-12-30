@@ -392,13 +392,10 @@ void main() {
     await me.seat.running.settled;
     expect((await me.whois('alex'))?.id, relay.id);
     expect(queries, 0);
-    await drawSettings(tester, const Text('Profile checks'));
-    final context = tester.element(find.text('Profile checks'));
-    for (final handle in ['robin', '@Alex']) {
-      chainWarning(context, handle);
-      await settle(tester);
-      expect(find.textContaining('disagree'), findsNothing);
-    }
+    await drawSettings(tester, const ProfileScreen(), size: const Size(520, 2200));
+    expect(find.textContaining('disagree'), findsNothing);
+    expect(find.textContaining('Putting your username'), findsNothing);
+    expect(find.textContaining('once you\'ve held it for a week'), findsNothing);
   });
   testProfile('the friend list validates, reports an offline request and clears the field on success', (tester) async {
     await drawSettings(tester, const BuddiesScreen());
@@ -509,9 +506,4 @@ void main() {
       expect(shares.length, 0);
     }, past: face);
   }
-
-  test('pending and failed username publishing states have distinct language', () {
-    expect(chainWords('sending'), contains('Putting your username'));
-    expect(chainWords('failed'), contains('tries again'));
-  });
 }

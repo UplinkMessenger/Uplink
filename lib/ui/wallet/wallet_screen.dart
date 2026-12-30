@@ -34,6 +34,7 @@ import '../../sms.dart' show Sms;
 import '../../stardust/stardust_here.dart';
 import '../../stardust/stardust_chain.dart';
 import '../../wallet/chains.dart';
+import '../../wallet/username_chain.dart';
 import '../../wallet/wallet.dart';
 import '../common/common.dart';
 import 'coin_icon.dart';
@@ -92,12 +93,13 @@ mixin WalletAttending<T extends StatefulWidget> on State<T> implements WidgetsBi
 /// the entry, so a previous request cannot publish into the current view.
 mixin WalletBalances<T extends StatefulWidget> on State<T>, WalletAttending<T> {
   final _balances = <String, _BalanceRead>{};
+  String? get hardwareAddress => null;
 
   void clearBalances() => _balances.clear();
 
   ({bool read, BigInt? held}) balanceFor(WalletAsset asset) {
-    if (!wallet.loaded) return (read: false, held: null);
-    final address = wallet.usingOwn && asset == WalletAsset.mon ? wallet.own?.address : wallet.addressOn(asset.chain);
+    if (!wallet.loaded && hardwareAddress==null) return (read: false, held: null);
+    final address = hardwareAddress ?? (wallet.usingOwn && asset == WalletAsset.mon ? wallet.own?.address : wallet.addressOn(asset.chain));
     final cached = _balances[asset.id];
     if (cached != null && identical(cached.wallet, wallet) && cached.address == address) return cached.result;
     final entry = _balances[asset.id] = _BalanceRead(wallet, address);
@@ -108,7 +110,9 @@ mixin WalletBalances<T extends StatefulWidget> on State<T>, WalletAttending<T> {
   Future<void> _readBalance(WalletAsset asset, _BalanceRead entry) async {
     BigInt? value;
     try {
-      value = await wallet.balance(asset.chain, asset: asset.native ? null : asset);
+      value = hardwareAddress != null && asset == WalletAsset.mon && entry.address != null
+          ? await UsernameChain.mainnetBalance(entry.address!)
+          : await wallet.balance(asset.chain, asset: asset.native ? null : asset);
     } catch (_) {
       // Display the same unavailable state as a null result.
     }
@@ -128,12 +132,13 @@ mixin CoinSending<T extends StatefulWidget> on State<T>, WalletAttending<T> {
 
   /// The request this page last opened the wallet for, so it is opened once a request and not at every redraw.
   int? _openedFor;
+  bool get openPeerOnRequest => true;
 
   @override
   void walletChanged() {
     // On a phone a connected wallet is another app: brought to the front once the request has reached the relay.
     final asking = wallet.asking;
-    if (mounted && sending && asking != null && asking != _openedFor) {
+    if (mounted && sending && openPeerOnRequest && asking != null && asking != _openedFor) {
       _openedFor = asking;
       unawaited(wallet.openWallet());
     }

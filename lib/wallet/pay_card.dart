@@ -67,8 +67,13 @@ class WalletAddress extends WalletCard {
   /// The network named by the address card.
   String get chainWords => _on.map((it) => it.name).join(' and ');
 
-  /// What it receives on each: "MON and USDC on Monad".
-  String get receiveWords => [for (final chain in _on) '${chain.symbols.join(' and ')} on ${chain.name}'].join(' · ');
+  /// What each network accepts at this address.
+  String get receiveWords {
+    String coins(List<String> symbols) => symbols.length < 3
+        ? symbols.join(' and ')
+        : '${symbols.take(symbols.length - 1).join(', ')} and ${symbols.last}';
+    return [for (final chain in _on) '${coins(chain.symbols)} on ${chain.name}'].join(' · ');
+  }
 
   @override
   bool operator ==(Object other) => other is WalletAddress && other.address == address && listEquals(other.chains, chains);

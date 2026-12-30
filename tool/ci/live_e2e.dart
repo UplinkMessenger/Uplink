@@ -1,4 +1,4 @@
-// The live suite (test/live and test/live_relays_test.dart, on Uplink's real relays and Monad's testnet) as CI runs it:
+// The live suite (test/live and test/live_relays_test.dart, on Uplink's real relays and Monad's mainnet) as CI runs it:
 // tool/ci/messaging-e2e.yml, on a GitHub runner in the glyph repository.
 //
 //     dart run tool/ci/live_e2e.dart --out <folder> [--dry] [--media] [-- test/live/relays_live_test.dart …]
@@ -253,7 +253,7 @@ class Seen {
   final int clockOff;
   final Map<String, RelaySeen> relays;
 
-  /// What went wrong asking Monad's testnet server straight, and through uplink-main; null where it answered.
+  /// What went wrong asking Monad's mainnet server straight, and through uplink-main; null where it answered.
   final String? monad, monadThroughRelay;
 
   /// How many of the relays that answered say they are linked to [code], of how many.
@@ -299,7 +299,7 @@ Future<({int status, String body, DateTime? date, int ms})> _ask(Uri url, {Objec
   }
 }
 
-/// What is wrong with Monad's testnet server asked at [url], or null: its newest block, which a relay's /chain passes on
+/// What is wrong with Monad's mainnet server asked at [url], or null: its newest block, which a relay's /chain passes on
 /// too (its chain's number it doesn't: services/relay/lib/chain_pass.dart's methods).
 Future<String?> _monad(Uri url) async {
   try {
@@ -375,7 +375,7 @@ Future<Seen> look(Map<String, String> relays, Iterable<String> codes) async {
 
   await Future.wait(codes.map(one));
   off.sort();
-  final rpc = Uri.https('testnet-rpc.monad.xyz');
+  final rpc = Uri.https('rpc.monad.xyz');
   return Seen(
     network: network,
     udp: await _udpWorks(),
@@ -401,8 +401,8 @@ enum Whose { uplink, runner, elsewhere }
   if (after.clockOff.abs() > 60) return (whose: Whose.runner, why: 'the runner\'s clock is ${after.clockOff} s off the relays\'');
   if (RegExp('No space left on device|Cannot allocate memory').hasMatch(got)) return (whose: Whose.runner, why: 'the runner ran out of room');
   // Monad's server first: a test of the chain names uplink-main's /chain too, and neither is at fault where it's down.
-  if (RegExp(r'testnet-rpc\.monad|\beth_\w+|RpcError|JSON-RPC').hasMatch(got) && after.monad != null) {
-    return (whose: Whose.elsewhere, why: 'Monad\'s testnet server didn\'t answer the runner either: ${after.monad}');
+  if (RegExp(r'rpc\.monad|\beth_\w+|RpcError|JSON-RPC').hasMatch(got) && after.monad != null) {
+    return (whose: Whose.elsewhere, why: 'Monad\'s mainnet server didn\'t answer the runner either: ${after.monad}');
   }
   for (final code in {...named, relays.keys.first}) {
     final seen = after.relays[code];
@@ -459,7 +459,7 @@ String summary({required ({String state, String says}) status, required List<Ver
   out.writeln('## $head: ${status.says}\n');
   if (all.isNotEmpty) {
     final files = {for (final v in all) v.test.file}.length, skipped = all.where((v) => v.test.outcome == 'skipped').toList();
-    out.writeln('$files ${files == 1 ? 'file' : 'files'} in ${(took.inSeconds / 60).toStringAsFixed(1)} minutes, one at a time, on Uplink\'s real relays and Monad\'s testnet.\n');
+    out.writeln('$files ${files == 1 ? 'file' : 'files'} in ${(took.inSeconds / 60).toStringAsFixed(1)} minutes, one at a time, on Uplink\'s real relays and Monad\'s mainnet.\n');
     void list(Whose whose, String title) {
       final these = failures.where((f) => f.whose == whose).toList();
       if (these.isEmpty) return;
@@ -494,8 +494,8 @@ String summary({required ({String state, String says}) status, required List<Ver
     if (!after.network) 'GitHub\'s own API didn\'t answer the runner.',
     if (!after.udp) 'No UDP packet came back.',
     if (after.clockOff.abs() > 5) 'Its clock is ${after.clockOff} s off the relays\'.',
-    if (after.monad != null) 'Monad\'s testnet server: ${after.monad}.',
-    if (after.monadThroughRelay != null) 'Monad\'s testnet server through uplink-main: ${after.monadThroughRelay}.',
+    if (after.monad != null) 'Monad\'s mainnet server: ${after.monad}.',
+    if (after.monadThroughRelay != null) 'Monad\'s mainnet server through uplink-main: ${after.monadThroughRelay}.',
     for (final (moment, s) in [('before', before), ('after', after)])
       for (final e in s.relays.entries)
         if (!e.value.up) '${e.key} (${relays[e.key]}) $moment the suite: ${e.value.problem}; ${s.linked(e.key).up} of ${s.linked(e.key).of} other relays are linked to it.',

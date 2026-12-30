@@ -3,12 +3,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/me/name_chain.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
-import 'package:uplink_core/uplink_core.dart' show moneyContracts;
 import 'package:uplink_crypto/crypto.dart';
-
 
 /// Historical signatures and proofs are replayed in the Rust fixture suite.
 /// Neither a relay nor an old profile can turn the retired registry back on.
@@ -28,16 +25,29 @@ void main() {
     claimed = name;
     signer = _Counting(NetKeys.generate());
     m = Me.forTest();
-    await m.start(MemoryMeStore()..set('me_username', 'matt'), ValueNotifier(0), () => null);
+    await m.start(
+      MemoryMeStore()..set('me_username', 'matt'),
+      ValueNotifier(0),
+      () => null,
+    );
     m.nameSigner = signer;
     m.asking = (request) async {
       requests.add(request);
       if (request['dir'] == 'name') {
-        return {'dir':'name', 'k': claimed, 'n':'matt', 'chain': {
-          'chainId':network,'contract':moneyContracts().names.toLowerCase(),'on':holder,'nonce':4,'ready':!holder,
-        }};
+        return {
+          'dir': 'name',
+          'k': claimed,
+          'n': 'matt',
+          'chain': {
+            'chainId': network,
+            'contract': '0x012a2b1770c26b3134190013f3326d9935745407',
+            'on': holder,
+            'nonce': 4,
+            'ready': !holder,
+          },
+        };
       }
-      return {'dir':'released','ok':true};
+      return {'dir': 'released', 'ok': true};
     };
     ChainRpc.straight = (_, _) async {
       reads++;
@@ -48,33 +58,54 @@ void main() {
     ChainRpc.straight = straight;
     expect(reads, 0);
     expect(signer.signed, 0);
-    expect(requests.where((r) => r['dir']=='name-chain' || r.containsKey('chain')), isEmpty);
+    expect(
+      requests.where((r) => r['dir'] == 'name-chain' || r.containsKey('chain')),
+      isEmpty,
+    );
   });
 
-  for (final id in [10143,143]) {
-    for (final held in [false,true]) {
-      for (final other in [false,true]) {
-        test('no registry signatures or background reads on $id, held $held, mismatched name $other', () async {
-          network = id;
-          holder = held;
-          if (other) claimed=Me.nameKeyOf('maya');
-          await m.toChain();
-          expect(m.ownChain,isNull);
-          await m.releaseUsername();
-          expect(requests.where((r) => r['dir']=='release'),hasLength(1));
-        });
+  for (final id in [10143, 143]) {
+    for (final held in [false, true]) {
+      for (final other in [false, true]) {
+        test(
+          'no registry signatures or background reads on $id, held $held, mismatched name $other',
+          () async {
+            network = id;
+            holder = held;
+            if (other) claimed = Me.nameKeyOf('maya');
+            expect(await m.heldName(), claimed);
+            expect(requests.where((r) => r['dir'] == 'name'), hasLength(1));
+            expect(m.ownChain, isNull);
+            await m.releaseUsername();
+            expect(requests.where((r) => r['dir'] == 'release'), hasLength(1));
+          },
+        );
       }
     }
   }
 
-  test('directory lookup returns the free identity and respects contested names', () async {
-    final alice = NetKeys.generate();
-    m.asking = (r) async => {'dir':'whois','name':'matt','id':alice.id,'key':base64Encode(alice.public)};
-    expect((await m.whois('matt'))?.id,alice.id);
-    m.asking = (r) async => {'dir':'whois','name':'maya','contested':true,'old':alice.id,'claims':const []};
-    expect(await m.whois('maya'),isNull);
-    expect(NameChain.contract,isNull);
-  });
+  test(
+    'directory lookup returns the free identity and respects contested names',
+    () async {
+      final alice = NetKeys.generate();
+      m.asking = (r) async => {
+        'dir': 'whois',
+        'name': 'matt',
+        'id': alice.id,
+        'key': base64Encode(alice.public),
+      };
+      expect((await m.whois('matt'))?.id, alice.id);
+      m.asking = (r) async => {
+        'dir': 'whois',
+        'name': 'maya',
+        'contested': true,
+        'old': alice.id,
+        'claims': const [],
+      };
+      expect(await m.whois('maya'), isNull);
+      expect(m.ownChain, isNull);
+    },
+  );
 }
 
 /// A signer that counts what it signs.

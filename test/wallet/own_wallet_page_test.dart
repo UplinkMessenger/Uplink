@@ -182,7 +182,7 @@ void main() {
     expect(find.text('1.5 MON'), findsOneWidget);
     expect(find.text('42 SDUST'), findsOneWidget);
     expect(find.text('Your address on Monad'), findsOneWidget);
-    // Stardust moves between Uplink and the wallet from here (test/ui/wallet/stardust_move_test.dart).
+    // The retired bridge cannot appear as a second path to the same funds.
     expect(find.text('Withdraw Stardust from Uplink'), findsNothing);
     expect(find.text('Deposit Stardust into Uplink'), findsNothing);
     expect(find.descendant(of: find.byKey(const ValueKey('wallet-own-mon')), matching: find.textContaining('faucet.monad.xyz')), findsNothing);

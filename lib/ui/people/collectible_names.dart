@@ -9,6 +9,7 @@ import '../../account/account.dart';
 import '../../store_build.dart';
 import '../../wallet/username_chain.dart';
 import '../../wallet/wallet.dart';
+import '../../wallet/ledger_wallet.dart';
 import '../../wallet/username_purchase.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
@@ -23,7 +24,7 @@ import 'premium_mark.dart';
 import 'free_username.dart';
 import 'username_approval_qr.dart';
 
-SettingRow collectibleNamesRow(BuildContext context) {
+SettingRow collectibleNamesRow(BuildContext context, {LedgerSession? ledger}) {
   final me = Me.instance;
   final current = core.directoryName(me.freeUsername ?? me.username ?? '');
   final suggested = current == null || current.protected ? '' : current.base;
@@ -34,7 +35,7 @@ SettingRow collectibleNamesRow(BuildContext context) {
     hint: current?.suffix == null || suggested.isEmpty ? null : Text('Get @{name} without the number'.tf({'name': suggested})),
     onPress: () {
       final navigator = ProfileModal.pagesOf(context) ?? Navigator.of(context);
-      pushOn<void>(navigator, context, (_) => CollectibleNamesPage(initialName: suggested));
+      pushOn<void>(navigator, context, (_) => CollectibleNamesPage(initialName: suggested, ledger: ledger));
     },
   );
 }
@@ -51,7 +52,8 @@ abstract interface class LocalNameCheckout {
 /// A portal or plugin can prefill this field. Only a person pressing the row
 /// can send the name, and the plugin gets no result or account data back.
 class CollectibleNamesPage extends StatefulWidget {
-  const CollectibleNamesPage({super.key, this.initialName = '', this.stillAllowed, this.local});
+  const CollectibleNamesPage({super.key, this.initialName = '', this.stillAllowed, this.local, this.ledger});
+  final LedgerSession? ledger;
   final LocalNameCheckout? local;
   final String initialName;
   final bool Function()? stillAllowed;
@@ -126,7 +128,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
   Future<void> _choosePayer() async {
     final result = _result;
     if (_busy || result == null || !_allowed || (!_hasToken && result.status != 'held')) return;
-    final purchase = UsernamePurchase.current(() => mounted && identical(_result, result) && _allowed);
+    final purchase = UsernamePurchase.current(() => mounted && identical(_result, result) && _allowed, ledger: widget.ledger);
     if (purchase == null) {
       setState(() => _error = 'Connect to Uplink and choose a wallet on Monad Mainnet.'.t);
       return;
@@ -143,7 +145,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
       final balance = await UsernameChain.mainnetBalance(purchase.buyer, chain: purchase.chain);
       if (!purchase.allowed()) throw const FormatException();
       setState(() {
-        _payer = (address: purchase.buyer, label: _wallet!.walletName);
+        _payer = (address: purchase.buyer, label: widget.ledger == null ? _wallet!.walletName : 'Ledger');
         _funds = InsufficientUsernameFunds.check(balance, binding: _hasToken, total: _funds?.total);
         if (_funds != null) _extraStep ??= _hasToken ? UsernameStage.link : UsernameStage.mint;
       });
@@ -176,7 +178,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     if (state == AppLifecycleState.resumed) unawaited(_wakeWallet());
   }
 
-  String _symbol = 'MON';
+  static const _symbol = 'MON';
   final _minted = <String, String>{};
   Timer? _expiry;
   String? _registered, _transaction, _report;
@@ -206,7 +208,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     _error = null;
   }
 
-  bool get _allowed => widget.stillAllowed?.call() ?? true;
+  bool get _allowed => (widget.stillAllowed?.call() ?? true) && (widget.ledger?.active() ?? true);
 
   Future<void> _ask(String op) async {
     if (_busy) return;
@@ -261,7 +263,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     // A buyer can return later to finish linking a purchased or gifted alias.
     final seen = _result;
     if (_native && op == 'lookup' && seen != null && const {'taken', 'held', 'owned', 'available', 'priority', 'busy'}.contains(seen.status)) {
-      final purchase = UsernamePurchase.current(() => mounted && identical(_result, seen) && _allowed);
+      final purchase = UsernamePurchase.current(() => mounted && identical(_result, seen) && _allowed, ledger: widget.ledger);
       if (purchase == null) return;
       try {
         final owned = await purchase.ownership(seen.name);
@@ -270,7 +272,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
           _expiry?.cancel();
           _registered = seen.name;
           if (owned.owner!.toLowerCase() == purchase.buyer) {
-            _payer = (address: purchase.buyer, label: _wallet!.walletName);
+            _payer = (address: purchase.buyer, label: widget.ledger == null ? _wallet!.walletName : 'Ledger');
             _linked = _mineLinked = owned.identity == purchase.identity.id;
             _report = _linked ? 'Linked to your account.'.t : 'Your wallet owns this username.'.t;
           } else {
@@ -310,7 +312,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     if (_busy || !_native || !_allowed || result == null || _submitted || (bind ? !_hasToken || _linked : _hasToken || result.status != 'held')) {
       return;
     }
-    final purchase = UsernamePurchase.current(() => mounted && identical(_result, result) && _allowed);
+    final purchase = UsernamePurchase.current(() => mounted && identical(_result, result) && _allowed, ledger: widget.ledger);
     if (purchase == null || purchase.buyer != _payer?.address) {
       setState(() {
         if (!bind && !_lockedPayer) _payer = null;
@@ -627,18 +629,6 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
               ],
               if (held && widget.local != null) ...[
                 const SizedBox(height: 20),
-                GlacierSegmentedControl(
-                  fullWidth: true,
-                  value: _symbol,
-                  ariaLabel: 'Payment currency'.t,
-                  disabled: _busy,
-                  onValueChange: (value) => setState(() => _symbol = value),
-                  options: const [
-                    GlacierSegmentedOption(value: 'MON', label: Text('MON')),
-                    GlacierSegmentedOption(value: 'USDC', label: Text('USDC')),
-                  ],
-                ),
-                const SizedBox(height: 12),
                 PaneSection(
                   children: [
                     SettingRow(
@@ -653,11 +643,18 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                 ),
               ],
               if (stage == UsernameStage.wallet) ...[
-                UsernamePayer(
-                  wallet: _wallet!,
-                  binding: false,
-                  allowed: () => mounted && !_busy && _allowed && (_result?.expires ?? 0) > DateTime.now().millisecondsSinceEpoch,
-                ),
+                if (widget.ledger case final device?) ...[
+                  PaneSection(
+                    children: [SettingRow(label: 'Ledger', icon: const AppIcon(Lucide.usb, size: 20), value: Text('Monad Mainnet'.t))],
+                  ),
+                  const SizedBox(height: 12),
+                  MainnetFunds(address: device.address),
+                ] else
+                  UsernamePayer(
+                    wallet: _wallet!,
+                    binding: false,
+                    allowed: () => mounted && !_busy && _allowed && (_result?.expires ?? 0) > DateTime.now().millisecondsSinceEpoch,
+                  ),
                 const SizedBox(height: 16),
                 if (_error != null) ...[
                   Semantics(liveRegion: true, child: Text(_error!, style: pageText(t, 14, height: 1.45))),
@@ -670,7 +667,8 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                   onPressed: _busy ? null : _choosePayer,
                 ),
                 const SizedBox(height: 12),
-                RowAction(onPress: () => setState(() => _showQr = !_showQr), child: Text(_showQr ? 'Hide QR code'.t : 'Continue on your phone'.t)),
+                if (widget.ledger == null)
+                  RowAction(onPress: () => setState(() => _showQr = !_showQr), child: Text(_showQr ? 'Hide QR code'.t : 'Continue on your phone'.t)),
               ],
               if (_submitted) ...[
                 Semantics(liveRegion: true, child: Text(_message, style: pageText(t, 15, height: 1.45))),
@@ -682,7 +680,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                   binding: _hasToken,
                   funds: _funds!,
                   error: _error,
-                  change: _busy || _hasToken || _lockedPayer ? null : _changeWallet,
+                  change: _busy || _hasToken || _lockedPayer || widget.ledger != null ? null : _changeWallet,
                   refresh: _busy ? null : _choosePayer,
                 )
               else if ((stage == UsernameStage.mint || stage == UsernameStage.link) && payer != null)
@@ -691,7 +689,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                   wallet: payer.label,
                   binding: _hasToken,
                   feedback: _error ?? _progress,
-                  change: _busy || _hasToken || _lockedPayer ? null : _changeWallet,
+                  change: _busy || _hasToken || _lockedPayer || widget.ledger != null ? null : _changeWallet,
                   review: _busy ? null : () => _pay(bind: _hasToken),
                 ),
               if (stage == UsernameStage.display) ...[
@@ -721,7 +719,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                 const SizedBox(height: 12),
                 Text(hash, textDirection: TextDirection.ltr, style: pageText(t, 12, mono: true)),
               ],
-              if (held && _symbol == 'MON' && (!_native || stage == UsernameStage.wallet && _showQr)) ...[
+              if (held && (!_native || stage == UsernameStage.wallet && _showQr)) ...[
                 const SizedBox(height: 18),
                 UsernameApprovalQr(
                   includeWallet: !_native,
