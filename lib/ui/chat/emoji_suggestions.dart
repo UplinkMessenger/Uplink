@@ -215,18 +215,20 @@ class EmojiSuggestions extends StatelessWidget {
   }
 
   Widget _row(Tokens t, EmojiOffered m, bool chosen) {
-    return GlacierPressable(
-      key: ValueKey('emoji-suggestion-${m.code}'),
-      // The field keeps the keyboard and the cursor: a press here must not take the focus from it.
-      canRequestFocus: false,
-      onPressed: () => suggester.pick(m),
-      semanticLabel: '${m.label}, :${m.code}:',
-      builder: (context, state) => SuggestionMark(chosen: chosen, state: state,
-        child: Row(children: [
-          ExcludeSemantics(child: SizedBox(width: 26, child: Text(m.emoji, textAlign: TextAlign.center, style: pageText(t, 20, height: 1.1)))),
-          SizedBox(width: t.space(2)),
-          Flexible(child: Text(':${m.code}:', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink')))),
-        ]),
+    return RepaintBoundary(
+      child: GlacierPressable(
+        key: ValueKey('emoji-suggestion-${m.code}'),
+        // The field keeps the keyboard and the cursor: a press here must not take the focus from it.
+        canRequestFocus: false,
+        onPressed: () => suggester.pick(m),
+        semanticLabel: '${m.label}, :${m.code}:',
+        builder: (context, state) => SuggestionMark(chosen: chosen, state: state,
+          child: Row(children: [
+            ExcludeSemantics(child: SizedBox(width: 26, child: Text(m.emoji, textAlign: TextAlign.center, style: pageText(t, 20, height: 1.1)))),
+            SizedBox(width: t.space(2)),
+            Flexible(child: Text(':${m.code}:', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink')))),
+          ]),
+        ),
       ),
     );
   }

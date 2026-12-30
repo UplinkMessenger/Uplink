@@ -5,7 +5,6 @@
 /// make one, the people, search, sign the workspace out.
 library;
 
-import '../motion/fold.dart' show FoldMark;
 import '../motion/motion.dart';
 import '../../topics/chat_map_warmup.dart';
 import '../shell/sidebar_typing.dart';
@@ -464,8 +463,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       ),
       headerBackground: t.spaceTree || isBevelChrome(t) ? null : MenuTarget(open: menu, child: _WorkspaceBanner(network: _n.id)),
       headerExtra: t.space(2) * 2,
-      body: TravelScope(child: ListView(
-          key: PageStorageKey('workspace-${ws.key}'),
+      body: SidebarList(
+          listKey: PageStorageKey('workspace-${ws.key}'),
           padding: EdgeInsets.only(bottom: foot + t.space(4)),
           children: [
             SizedBox(height: t.space(1)),
@@ -506,7 +505,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             // category folds both kinds of channel and keeps active rows visible.
             for (final g in drawn.isEmpty ? const [noChannelGroup] : drawn) ...[
               if (g.id.isEmpty)
-                _Heading(
+                _workspaceHeading(
+                  t,
                   key: const ValueKey('workspace-heading-channels'),
                   name: 'Channels'.t,
                   folded: folding.isFolded('category:'),
@@ -532,7 +532,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 child: Text(_w.offers(WorkspaceFeature.browse) ? 'Not in any channels yet. Browse them to join one.'.t : 'No channels you can read here.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
               ),
             if (_w.offers(WorkspaceFeature.dms)) ...[
-            _Heading(
+            _workspaceHeading(
+              t,
               key: const ValueKey('workspace-heading-dms'),
               name: 'Direct messages'.t,
               folded: folding.isFolded('dms'),
@@ -566,7 +567,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 )),
             ],
           ],
-        )),
+        ),
     );
   }
 }
@@ -704,7 +705,8 @@ class _Arrangement {
                 if (at != null) moveGroup(d.name, at);
             }
           },
-          child: _Heading(
+          child: _workspaceHeading(
+            context.tokens,
             key: ValueKey('workspace-category-${g.id}'),
             name: nameOf(g),
             folded: folded,
@@ -784,57 +786,28 @@ class _WorkspaceBanner extends StatelessWidget {
 }
 
 /// A heading of the workspace's list: a press folds what is under it; a + makes something new there.
-class _Heading extends StatelessWidget {
-  const _Heading({super.key, required this.name, required this.folded, required this.onFold, this.onAdd, this.addLabel = '', this.onMenu});
-  final String name;
-
-  /// Its menu, from the mouse's other button or a held press.
-  final VoidCallback? onMenu;
-
-  final bool folded;
-  final VoidCallback onFold;
-  final VoidCallback? onAdd;
-  final String addLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final row = Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(2), t.space(1)),
-      child: Row(children: [
-        Expanded(
-          child: GlacierPressable(
-            onPressed: onFold,
-            onLongPress: onMenu,
-            semanticLabel: '$name, ${folded ? 'folded' : 'open'}',
-            builder: (context, state) => Container(
-              decoration: BoxDecoration(
-                color: state.pressed ? t.color('glacier-hover') : null,
-                borderRadius: BorderRadius.circular(t.radius('sm')),
-              ),
-              padding: EdgeInsets.symmetric(horizontal: t.spaceTree ? 13 : t.space(2), vertical: t.space(1)),
-              child: Row(children: [
-                Expanded(child: Text(name.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.spaceTree ? t.sectionLabel : pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-3'), tracking: 0.6))),
-                SizedBox(width: t.space(1)),
-                SizedBox.square(
-                  dimension: 14,
-                  child: !t.spaceTree || folded || state.hovered || state.focused
-                      ? FoldMark(folded: folded, size: 14, color: t.color('app-ink-3'))
-                      : null,
-                ),
-              ]),
-            ),
-          ),
-        ),
-        if (onAdd != null) ...[
-          const SizedBox(width: 4),
-          IconTap(icon: Lucide.plus, label: addLabel, size: 16, box: t.spaceTree && !t.touchLayout ? 27 : null, onPressed: onAdd!),
-        ],
-      ]),
-    );
-    return onMenu == null ? row : GestureDetector(behavior: HitTestBehavior.translucent, onSecondaryTap: onMenu, child: row);
-  }
-}
+Widget _workspaceHeading(
+  Tokens t, {
+  Key? key,
+  required String name,
+  required bool folded,
+  required VoidCallback onFold,
+  VoidCallback? onAdd,
+  String addLabel = '',
+  VoidCallback? onMenu,
+}) => SidebarSectionHeading(
+  name,
+  key: key,
+  padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(2), t.space(1)),
+  folded: folded,
+  onFold: onFold,
+  hideFoldAtRest: true,
+  foldSemanticLabel: '$name, ${folded ? 'folded' : 'open'}',
+  trailingGap: 4,
+  trailing: onAdd == null ? null : IconTap(icon: Lucide.plus, label: addLabel, size: 16, box: t.spaceTree && !t.touchLayout ? 27 : null, onPressed: onAdd),
+  onMenu: onMenu,
+  menuBehavior: HitTestBehavior.translucent,
+);
 
 /// One of the rows at the list's top: Search, Browse channels, People.
 class WorkspaceQuickRow extends StatelessWidget {

@@ -556,7 +556,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           return ColoredBox(
             key: const ValueKey('wallet-home-side'),
             color: t.color('glacier-bg'),
-            child: TravelScope(child: ListView(
+            child: SidebarList(
               padding: EdgeInsetsDirectional.fromSTEB(settingsDesktop(t) ? 9 : t.space(3), t.space(4), settingsDesktop(t) ? 9 : t.space(3), t.space(4) + bottom),
               children: [
                 _walletCard(t),
@@ -568,7 +568,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                 SizedBox(height: t.space(5)),
                 _note(t, Lucide.shieldCheck, (widget.ledger==null && _display.own ? 'Nothing leaves your wallet until you approve it here.' : 'Uplink never holds your keys or your coins. Every transfer is shown and approved in your wallet.').t, hue: WalletHues.deposit),
               ],
-            )),
+            ),
           );
         }),
       );
@@ -577,7 +577,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   Widget _compactSidebar(Tokens t, double bottom) => ColoredBox(
     key:const ValueKey('wallet-home-compact-side'),
     color:t.color('app-paper-2'),
-    child:TravelScope(child:ListView(
+    child:SidebarList(
       padding:EdgeInsets.fromLTRB(3,8,3,bottom+12),
       children:[
        for(final p in _visiblePlaces)
@@ -594,7 +594,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
            )),
          )),
       ],
-    )),
+    ),
   );
 
   Widget _placeHead(Tokens t, WalletPlace p, {required bool wide}) => Padding(

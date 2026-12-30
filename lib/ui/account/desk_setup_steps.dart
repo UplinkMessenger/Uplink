@@ -62,25 +62,27 @@ class SetupLanguages extends StatelessWidget {
         for (final MapEntry(key: code, value: name) in Words.languages.entries)
           Builder(builder: (context) {
             final on = Words.instance.language == code;
-            return Semantics(
-              selected: on,
-              child: GlacierPressable(
-                key: ValueKey('setup-language-$code'),
-                semanticLabel: name,
-                onPressed: () => app.set(Words.key, code),
-                builder: (context, state) => GlacierFocusRing(
-                  visible: state.focused,
-                  radius: radius,
-                  child: TravelMark(
-                    on: on,
-                    color: t.color('app-accent'),
+            return RepaintBoundary(
+              child: Semantics(
+                selected: on,
+                child: GlacierPressable(
+                  key: ValueKey('setup-language-$code'),
+                  semanticLabel: name,
+                  onPressed: () => app.set(Words.key, code),
+                  builder: (context, state) => GlacierFocusRing(
+                    visible: state.focused,
                     radius: radius,
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-                      alignment: AlignmentDirectional.centerStart,
-                      child: ExcludeSemantics(
-                        child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('0.90625rem'), weight: on ? 'semibold' : 'medium', color: t.color(on ? 'app-on-accent' : 'app-ink-2'))),
+                    child: TravelMark(
+                      on: on,
+                      color: t.color('app-accent'),
+                      radius: radius,
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                        alignment: AlignmentDirectional.centerStart,
+                        child: ExcludeSemantics(
+                          child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('0.90625rem'), weight: on ? 'semibold' : 'medium', color: t.color(on ? 'app-on-accent' : 'app-ink-2'))),
+                        ),
                       ),
                     ),
                   ),

@@ -1217,10 +1217,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       yield* rows;
       return;
     }
-    Widget heading(String text) => Padding(
+    Widget heading(String text) => SidebarSectionHeading(
+      text,
       key: ValueKey('heading-$text'),
       padding: const EdgeInsetsDirectional.fromSTEB(18, 11, 12, 7),
-      child: Text(text.toUpperCase(), style: t.sectionLabel),
     );
     final start = _list.pinnedStart;
     final end = _list.pinnedEnd;

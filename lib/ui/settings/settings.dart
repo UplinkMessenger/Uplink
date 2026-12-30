@@ -370,35 +370,36 @@ class SettingsList extends StatelessWidget {
     Widget entry(SettingsSection section) {
       final selected = beside && section.id == chosen;
       final profile = section.id == 'you';
+      final custom = section.entry?.call(context, model, () => open(section), selected);
       return SettingsReveal(
         key: ValueKey('settings-nav-${section.id}'),
         shown: selected,
         foot: beside && !AppShell.railOf(context) ? NavPill.clearance(t) : 0,
-        child: section.entry?.call(context, model, () => open(section), selected) ??
-          SettingsSectionRow(
-            label: section.label,
-            icon: profile ? ProfileFace(name: Me.instance.displayName.isEmpty ? Me.instance.username ?? 'You'.t : Me.instance.displayName, picture: Me.instance.pictureSharp, size: 34) : section.icon,
-            hue: section.hue,
-            accent: settingsAccent(t, section.id),
-            summary: profile || section.id == 'alerts' ? model.said(section) : null,
-            badge: profile && Me.instance.unseen > 0 ? '${Me.instance.unseen}' : null,
-            index: index++,
-            selected: selected,
-            chevron: !beside,
-            flat: true,
-            onPress: () => open(section),
-          ),
+        child: custom != null
+            ? RepaintBoundary(child: custom)
+            : SettingsSectionRow(
+                label: section.label,
+                icon: profile ? ProfileFace(name: Me.instance.displayName.isEmpty ? Me.instance.username ?? 'You'.t : Me.instance.displayName, picture: Me.instance.pictureSharp, size: 34) : section.icon,
+                hue: section.hue,
+                accent: settingsAccent(t, section.id),
+                summary: profile || section.id == 'alerts' ? model.said(section) : null,
+                badge: profile && Me.instance.unseen > 0 ? '${Me.instance.unseen}' : null,
+                index: index++,
+                selected: selected,
+                chevron: !beside,
+                flat: true,
+                onPress: () => open(section),
+              ),
       );
     }
 
-    return TravelScope(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    final items = <Widget>[
       for (final (group: name, :indexes, :expandable) in groups) ...[
         if (name == pluginPagesGroup || name == 'preferences' || name == 'system')
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 18, 10, 7),
-            child: name == pluginPagesGroup
-                ? const PaneCaps('Plugin settings', key: ValueKey('settings-plugins-heading'))
-                : PaneCaps(settingsGroupLabel(name)),
+          SidebarSectionHeading(
+            name == pluginPagesGroup ? 'Plugin settings' : settingsGroupLabel(name),
+            key: name == pluginPagesGroup ? const ValueKey('settings-plugins-heading') : null,
+            caps: true,
           ),
         for (final i in indexes) entry(sections[i]),
         if (expandable)
@@ -410,7 +411,8 @@ class SettingsList extends StatelessWidget {
             onPress: () => model.app.setFlag('settings_all_plugins', !expanded),
           ),
       ],
-    ]));
+    ];
+    return TravelScope(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: items));
   }
 }
 
@@ -609,54 +611,58 @@ class SettingsSectionRow extends StatelessWidget {
     final secondary = danger ? t.danger : t.color('app-ink-3');
     final radius = settingsDesktop(t) ? 7.0 : lookCorner(t, '0.4375rem');
     final desktop = t.attrs['platform'] == 'desktop';
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Semantics(
-        selected: selected,
-        child: GlacierPressable(
-          onPressed: onPress,
-          builder: (context, state) {
-            final active = selected || state.pressed;
-            return GlacierFocusRing(
-              visible: state.focused, radius: radius, offset: -1,
-              child: TravelMark(on: selected, color: t.color('app-paper-3'), radius: radius, child: ClipRRect(
-                borderRadius: BorderRadius.circular(radius),
-                child: ColoredBox(
-                  // Pressed, it is a tone of its own: the chosen one's comes to it from the row it was on.
-                  color: selected || !state.pressed ? const Color(0x00000000) : settingsGraphite(t) ? t.colorOf('var(--app-row-hover, #212123)') : t.color('app-paper-2'),
-                  child: Container(
-                    foregroundDecoration: t.rowMark(selected, radius),
-                    constraints: BoxConstraints(minHeight: avatar ? 54 : desktop ? 40 : 48),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    child: Row(children: [
-                      ExcludeSemantics(child: IconTheme.merge(
-                        data: IconThemeData(color: active ? ink : secondary),
-                        // Keep custom plugin artwork in the same slot as standard glyphs.
-                        child: accent == null ? glyph : Container(
-                          width: 28, height: 28,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(shape: BoxShape.circle, color: accent.withValues(alpha: selected ? .24 : .15)),
-                          child: glyph,
+    // Isolate each sidebar row's hover layer so toggling HoverGround compositing
+    // does not repaint or re-split the enclosing list and its section headings.
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Semantics(
+          selected: selected,
+          child: GlacierPressable(
+            onPressed: onPress,
+            builder: (context, state) {
+              final active = selected || state.pressed;
+              return GlacierFocusRing(
+                visible: state.focused, radius: radius, offset: -1,
+                child: TravelMark(on: selected, color: t.color('app-paper-3'), radius: radius, child: ClipRRect(
+                  borderRadius: BorderRadius.circular(radius),
+                  child: ColoredBox(
+                    // Pressed, it is a tone of its own: the chosen one's comes to it from the row it was on.
+                    color: selected || !state.pressed ? const Color(0x00000000) : settingsGraphite(t) ? t.colorOf('var(--app-row-hover, #212123)') : t.color('app-paper-2'),
+                    child: Container(
+                      foregroundDecoration: t.rowMark(selected, radius),
+                      constraints: BoxConstraints(minHeight: avatar ? 54 : desktop ? 40 : 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      child: Row(children: [
+                        ExcludeSemantics(child: IconTheme.merge(
+                          data: IconThemeData(color: active ? ink : secondary),
+                          // Keep custom plugin artwork in the same slot as standard glyphs.
+                          child: accent == null ? glyph : Container(
+                            width: 28, height: 28,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(shape: BoxShape.circle, color: accent.withValues(alpha: selected ? .24 : .15)),
+                            child: glyph,
+                          ),
+                        ).onActivation(context, ControlEffect.settings, active)),
+                        const SizedBox(width: 11),
+                        Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(label, style: pageText(t, t.lenOf(desktop ? '0.875rem' : '0.9375rem'),
+                            color: active || avatar || danger ? ink : t.color('app-ink-2'), weight: selected || avatar ? 'semibold' : 'medium')),
+                          if (summary?.isNotEmpty == true)
+                            Text(summary!, style: pageText(t, t.lenOf('0.75rem'), color: secondary), maxLines: 2, overflow: TextOverflow.ellipsis),
+                        ])),
+                        if (badge != null) Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 6),
+                          child: Text(badge!, textDirection: TextDirection.ltr, style: pageText(t, 12, weight: 'semibold', color: ink)),
                         ),
-                      ).onActivation(context, ControlEffect.settings, active)),
-                      const SizedBox(width: 11),
-                      Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(label, style: pageText(t, t.lenOf(desktop ? '0.875rem' : '0.9375rem'),
-                          color: active || avatar || danger ? ink : t.color('app-ink-2'), weight: selected || avatar ? 'semibold' : 'medium')),
-                        if (summary?.isNotEmpty == true)
-                          Text(summary!, style: pageText(t, t.lenOf('0.75rem'), color: secondary), maxLines: 2, overflow: TextOverflow.ellipsis),
-                      ])),
-                      if (badge != null) Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 6),
-                        child: Text(badge!, textDirection: TextDirection.ltr, style: pageText(t, 12, weight: 'semibold', color: ink)),
-                      ),
-                      if (chevron) ExcludeSemantics(child: SettingsIcon(SettingsGlyph.chevronRight, size: 15, color: secondary)),
-                    ]),
+                        if (chevron) ExcludeSemantics(child: SettingsIcon(SettingsGlyph.chevronRight, size: 15, color: secondary)),
+                      ]),
+                    ),
                   ),
-                ),
-              )),
-            );
-          },
+                )),
+              );
+            },
+          ),
         ),
       ),
     );

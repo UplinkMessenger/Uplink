@@ -8,7 +8,6 @@
 library;
 
 import '../shell/sidebar_typing.dart';
-import '../motion/fold.dart' show FoldMark;
 import '../motion/motion.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -619,27 +618,14 @@ class CircleSectionHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final label = Text(name.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.spaceTree ? t.sectionLabel : pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-3'), tracking: 0.6));
-    final heading = Padding(
+    return SidebarSectionHeading(
+      name,
       padding: t.spaceTree ? const EdgeInsetsDirectional.fromSTEB(21, 14, 12, 7) : EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(4), t.space(2), t.space(1)),
-      child: Row(children: [
-        Expanded(child: onFold == null ? label : Semantics(
-          expanded: !folded,
-          child: GlacierPressable(
-            onPressed: onFold,
-            onLongPress: onMenu,
-            semanticLabel: name,
-            builder: (context, _) => Row(children: [
-              Expanded(child: label),
-              SizedBox(width: t.space(1)),
-              FoldMark(folded: folded, size: 14, color: t.color('app-ink-3')),
-            ]),
-          ),
-        )),
-        if (onAdd != null) IconTap(icon: Lucide.plus, label: 'New space in $name', size: 16, box: t.spaceTree && !t.touchLayout ? 24 : null, onPressed: onAdd!),
-      ]),
+      folded: folded,
+      onFold: onFold,
+      trailing: onAdd == null ? null : IconTap(icon: Lucide.plus, label: 'New space in $name', size: 16, box: t.spaceTree && !t.touchLayout ? 24 : null, onPressed: onAdd!),
+      onMenu: onMenu,
     );
-    return onMenu == null ? heading : GestureDetector(behavior: HitTestBehavior.opaque, onSecondaryTap: onMenu, onLongPress: onFold == null ? onMenu : null, child: heading);
   }
 }
 

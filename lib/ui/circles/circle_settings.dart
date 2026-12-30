@@ -320,7 +320,7 @@ class _Sidebar extends StatelessWidget {
       final first = CircleSettingsSection.values.byName(s.name);
       return MapEntry(first.home, first);
     });
-    return TravelScope(child: ListView(
+    return SidebarList(
       primary: false,
       padding: EdgeInsetsDirectional.fromSTEB(9, 6, 9, t.space(5) + MediaQuery.paddingOf(context).bottom),
       children: [
@@ -342,7 +342,7 @@ class _Sidebar extends StatelessWidget {
         _ExitAction(key: const ValueKey('circle-leave'), icon: Lucide.logOut, label: 'Leave circle'.t, onPressed: () => _leave(context, c)),
         if (owner) _ExitAction(key: const ValueKey('circle-delete'), icon: Lucide.trash2, label: 'Delete circle'.t, onPressed: () => _delete(context, c)),
       ],
-    ));
+    );
   }
 }
 

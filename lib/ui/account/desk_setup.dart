@@ -34,6 +34,7 @@ import '../../net/tunnel/tunnel.dart';
 import '../../sms.dart';
 import '../../voice/channels.dart' show Voice;
 import 'desk_setup_steps.dart';
+import '../common/sidebar.dart';
 import '../motion/motion.dart';
 import '../shell/window_chrome.dart' show MacChrome;
 
@@ -346,21 +347,19 @@ class _DeskSetupWindowState extends State<DeskSetupWindow> {
           ]),
         ),
         Expanded(
-          child: SingleChildScrollView(
-            child: TravelScope(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                for (final step in SetupStep.values)
-                  _StepRow(
-                    key: ValueKey('setup-step-${step.name}'),
-                    step: step,
-                    value: _value(app, step),
-                    on: step == _step,
-                    been: _been.contains(step) && step != _step,
-                    narrow: narrow,
-                    onPressed: () => _go(step),
-                  ),
-              ]),
-            ),
+          child: SidebarList(
+            children: [
+              for (final step in SetupStep.values)
+                _StepRow(
+                  key: ValueKey('setup-step-${step.name}'),
+                  step: step,
+                  value: _value(app, step),
+                  on: step == _step,
+                  been: _been.contains(step) && step != _step,
+                  narrow: narrow,
+                  onPressed: () => _go(step),
+                ),
+            ],
           ),
         ),
         const SizedBox(height: 8),

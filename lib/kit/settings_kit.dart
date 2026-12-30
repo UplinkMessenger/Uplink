@@ -897,27 +897,37 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
     final Widget row;
     if (onPress != null) {
       // The pressable row is its own button but draws exactly like the others.
-      Widget pressable([bool said = false, VoidCallback? say]) => GlacierPressable(
-        onPressed: _off ? null : say == null ? onPress : () {
-          say();
-          onPress!();
-        },
-        onLongPress: onMenu ?? (pressIsMenu ? onPress : null),
-        builder: (context, state) => settingsRowSurface(context, state, content(said)),
-      );
+      // Build [body] outside [GlacierPressable.builder] so hover/press rebuilds
+      // do not recreate its [LayoutBuilder] and trigger a full-pane relayout.
+      Widget pressable([bool said = false, VoidCallback? say]) {
+        final body = content(said);
+        return RepaintBoundary(
+          child: GlacierPressable(
+            onPressed: _off ? null : say == null ? onPress : () {
+              say();
+              onPress!();
+            },
+            onLongPress: onMenu ?? (pressIsMenu ? onPress : null),
+            builder: (context, state) => settingsRowSurface(context, state, body),
+          ),
+        );
+      }
       row = Opacity(opacity: _off ? 0.5 : 1, child: copies ? CopyAnswer(builder: (_, said, say) => pressable(said, say)) : pressable());
     } else {
       // The switch or the ring keeps the keyboard's focus and its own name for a screen reader. Disabled, it stays in
       // the same place in the tree, so that a switch that waits for an answer still slides.
+      final body = content();
       final plain = field is GlacierSwitch || field is Pick
-          ? GlacierPressable(
-              onPressed: _off ? null : _controlPress(field),
-              haptic: HapticKind.selection,
-              canRequestFocus: false,
-              excludeSemantics: true,
-              builder: (context, state) => settingsRowSurface(context, state, content()),
+          ? RepaintBoundary(
+              child: GlacierPressable(
+                onPressed: _off ? null : _controlPress(field),
+                haptic: HapticKind.selection,
+                canRequestFocus: false,
+                excludeSemantics: true,
+                builder: (context, state) => settingsRowSurface(context, state, body),
+              ),
             )
-          : content();
+          : body;
       final held = onMenu == null ? plain : GestureDetector(behavior: HitTestBehavior.translucent, onLongPress: onMenu, onSecondaryTap: onMenu, child: plain);
       row = Opacity(
         opacity: _off ? 0.5 : 1,
