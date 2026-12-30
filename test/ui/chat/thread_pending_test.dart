@@ -259,7 +259,12 @@ void main() {
         expect(find.ancestor(of: text, matching: faint), findsOneWidget);
       }
       expect(find.text('Sending…'), findsNothing);
-      expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Sending'), findsOneWidget);
+      // A grouped internet line has no author timestamp of its own. The ticks announce it instead.
+      Finder receipt(String status) {
+        final label = kind == 'net' ? '$status, ${messageWhen(at)}' : status;
+        return find.byWidgetPredicate((w) => w is Semantics && w.properties.label == label);
+      }
+      expect(receipt('Sending'), findsOneWidget);
       if (kind == 'sms') expect(find.text(messageWhen(at)), findsOneWidget);
       final before = texts.map(tester.getRect).toList();
 
@@ -267,7 +272,8 @@ void main() {
       Sms.instance.changes.add(9);
       await settle(tester);
       expect(find.textContaining('Sent'), findsNothing, reason: 'the ticks say it');
-      expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Sent'), findsOneWidget);
+      expect(receipt('Sent'), findsOneWidget);
+      expect(receipt('Sending'), findsNothing);
       if (kind == 'sms') expect(find.text(messageWhen(at)), findsOneWidget);
       for (final text in texts) {
         expect(find.ancestor(of: text, matching: faint), findsNothing);

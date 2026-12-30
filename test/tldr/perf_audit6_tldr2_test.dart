@@ -986,7 +986,8 @@ void main() {
       InboxChat chat(Map<String, Object?> o) => InboxChat(
           network: or(o, 'network', 'telegram'), id: or(o, 'id', 'c1'), title: or(o, 'title', 'Jo'), date: or(o, 'date', at), snippet: or(o, 'snippet', ''), unread: or(o, 'unread', 0), //
           group: or(o, 'group', false), avatar: or(o, 'avatar', null), lastFromMe: or(o, 'lastFromMe', false), pinned: or(o, 'pinned', false), service: or(o, 'service', false), //
-          stranger: or(o, 'stranger', false), cold: or(o, 'cold', false), flag: or(o, 'flag', null), muted: or(o, 'muted', false), listed: or(o, 'listed', true));
+          stranger: or(o, 'stranger', false), cold: or(o, 'cold', false), flag: or(o, 'flag', null), muted: or(o, 'muted', false), listed: or(o, 'listed', true), //
+          channel: or(o, 'channel', false), canSend: or(o, 'canSend', true), adminsWrite: or(o, 'adminsWrite', false));
       Conversation texts(int id) => Conversation(id: id, date: at, people: [Person(address: jo)], snippet: '', unread: false, error: false, archived: false);
 
       TldrEvent event(Map<String, Object?> o) => TldrEvent(or(o, 'line', line('Is it on')),
@@ -1012,7 +1013,7 @@ void main() {
       bool opened(Object a, Object b) => card({'opens': a}).same(card({'opens': b}));
       each('lib/inbox/inbox_models.dart', 'InboxChat', chat, {
         'network': 'signal', 'id': 'c2', 'title': 'Sam', 'date': later, 'snippet': 'Fine', 'unread': 1, 'group': true, 'avatar': '/tmp/jo.png', 'lastFromMe': true, 'pinned': true, 'service': true, //
-        'stranger': true, 'cold': true, 'flag': 'A scam', 'muted': true, 'listed': false,
+        'stranger': true, 'cold': true, 'flag': 'A scam', 'muted': true, 'listed': false, 'channel': true, 'canSend': false, 'adminsWrite': true,
       }, opened);
       each('lib/voice/voice.dart', 'VoiceChannel', space, {
         'seed': 'af' * 32, 'name': 'Stage', 'group': 'g1', 'mine': true, 'owner': 'someone', 'kind': SpaceKind.text, 'circle': '6' * 64, 'blend': true, 'adminsOnlyBy': 'someone', 'web': 1, //
