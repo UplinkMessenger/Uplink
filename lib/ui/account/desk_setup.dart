@@ -89,7 +89,7 @@ abstract final class DeskSetup {
       computer: Sms.computer,
       browser: Sms.browser,
       named: Me.instance.username != null,
-      ended: Account.instance.ended,
+      ended: Account.instance.stopped,
       locked: AppLock.instance.locked,
       inCall: Voice.instance.session != null,
       current: ModalRoute.of(context)?.isCurrent == true,

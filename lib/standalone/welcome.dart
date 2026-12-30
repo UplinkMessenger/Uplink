@@ -258,7 +258,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     if (!made) return;
     if (core.entryCallsign((
       made: made,
-      ended: Account.instance.ended,
+      ended: Account.instance.stopped,
       signedIn: Account.instance.signedIn,
       username: Me.instance.username,
       claimed: attempt.username!,

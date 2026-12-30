@@ -414,12 +414,25 @@ class Account extends ChangeNotifier {
     return rust.accountIdentityChanges(current, restore.backup.identity);
   }
 
+  /// The app's routes were stopped for an account change, and this platform could not restart itself. Only
+  /// [RestartScreen] can be shown from here on.
+  bool needsRestart = false;
+
+  /// Whether this run has stopped for a restart: either the store was wiped ([ended]) or the routes were shut down for
+  /// a sign-in or sign-out that must be finished by reopening the app ([needsRestart]).
+  bool get stopped => ended || needsRestart;
+
   /// Starts the app again; false where it cannot by itself.
   Future<bool> restart() async {
     // What waits to go to PostHog goes first: the app starting again would drop it (a sign-in's own event with it).
     await Analytics.instance.flush();
     await profiles.stopAll();
-    return port.restart();
+    final again = await port.restart();
+    if (!again) {
+      needsRestart = true;
+      notifyListeners();
+    }
+    return again;
   }
 
   // --- on a signed-in device -----------------------------------------------------------------------------------------

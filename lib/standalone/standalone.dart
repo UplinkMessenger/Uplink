@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import '../app_core.dart' show AppCore;
 import '../me/me.dart' show Me;
 import '../platform_info.dart';
 
@@ -78,21 +79,51 @@ class StandaloneCalls implements SmsCalls {
   /// push while it is closed (lib/standalone/wake.dart).
   late final ChatNotice notices = ChatNotice(chats, say: (n) => ChatNotice.onComputer?.call(n));
 
-  /// Starts the app again: on a Mac a new copy of the app is opened and this one ends; an iPhone cannot, and says so
-  /// (false), and the person is asked to. Never under a test.
+  /// Starts the app again: on a Mac, Windows or Linux computer a new copy of the app is opened and this one ends; an
+  /// iPhone cannot, and says so (false), and the person is asked to. Never under a test.
   Future<bool> Function() restart = _restartHere;
 
   /// Opens a web address in this device's own browser, and says whether it could ([MacPlatform.openLink]); a page
   /// in a browser opens it beside itself (lib/web).
   Future<bool> Function(String url) openLink = MacPlatform.openLink;
 
-  static Future<bool> _restartHere() async {
-    if (PlatformInfo.environment.containsKey('FLUTTER_TEST') || !PlatformInfo.isMacOS) return false;
-    // …/Uplink.app/Contents/MacOS/Uplink, three folders up.
-    final app = File(PlatformInfo.resolvedExecutable).parent.parent.parent.path;
-    if (!app.endsWith('.app')) return false;
-    await Process.start('/bin/sh', ['-c', 'sleep 1; /usr/bin/open -n "\$0"', app], mode: ProcessStartMode.detached);
-    exit(0);
+  /// Set on a relaunched Windows or Linux copy so the single-instance lock lets it start while this copy closes
+  /// (lib/desktop/desk.dart, startedAgain).
+  static const _startedAgain = 'GHOST_DESK_AGAIN';
+
+  static Future<bool> _restartHere() => restartStandalone();
+
+  @visibleForTesting
+  static Future<bool> restartStandalone({
+    bool? isTest,
+    bool? isMacOS,
+    bool? isWindows,
+    bool? isLinux,
+    String? executable,
+    Future<void> Function()? beforeExit,
+    Future<void> Function(String program, List<String> args, Map<String, String>? environment)? launch,
+    Never Function(int code)? quit,
+  }) async {
+    final testing = isTest ?? PlatformInfo.environment.containsKey('FLUTTER_TEST');
+    final mac = isMacOS ?? PlatformInfo.isMacOS;
+    final desktop = mac || (isWindows ?? PlatformInfo.isWindows) || (isLinux ?? PlatformInfo.isLinux);
+    if (testing || !desktop) return false;
+    final command = core.deskRestart(executable ?? PlatformInfo.resolvedExecutable, mac);
+    if (command == null) return false;
+    await (beforeExit ?? AppCore.beforeExit)();
+    final env = mac ? null : const {_startedAgain: '1'};
+    try {
+      if (launch != null) {
+        await launch(command.program, command.args, env);
+      } else if (mac) {
+        await Process.start('/bin/sh', ['-c', 'sleep 1; /usr/bin/open -n "\$0"', command.args.last], mode: ProcessStartMode.detached);
+      } else {
+        await Process.start(command.program, command.args, environment: env, mode: ProcessStartMode.detached);
+      }
+    } catch (_) {
+      return false;
+    }
+    (quit ?? exit)(0);
   }
 
   /// Where an iPhone keeps it: the app's Application Support folder, which iOS keeps and backs up. iOS gives a Flutter

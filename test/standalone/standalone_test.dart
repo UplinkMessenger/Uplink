@@ -254,4 +254,81 @@ void main() {
     expect(dir, endsWith('/Library/Application Support/Ghost Messaging'));
     expect(dir.startsWith(Directory.systemTemp.path) && Platform.environment['HOME'] == null, isFalse);
   });
+
+  test('standalone desktop restarts on Windows, Linux and macOS, and returns false on mobile or launch failure', () async {
+    Future<({bool exited, int beforeExit, String? program, List<String>? args, Map<String, String>? env, bool? returned})> run({
+      bool isMacOS = false,
+      bool isWindows = false,
+      bool isLinux = false,
+      String executable = '',
+      bool failLaunch = false,
+    }) async {
+      var before = 0;
+      String? program;
+      List<String>? args;
+      Map<String, String>? env;
+      var exited = false;
+      bool? returned;
+      try {
+        returned = await StandaloneCalls.restartStandalone(
+          isTest: false,
+          isMacOS: isMacOS,
+          isWindows: isWindows,
+          isLinux: isLinux,
+          executable: executable,
+          beforeExit: () async => before++,
+          launch: (p, a, e) async {
+            if (failLaunch) throw const ProcessException('uplink', []);
+            program = p;
+            args = a;
+            env = e;
+          },
+          quit: (code) {
+            expect(code, 0);
+            exited = true;
+            throw StateError('exited');
+          },
+        );
+      } on StateError catch (e) {
+        if (e.message != 'exited') rethrow;
+      }
+      return (exited: exited, beforeExit: before, program: program, args: args, env: env, returned: returned);
+    }
+
+    final win = await run(isWindows: true, executable: r'C:\Program Files\Uplink\uplink.exe');
+    expect(win.exited, isTrue);
+    expect(win.beforeExit, 1);
+    expect(win.program, r'C:\Program Files\Uplink\uplink.exe');
+    expect(win.args, isEmpty);
+    expect(win.env, {'GHOST_DESK_AGAIN': '1'});
+
+    final linux = await run(isLinux: true, executable: '/usr/bin/uplink');
+    expect(linux.exited, isTrue);
+    expect(linux.beforeExit, 1);
+    expect(linux.program, '/usr/bin/uplink');
+    expect(linux.args, isEmpty);
+    expect(linux.env, {'GHOST_DESK_AGAIN': '1'});
+
+    final mac = await run(isMacOS: true, executable: '/Applications/Uplink.app/Contents/MacOS/Uplink');
+    expect(mac.exited, isTrue);
+    expect(mac.beforeExit, 1);
+    expect(mac.program, 'open');
+    expect(mac.args, ['-n', '/Applications/Uplink.app']);
+    expect(mac.env, isNull);
+
+    final macDev = await run(isMacOS: true, executable: '/tmp/uplink');
+    expect(macDev.exited, isFalse);
+    expect(macDev.beforeExit, 0);
+    expect(macDev.returned, isFalse);
+
+    final ios = await run(executable: '/var/containers/Uplink');
+    expect(ios.exited, isFalse);
+    expect(ios.beforeExit, 0);
+    expect(ios.returned, isFalse);
+
+    final failed = await run(isWindows: true, executable: r'C:\Program Files\Uplink\uplink.exe', failLaunch: true);
+    expect(failed.exited, isFalse);
+    expect(failed.beforeExit, 1);
+    expect(failed.returned, isFalse);
+  });
 }

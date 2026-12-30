@@ -220,6 +220,23 @@ void main() {
     expect(find.byType(StandaloneWelcome), findsNothing);
   });
 
+  testWidgets('a standalone sign-in that cannot restart itself prompts for restart instead of opening offline', (tester) async {
+    final oldNeeds = Account.instance.needsRestart;
+    final oldEnded = Account.instance.ended;
+    addTearDown(() {
+      Account.instance.needsRestart = oldNeeds;
+      Account.instance.ended = oldEnded;
+    });
+    Account.instance.needsRestart = true;
+    Account.instance.ended = false;
+    Sms.standalone = true;
+    await mount(tester, const DeskHome());
+    expect(find.byType(RestartScreen), findsOneWidget);
+    expect(find.byType(DeskShell), findsNothing);
+    expect(find.textContaining('open it again to finish'), findsOneWidget);
+    expect(find.textContaining('deleted'), findsNothing);
+  });
+
   testWidgets('a completed pairing is dismissed once the account offer is ready', (tester) async {
     Sms.calls = calls;
     await link.beginPairing(mode: 'local', relay: '');
