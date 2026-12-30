@@ -165,19 +165,19 @@ class _SourcesState extends State<_Sources> {
     }
 
     if (rail) {
-      return TravelScope(child: ListView(
+      return SidebarList(
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         children: [
           for (final id in ids) ...[
             if (id == search.networks.firstOrNull?.id)
-              Padding(
+              SidebarSectionHeading(
+                'Linked networks'.t,
                 padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 22, 0, 6),
-                child: Text('Linked networks'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), weight: 'semibold')),
               ),
             item(id),
           ],
         ],
-      ));
+      );
     }
     return Padding(
       padding: EdgeInsets.only(bottom: t.space(2)),

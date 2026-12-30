@@ -122,21 +122,12 @@ class _DriveSidebarState extends State<_DriveSidebar> {
     final folder = widget.folder;
     final kind = widget.kind;
     final types = core.filesDriveTypes(_indexData.counts, kind?.index).map((i) => FileKind.values[i]);
-    Widget section(String label, [Widget? action]) => Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(1)),
-      child: SizedBox(
-        height: 32,
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'), tracking: .3),
-              ),
-            ),
-            ?action,
-          ],
-        ),
+    Widget section(String label, [Widget? action]) => ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 32),
+      child: SidebarSectionHeading(
+        label,
+        padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(1)),
+        trailing: action,
       ),
     );
     return Column(

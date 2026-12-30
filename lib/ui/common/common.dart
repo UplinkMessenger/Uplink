@@ -9,4 +9,5 @@ export 'menus.dart';
 export 'messages.dart';
 export 'navigation.dart';
 export 'page.dart';
+export 'sidebar.dart';
 export 'spinner.dart';

@@ -162,27 +162,29 @@ class MentionSuggestions extends StatelessWidget {
 
   Widget _row(BuildContext context, Tokens t, MentionPerson p, bool chosen) {
     final ink = inkOf?.call(p) ?? t.color('app-ink');
-    return GlacierPressable(
-      key: ValueKey('mention-${p.id}'),
-      // The field keeps the keyboard and the cursor: a press here must not take the focus from it.
-      canRequestFocus: false,
-      onPressed: () => onPick(p),
-      semanticLabel: 'Mention ${p.name}',
-      builder: (context, state) => SuggestionMark(chosen: chosen, state: state,
-        child: Row(children: [
-          ExcludeSemantics(child: faceOf?.call(p) ?? RippleAvatar(name: p.name, level: 0, size: 26, ringed: false)),
-          SizedBox(width: t.space(2)),
-          Flexible(child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink))),
-          if ((p.username ?? '').isNotEmpty) ...[
+    return RepaintBoundary(
+      child: GlacierPressable(
+        key: ValueKey('mention-${p.id}'),
+        // The field keeps the keyboard and the cursor: a press here must not take the focus from it.
+        canRequestFocus: false,
+        onPressed: () => onPick(p),
+        semanticLabel: 'Mention ${p.name}',
+        builder: (context, state) => SuggestionMark(chosen: chosen, state: state,
+          child: Row(children: [
+            ExcludeSemantics(child: faceOf?.call(p) ?? RippleAvatar(name: p.name, level: 0, size: 26, ringed: false)),
             SizedBox(width: t.space(2)),
-            Flexible(child: Text('@${p.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
-            ?usernameBadge?.call(p),
-          ],
-          if (p.here) ...[
-            SizedBox(width: t.space(2)),
-            Text('Here now', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-          ],
-        ]),
+            Flexible(child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink))),
+            if ((p.username ?? '').isNotEmpty) ...[
+              SizedBox(width: t.space(2)),
+              Flexible(child: Text('@${p.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
+              ?usernameBadge?.call(p),
+            ],
+            if (p.here) ...[
+              SizedBox(width: t.space(2)),
+              Text('Here now', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+            ],
+          ]),
+        ),
       ),
     );
   }
