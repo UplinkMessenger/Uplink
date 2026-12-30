@@ -49,6 +49,18 @@ requires another transaction. Cancel if the device cannot show what you are sign
 The automated tests use simulated USB, wallets and network responses. Device compatibility and
 the prompts on real hardware still need a separate check.
 
+## Premium usernames in Wallet and Profile
+
+Open Wallet on Monad Mainnet. **My usernames** checks the active wallet against finalized ownership on two nodes. The collection stores a hash for each spelling. Uplink combines names already linked to the account with those seen on this device. If the verified balance is higher than the list, use **Find a username** and enter a missing spelling, including a gift received from another wallet. Choose a name to link it to the signed-in account.
+
+**Register multiple usernames** accepts up to 32 entries separated by whitespace or commas. Invalid and protected entries stay out of checkout. The total covers distinct available names at 1 MON each before gas. The queue is a local preference scoped to the wallet and account. Checking a list sends lookups only. Open each review to request its own ten-minute hold, review the fee and approve the mint, then approve linking separately. You can stop and resume without authorizing any later name.
+
+The directory allows one outstanding hold. A sealed hold for a confirmed mint can yield its slot to the next requested name. Only the directory’s own finalized index authorizes this. The three-attempt hourly limit applies to unpaid holds, and the overall ceiling is twelve starts per hour. The higher ceiling requires the updated relay. A delay in the index can briefly postpone the next reservation.
+
+**Transfer** sends a gift to a Monad wallet address. Review the exact sender, recipient, contract and maximum gas charge. No sale payment or royalty applies to a gift. Transfer clears the listing and account link. The recipient needs the spelling to find the name and link it. Account access, messages, contacts and permissions stay with the sender. If confirmation is delayed, check the transaction hash before taking further action.
+
+In **Profile → Registered usernames**, choose a linked name for display or select the original username to restore it. This change goes through the authenticated directory without a wallet transaction.
+
 ## Connected wallets
 
 The **Wallet** plugin connects a wallet the person already has (MetaMask, Rainbow, Trust Wallet and any other that

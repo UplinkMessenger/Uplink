@@ -58,6 +58,25 @@ void main() {
   /// The arguments the phone was asked [method] with.
   Map? argsOf(String method) => asked.lastWhere((c) => c.method == method).arguments as Map?;
 
+  test('the SDK quotes through the authenticated local API only, rejecting a hidden second name or wallet controls', () async {
+    final local = AppState()..set('api_local', 'on')..set('api_token', 'a' * 48);
+    final methods = {for (final method in appMethods(local)) method.name: method};
+    final prepare = methods['usernames.prepare']!;
+    expect(await prepare.run({'names': ['@Maya', 'maya', 'luna']}), {
+      'names': ['maya', 'luna'], 'duplicates': 1, 'totalWei': '2000000000000000000',
+    });
+    final refused = throwsA(isA<ApiError>().having((e) => e.code, 'code', 'bad_params'));
+    for (final invalid in [{'names': ['maya,luna']}, {'names': [2]}, {'names': ['maya'], 'autoSign': true}]) {
+      await expectLater(prepare.run(invalid), refused);
+    }
+    final request = {'method': 'usernames.register', 'params': {'names': ['maya']}};
+    for (final via in ['lan','relay']) {
+      expect(errorCode(await Api.instance.answer(request, via: via)), 'unauthorized');
+    }
+    expect(errorCode(await call('usernames.progress', {'ticket':'wrong'})), 'not_found');
+    expect(errorCode(await call('usernames.register', {'names': ['maya']})), 'failed');
+  });
+
   final maya = {'address': '+15555550100', 'name': 'Maya'};
   final at = DateTime.utc(2026, 12, 11, 9, 30);
 
@@ -449,6 +468,24 @@ void main() {
       final res = await r.close();
       return (res.statusCode, await utf8.decoder.bind(res).join());
     }
+
+    test('loopback SDK preflight needs the API token and cannot start a signed-out checkout', () async {
+      app
+        ..set('api_local', 'on')
+        ..set('api_token', token);
+      addTearDown(() => app.set('api_local', 'off'));
+      final names = jsonEncode({'names': ['@Maya', 'maya', 'luna']});
+      expect((await ask('POST', '/api/usernames.prepare', body: names, auth: false)).$1, 401);
+      final (code, response) = await ask('POST', '/api/usernames.prepare', body: names);
+      expect(code, 200);
+      expect(jsonDecode(response)['result'], {
+        'names': ['maya', 'luna'],
+        'duplicates': 1,
+        'totalWei': '2000000000000000000',
+      });
+      expect((await ask('POST', '/api/usernames.register', body: names)).$1, 500);
+      expect((await ask('POST', '/api/usernames.prepare', body: jsonEncode({'names': ['maya,other']}))).$1, 400);
+    });
 
     test('the root says how to start, without the token; everything else is under /api', () async {
       final (s1, b1) = await ask('GET', '/', auth: false);

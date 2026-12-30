@@ -12,3 +12,7 @@ The package exposes the app's trusted plugin interface. Treat implementations as
 ## Username marketplace
 
 Use the [typed interface](lib/username_marketplace.dart) with a host injected into the [example](example/username_marketplace.dart). You can exercise the flow with a fake implementation. Live requests require a reviewed host integration. See [Building a username marketplace](../../docs/plugin-guides/username-marketplace.md) for the host requirements and the portable search handoff.
+
+## Bulk premium registration
+
+Inject a separately granted [UsernameRegistrations](lib/username_marketplace.dart) into [RegistrationExample](example/username_marketplace.dart) to prepare up to 32 names, open one native review and track each mint. A lookup grant does not include registration. [The integration guide](../../docs/plugin-guides/username-marketplace.md#bulk-registration) also covers local TypeScript automation.

@@ -7,7 +7,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show TextCapitalization;
+import 'package:flutter/services.dart' show TextCapitalization, TextInputType, FilteringTextInputFormatter;
 import 'package:flutter/widgets.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
@@ -16,6 +16,16 @@ import '../../agents/agent.dart' show SpaceAgentMode;
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
+import '../../circles/paid_circle.dart';
+import '../../inbox/people.dart' show Someone;
+import '../../invites/invite_seal.dart' show WaitingInvite, inviteText;
+import '../../invites/text_invites.dart';
+import '../../store_build.dart';
+import '../../wallet/wallet.dart' show WalletError;
+import '../account/computers.dart' show PairButton;
+import '../people/invite_people.dart' show CircleInviteDraft, CircleInvitePicker, appInviteContacts, inviterName;
+import '../wallet/wallet_screen.dart' show WalletScreen;
+import 'circle_paid.dart' show NewCirclePricing, stardustWords;
 import '../../circles/sms_space.dart';
 import '../../friends/buddies.dart';
 import '../../kit/semantic_colors.dart';
@@ -40,6 +50,7 @@ import '../../voice/roles.dart' show Role;
 import '../../l10n/words.dart';
 
 part 'access_menu.dart';
+part 'circle_creation.dart';
 
 /// A section of a settings-like page, its rows' icons on [hue] (as Settings' own sections are).
 Widget _hued(String hue, Widget section) => GlacierScope(attrs: {'hue': hue}, child: section);
@@ -276,199 +287,6 @@ class _Draft {
   _Draft(this.name, this.kind);
   String name;
   SpaceKind kind;
-}
-
-/// A new circle: its name, colour, icon or picture, previewed; its first spaces (a texting space and a voice space to
-/// start, each to rename, retype or drop); and friends to bring, sent it the moment it is made.
-class NewCircleScreen extends StatefulWidget implements UsagePage {
-  const NewCircleScreen({super.key, this.buddies, this.make, this.share});
-
-  /// For a test: friends, and what makes and shares the circle (Circles' own otherwise).
-  final Buddies? buddies;
-  final Future<Circle?> Function({required String name, String? hue, String icon, String? picture, List<CircleSpace>? spaces})? make;
-  final Future<List<Buddy>> Function(Circle circle, List<Buddy> friends)? share;
-
-  /// What usage events call this page (lib/analytics).
-  @override
-  String get usagePage => 'new/circle';
-
-  @override
-  State<NewCircleScreen> createState() => _NewCircleScreenState();
-}
-
-class _NewCircleScreenState extends State<NewCircleScreen> {
-  final _name = TextEditingController();
-  // The same colour each time the page opens (a random one made the page, and its pictures, differ run to run).
-  String _hue = 'indigo';
-  String _icon = 'users';
-  String? _picture;
-  // The picture chosen, with the part of it cut at full size, which goes up once the circle is there to keep it.
-  CirclePick? _picked;
-  // The two spaces a circle starts with (Circles.make's own): one to text in, one to talk in.
-  final _spaces = [for (final d in core.screenCircleStarters()) _Draft(d.name, SpaceKind.values.byName(d.kind.name))];
-  // The ids of the friends ticked to bring.
-  final Set<String> _with = {};
-  bool _making = false;
-
-  Buddies get _buddies => widget.buddies ?? Buddies.instance;
-
-  @override
-  void initState() {
-    super.initState();
-    _name.addListener(() => setState(() {}));
-  }
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  /// Makes the circle with its drafted spaces (one with no name goes by its kind's), shares it with the friends
-  /// ticked, says how that went, and opens it.
-  Future<void> _make() async {
-    if (_making) return;
-    setState(() => _making = true);
-    final shell = AppShell.maybeOf(context);
-    final make = widget.make ?? Circles.instance.make;
-    final c = await make(
-      name: _name.text,
-      hue: _hue,
-      icon: _icon,
-      picture: _picture,
-      spaces: [for (final (i, d) in _spaces.indexed) CircleSpace.make(core.screenCircleDraft(d.name, spaceKindTitle(d.kind)), kind: d.kind, order: i)],
-    );
-    if (!mounted) return;
-    if (c == null) {
-      setState(() => _making = false);
-      toast(context, 'Couldn\'t make the circle: the relay server isn\'t connected yet.', tone: GlacierToastTone.danger);
-      return;
-    }
-    // Its picture at full size, now there is a circle to keep it under: sent up behind the rest, and the stand-in the
-    // circle was made with is its picture until then (and where it doesn't go up).
-    final picked = _picked;
-    if (picked != null && picked.cut != null && widget.make == null) unawaited(sendCirclePicture(context, c, picked, quiet: true));
-    final available = _buddies.friends;
-    final rows = core.screenSelected([for (final f in available) f.id], _with.toList());
-    final friends = [for (final i in rows) available[i]];
-    final missed = friends.isEmpty ? const <Buddy>[] : await (widget.share ?? Circles.instance.share)(c, friends);
-    if (!mounted) return;
-    setState(() => _making = false);
-    toast(context, friends.isEmpty ? '${c.name} made' : '${c.name} made and shared with ${friends.length - missed.length}${missed.isEmpty ? '' : '; couldn\'t reach ${missed.map((f) => f.shown).join(', ')}'}');
-    sendOver(context, from: Places.sending, to: Places.circle(c.seed), hue: c.hue, child: CircleFace.of(c, size: 76, selected: true, ringed: false));
-    if (shell != null) {
-      shell.close();
-      shell.openCircle(c);
-    } else {
-      Navigator.of(context).maybePop();
-    }
-  }
-
-  /// A drafted space's menu: rename it, make it another kind, or leave it out.
-  void _spaceMenu(_Draft d) {
-    showChoices(context, title: '${d.name} · ${spaceKindTitle(d.kind)}', choices: [
-      Choice('Rename', Lucide.pencil, () => askCircleWords(context, title: 'Rename ${d.name}', initial: d.name, then: (n) => setState(() => d.name = n))),
-      for (final k in spaceKindsOffered)
-        if (k != d.kind) Choice('Make it ${spaceKindTitle(k).toLowerCase()}', spaceKindIcon(k), () => setState(() => d.kind = k), hint: spaceKindBlurb(k)),
-      Choice('Leave it out', Lucide.x, () => setState(() => _spaces.remove(d)), danger: true),
-    ]);
-  }
-
-  void _addSpace() {
-    showChoices(context, title: 'Add a space', choices: [
-      for (final k in spaceKindsOffered) Choice(spaceKindTitle(k), spaceKindIcon(k), () => setState(() => _spaces.add(_Draft(_firstName(k), k))), hint: spaceKindBlurb(k)),
-    ]);
-  }
-
-  /// The name a space added here starts with, by its kind.
-  static String _firstName(SpaceKind k) => switch (k) {
-        SpaceKind.voice => 'Voice',
-        SpaceKind.text => 'Chat',
-        SpaceKind.files => 'Files',
-        SpaceKind.open => 'Open',
-      };
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final name = core.screenCircleDraft(_name.text, 'New circle');
-    final gap = SizedBox(height: t.space(5));
-    return GhostPage(
-      title: 'New circle',
-      // At the foot, over however many friends there are to bring; as wide as the form ([_form]).
-      footer: SettingsPaneScope(
-        finder: SettingsFinder(),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-          child: Center(
-            heightFactor: 1,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: _hued('green', PaneSection(children: [
-                SettingRow(key: const ValueKey('circle-make'), icon: AppIcon(Lucide.check, size: 18), label: _making ? 'Making…' : 'Make the circle', onPress: _making ? null : _make),
-              ])),
-            ),
-          ),
-        ),
-      ),
-      body: SettingsPaneScope(
-        finder: SettingsFinder(),
-        child: ListenableBuilder(
-          listenable: _buddies,
-          builder: (context, _) {
-            final friends = _buddies.roomFriends;
-            return _form([
-                // The circle as it will look: its face and name.
-                Center(child: Leaving(id: Places.sending, child: CircleFace(key: const ValueKey('new-circle-face'), hue: _hue, icon: _icon, picture: _picture, size: 76, selected: _picture == null).controlMotion(context, ControlEffect.identity, value: (_hue, _icon)))),
-                SizedBox(height: t.space(2)),
-                Text(name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xl'), weight: 'bold')),
-                gap,
-                PaneSection(title: 'Name', children: [
-                  SettingRowBox(child: GlacierInput(controller: _name, placeholder: 'Circle name'.t, ariaLabel: 'Circle name', autoFocus: true, autoCapitalize: TextCapitalization.words, size: GlacierFieldSize.md)),
-                ]),
-                gap,
-                PaneSection(title: 'Colour', children: [SettingRowBox(child: CircleHuePicker(value: _hue, onChanged: (h) => setState(() => _hue = h)))]),
-                gap,
-                PaneSection(title: 'Icon', children: [SettingRowBox(child: CircleIconPicker(hue: _hue, value: _icon, onChanged: (i) => setState(() => _icon = i)))]),
-                gap,
-                if (Sms.filesHere) ...[
-                  _hued('purple', PaneSection(title: 'Picture', children: _pictureRows(context, picture: _picture, onPicked: (p) => setState(() { _picked = p; _picture = p.small; }), onCleared: () => setState(() { _picked = null; _picture = null; })))),
-                  gap,
-                ],
-                PaneSection(
-                  title: 'First spaces',
-                  children: [
-                    for (final (i, d) in _spaces.indexed)
-                      SettingRow(
-                        key: ValueKey('new-circle-space-$i'),
-                        icon: SpaceKindBadge(kind: d.kind, size: 26),
-                        label: d.name,
-                        hint: Text(spaceKindTitle(d.kind)),
-                        onPress: () => _spaceMenu(d),
-                      ),
-                    _hued('green', SettingRow(key: const ValueKey('new-circle-add-space'), icon: AppIcon(Lucide.plus, size: 18), label: 'Add a space', onPress: _addSpace)),
-                  ],
-                ),
-                gap,
-                _hued('mint', PaneSection(
-                  title: 'Bring friends',
-                  description: Text(friends.isEmpty ? 'Add friends by username (Settings › Me › Friends) to bring them in one press. Anyone can join by the circle\'s link too.' : 'They\'re sent the circle as soon as it\'s made.'),
-                  children: [
-                    for (final f in friends)
-                      SettingRow(
-                        key: ValueKey('new-circle-friend-${f.id}'),
-                        icon: AppIcon(Lucide.userRound, size: 18),
-                        label: f.shown,
-                        control: GlacierSwitch(checked: _with.contains(f.id), onCheckedChange: (on) => setState(() => on ? _with.add(f.id) : _with.remove(f.id)), ariaLabel: f.shown),
-                      ),
-                  ],
-                )),
-            ]);
-          },
-        ),
-      ),
-    );
-  }
 }
 
 /// A new space in [circle]: its kind as three cards, its name, and a heading (those the circle has offered to tap).

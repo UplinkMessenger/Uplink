@@ -36,6 +36,7 @@ import '../account/computers.dart' show PairButton;
 import 'new_circle.dart' show circlePeople;
 
 part 'circle_pass_ui.dart';
+part 'new_circle_pricing.dart';
 
 /// Whether paid circles are offered on this device: not on iOS.
 bool get paidCirclesHere => const CircleDevice().paidCircles;

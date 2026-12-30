@@ -152,8 +152,17 @@ void main() {
     await tester.tap(find.text('Make it files'));
     await settle(tester);
 
+    // Details > membership > Invite people.
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byKey(const ValueKey('circle-make')));
+      await settle(tester);
+    }
     await tester.ensureVisible(find.byKey(const ValueKey('new-circle-friend-f1')));
-    await tester.tap(find.descendant(of: find.byKey(const ValueKey('new-circle-friend-f1')), matching: find.byType(GlacierSwitch)));
+    await tester.tap(find.byKey(const ValueKey('new-circle-friend-f1')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('circle-make')));
+    await settle(tester);
+    expect(made, isNull, reason: 'Only the final review creates the circle');
     await tester.pump();
     await tester.ensureVisible(find.byKey(const ValueKey('circle-make')));
     await tester.tap(find.byKey(const ValueKey('circle-make')));

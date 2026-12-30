@@ -91,6 +91,14 @@ void main() {
     await settle(t);
   }
 
+  Future<void> review(WidgetTester t) async {
+    for (final step in ['Membership', 'Invite people', 'Review circle']) {
+      expect(find.descendant(of: _key('circle-make'), matching: find.text(step)), findsWidgets);
+      await tap(t, _key('circle-make'));
+    }
+  }
+
+
   Future<void> finish(WidgetTester t) async {
     await t.pump(const Duration(seconds: 7));
     await settle(t);
@@ -129,6 +137,7 @@ void main() {
     expect(t.allWidgets.whereType<UsagePage>().map((w) => w.usagePage), contains('new/circle/words'));
     await t.enterText(find.byType(EditableText).last, 'Studio');
     await tap(t, _key('words-save'));
+    await review(t);
     await tap(t, _key('circle-make'));
     expect(find.textContaining("server isn't connected"), findsWidgets);
     expect(attempts.single.map((s) => s.name), ['General', 'Lounge', 'Studio', 'Chat', 'Files', 'Open']);
@@ -187,6 +196,7 @@ void main() {
     await tap(t, find.text('Use the icon instead'));
     expect(find.text('Choose a picture'), findsOneWidget);
     await pick();
+    await review(t);
     await tap(t, _key('circle-make'));
     await until(t, () => uploads.sent.isNotEmpty);
     expect(circles.all.single.manifest.picture, isNotEmpty);
@@ -204,6 +214,7 @@ void main() {
     await settle(t);
     await t.enterText(find.byType(EditableText).last, 'Studio');
     await settle(t);
+    await review(t);
     await tap(t, _key('circle-make'));
     await until(t, () => circles.all.isNotEmpty && shell.openCircleSeed == circles.all.single.seed);
     expect(circles.all.single.name, 'Studio');

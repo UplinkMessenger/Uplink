@@ -17,6 +17,8 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
+import '../../standalone/friend_directory.dart';
+import '../chat/conversations.dart' show ConversationsScreen;
 import '../common/boned.dart';
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
@@ -46,6 +48,8 @@ import '../look/ripple_avatar.dart';
 import '../shell/shell.dart';
 import '../../l10n/words.dart';
 import '../motion/motion.dart';
+
+part 'circle_invite_picker.dart';
 
 /// The sheet's sizes: on a computer a context menu's (showChoices, lib/ui/common/common.dart), as it opens under its button
 /// there; on a phone, a finger's.
@@ -168,6 +172,38 @@ Future<List<Someone>> appInviteContacts() async {
   final rows = core.screenContactNumbers([for (final p in people) [for (final r in p.reaches) r.address != null]]);
   return [for (final i in rows) people[i]];
 }
+
+/// Prepare the phone and network names, handles and numbers once per contact load.
+core.InviteContact _contact(Someone person) {
+  final i = core.screenCircleFirst([for (final r in person.reaches) r.address != null]);
+  final number = person.reaches[i!].address!;
+  return (
+    name: person.name,
+    number: number,
+    friend: person.friend,
+    id: null,
+    contacts: [
+      for (final r in person.reaches)
+        if (r.contact case final c?) (name: c.name, number: c.number, handle: c.handle),
+    ],
+  );
+}
+
+/// Only the encryption record may identify a number's install, never a route.
+/// Look it up afresh, including on Send. inviteCandidates already checks that
+/// id against the set of listed friends, so no scan per number is needed here.
+core.InviteContact _identified(core.InviteContact entry, Buddy? Function(String)? pick) {
+  if (!entry.friend) return entry;
+  final id = pick == null ? Friends.instance.idOf(entry.number) : pick(entry.number)?.id;
+  return (name: entry.name, number: entry.number, friend: true, id: id, contacts: entry.contacts);
+}
+
+List<core.InviteCandidate> _inviteOffers(Buddies buddies, Iterable<core.InviteContact> contacts, String search, {Buddy? Function(String)? buddyOf}) =>
+    core.inviteCandidates(
+      friends: [for (final f in buddies.shownFriends) (id: f.id, name: f.shown, username: f.username, beyond: buddies.beyond(f))],
+      phone: contacts.map((entry) => _identified(entry, buddyOf)).toList(),
+      typed: search,
+    );
 
 /// The name your invites go out under: your name as friends see it, else your username; empty where you have neither.
 String inviterName([Me? me]) {
@@ -310,37 +346,8 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
 
   Set<String> get _inside => widget.target.inside?.call() ?? const {};
 
-  /// Prepare the phone and network names, handles and numbers once per contact load.
-  core.InviteContact _contact(Someone person) {
-    final i = core.screenCircleFirst([for (final r in person.reaches) r.address != null]);
-    final number = person.reaches[i!].address!;
-    return (
-      name: person.name,
-      number: number,
-      friend: person.friend,
-      id: null,
-      contacts: [
-        for (final r in person.reaches)
-          if (r.contact case final c?) (name: c.name, number: c.number, handle: c.handle),
-      ],
-    );
-  }
-
-  /// Only the encryption record may identify a number's install, never a route.
-  /// Look it up afresh, including on Send. inviteCandidates already checks that
-  /// id against the set of listed friends, so no scan per number is needed here.
-  core.InviteContact _identified(core.InviteContact entry) {
-    if (!entry.friend) return entry;
-    final pick = widget.buddyOf;
-    final id = pick == null ? Friends.instance.idOf(entry.number) : pick(entry.number)?.id;
-    return (name: entry.name, number: entry.number, friend: true, id: id, contacts: entry.contacts);
-  }
-
-  List<core.InviteCandidate> _offers(String search) => core.inviteCandidates(
-    friends: [for (final f in _buddies.shownFriends) (id: f.id, name: f.shown, username: f.username, beyond: _buddies.beyond(f))],
-    phone: _contacts?.map((s) => _identified(s.entry)).toList() ?? const [],
-    typed: search,
-  );
+  List<core.InviteCandidate> _offers(String search) =>
+      _inviteOffers(_buddies, _contacts?.map((s) => s.entry) ?? const [], search, buddyOf: widget.buddyOf);
 
   InviteCandidate _offer(core.InviteCandidate item) => InviteCandidate(
     key: item.key,
@@ -847,10 +854,11 @@ class _Heading extends StatelessWidget {
 /// Someone to choose: their face, name, username or number, and a check while chosen. A friend already in the place
 /// says so instead.
 class _PersonRow extends StatelessWidget {
-  const _PersonRow({super.key, required this.candidate, required this.chosen, required this.onPress, this.inside = false, this.insideWord = ''});
+  const _PersonRow({super.key, required this.candidate, required this.chosen, required this.onPress, this.inside = false, this.insideWord = '', this.route});
   final InviteCandidate candidate;
   final bool chosen, inside;
   final String insideWord;
+  final String? route;
   final VoidCallback onPress;
 
   @override
@@ -862,13 +870,13 @@ class _PersonRow extends StatelessWidget {
     final face = menu ? 28.0 : 40.0;
     // How an invite reaches them is their heading's to say, but where it isn't as the heading says: a friend by number,
     // drawn as a friend is (round, plain initials), is sent a text whose link opens in the app they have.
-    final under = f != null
+    final under = route ?? (f != null
         ? (f.name.isNotEmpty ? '@${f.username}' : null)
         : c.typed
             ? 'Not in your contacts · by text'
             : c.ghost
                 ? '${c.number} · text, opens in the app'
-                : c.number!;
+                : c.number!);
     return GlacierPressable(
       onPressed: inside ? null : onPress,
       semanticLabel: inside ? '${c.name}, ${insideWord.toLowerCase()}' : '${c.name}${c.ghost ? ', on Uplink' : ''}${chosen ? ', chosen' : ''}',

@@ -20,7 +20,7 @@ His choices, the same day:
 The app accepts new CirclePass payments only on chain 143, using
 `0x3E0F20D250c43A0A513795D0E64e6d2a53060fBA` and the Stardust token
 `0x6Dea2DbD05C2d5d535C861dEcc7d3C13263f93FD`. The owner is the Uplink Safe.
-The treasury receives 5% of payments from the proceeds. A member pays the price shown in Stardust
+The Uplink treasury (`0xBEb2836305Ef8a5D8968200e344C8CC709252A45`) receives 5% of payments from the proceeds. A member pays the price shown in Stardust
 and network gas in MON for the approval and purchase. Reading a circle or joining it does not charge the wallet.
 
 The frozen Stardust block is 92,496,743. Both prior CirclePass contracts were checked from first deployment

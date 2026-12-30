@@ -409,7 +409,10 @@ void main() {
     test('its parameters: v2\'s token, a 5% fee to the treasury, the owner, its constants and domain', () async {
       expect(await readA(circlePass, 'token()'), v2Token, reason: 'paid in Stardust v2');
       expect((await readN(circlePass, 'feeBps()')).toInt(), 500);
-      expect(await readA(circlePass, 'treasury()'), owner);
+      // The Safe owns CirclePass. The permanent fee recipient is the same Uplink treasury as premium usernames.
+      final treasury = readAddress(_services['deployer']! as String);
+      expect(treasury, readAddress(UsernameChain.treasury));
+      expect(await readA(circlePass, 'treasury()'), treasury);
       expect(await readA(circlePass, 'owner()'), owner);
       expect(await readN(circlePass, 'NOTICE()'), BigInt.from(7 * 86400));
       expect((await readN(circlePass, 'MAX_FEE_BPS()')).toInt(), 1000);

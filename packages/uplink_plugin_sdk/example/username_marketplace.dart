@@ -18,3 +18,14 @@ class MarketplaceExample {
     return market.request(UsernameIntent.mint(name, one));
   }
 }
+
+/// A reviewed host can inject this service separately from public lookups.
+/// Show the returned plan to the person before the review button is pressed.
+class RegistrationExample {
+  RegistrationExample(this.registrations);
+  final UsernameRegistrations registrations;
+
+  Future<UsernameRegistrationPlan?> preview(List<String> names) => registrations.prepare(names);
+  Future<UsernameRegistrationProgress?> review(UsernameRegistrationPlan plan) => registrations.register(plan.names);
+  Future<UsernameRegistrationProgress?> refresh(UsernameRegistrationProgress job) => registrations.progress(job.ticket);
+}

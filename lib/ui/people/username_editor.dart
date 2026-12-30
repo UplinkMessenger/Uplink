@@ -32,6 +32,64 @@ SettingRow usernameRow(BuildContext context, {String? suggestion}) {
   );
 }
 
+/// The authenticated directory supplies the linked aliases. A token found
+/// in Wallet alone cannot change which name appears beside a conversation.
+class RegisteredUsernames extends StatefulWidget {
+  const RegisteredUsernames({super.key, this.register, required this.original, required this.selected, required this.names, required this.save});
+  final Widget? register;
+  final String? original, selected;
+  final List<String> names;
+  final Future<bool> Function(String) save;
+  @override
+  State<RegisteredUsernames> createState() => _RegisteredUsernamesState();
+}
+
+class _RegisteredUsernamesState extends State<RegisteredUsernames> {
+  String? _saving;
+
+  Future<void> _choose(String name) async {
+    if (_saving != null || name == (widget.selected ?? '')) return;
+    setState(() => _saving = name);
+    var saved = false;
+    try {
+      saved = await widget.save(name);
+    } finally {
+      if (mounted) {
+        setState(() => _saving = null);
+        if (!saved) toast(context, 'Couldn’t verify this username. Try again.'.t);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget row(String name) {
+      final active = name == (widget.selected ?? '') || name.isEmpty && widget.selected == widget.original;
+      final shown = name.isEmpty ? widget.original : name;
+      return SettingRow(
+        key: ValueKey('display-as-$name'),
+        icon: name.isEmpty && !widget.names.contains(shown) ? const AppIcon(Lucide.atSign, size: 18) : const PremiumMark(size: 20),
+        label: shown == null ? 'Default profile'.t : '@$shown',
+        value: _saving == name ? Text('Saving…'.t) : active ? const AppIcon(Lucide.check, size: 18) : Text('Display as'.t),
+        hint: active ? Text('Currently displayed'.t) : name.isEmpty ? Text('Original username'.t) : null,
+        disabled: _saving != null,
+        onPress: active ? null : () => _choose(name),
+      );
+    }
+    return PaneSection(
+      key: const ValueKey('registered-usernames'),
+      title: 'Registered usernames',
+      description: const Tr('Choose the username people see. Your original username still works.'),
+      children: [
+        row(''),
+        for (final name in widget.names.toSet())
+          if (name.isNotEmpty && name != widget.original) row(name),
+        ?widget.register,
+      ],
+    );
+  }
+}
+
 /// Selecting a linked alias never calls the claim, rename or release flows.
 SettingRow displayUsernameRow(BuildContext context) {
   final me = Me.instance;

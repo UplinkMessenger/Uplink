@@ -24,6 +24,7 @@ import '../ui/shell/shell.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage;
 import 'api.dart';
+import 'username_methods.dart';
 import 'server.dart' show ApiServer;
 
 // --- what the methods answer with ------------------------------------------------------------------------------------
@@ -468,6 +469,8 @@ List<ApiMethod> appMethods(AppState app) {
         };
       },
     ),
+
+    if (!packAppStoreBuild) ...usernameMethods(app, () => _shell().context),
 
     // --- what is on the screen ---------------------------------------------------------------------------------------
     apiMethod(
