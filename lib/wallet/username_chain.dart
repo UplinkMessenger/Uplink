@@ -82,24 +82,26 @@ class UsernameChain {
   Future<List<Object?>> _both(String method, List<Object?> params, {bool relay = false}) =>
       Future.wait([for (final url in relay ? _relayNodes : _directNodes) _ask(url, method, params, relay: relay)]);
 
-  Future<NameBlock> _finalized() async {
+  Future<NameBlock> _finalized({int? marketHeight}) async {
     final checks = await Future.wait([
       _both('eth_chainId', []),
       _both('eth_getBlockByNumber', ['finalized', false]),
     ]);
     _require(checks.first.every((id) => id == '0x8f'));
-    final height = checks.last.cast<Map>().map((b) => _int(b['number'])).reduce(math.min);
+    final agreed = checks.last.cast<Map>().map((b) => _int(b['number'])).reduce(math.min);
+    final height = marketHeight ?? agreed;
+    _require(height <= agreed);
     final blocks = await _both('eth_getBlockByNumber', [_hex(height), false]);
     final heads = {for (final b in blocks.cast<Map>()) (height: _int(b['number']), hash: b['hash'] as String, time: _int(b['timestamp']))};
     final head = heads.single;
     _require(head.height == height && _hash.hasMatch(head.hash) && head.hash != _word('0x0'));
-    _fresh(head);
+    _fresh(head, maximumAge: marketHeight == null ? 30 : 300);
     return head;
   }
 
-  void _fresh(NameBlock head) {
+  void _fresh(NameBlock head, {int maximumAge = 30}) {
     final age = _now() ~/ 1000 - head.time;
-    _require(age >= -3 && age <= 30);
+    _require(age >= -3 && age <= maximumAge);
   }
 
   Future<String> _read(NameBlock head, String data, {String target = collection}) async {
@@ -367,6 +369,15 @@ class UsernameChain {
     _require(limit >= minGas && limit <= maxGas && price >= 2000000000 && price <= 250000000000);
     final total = BigInt.parse(value) + BigInt.from(price) * BigInt.from(limit);
     if (balance < total) throw InsufficientUsernameFunds(balance, total: total);
+    if (rows > 0) {
+      // register() can succeed and refund every row. Check its return value
+      // before both review and signing so a known failure never costs gas.
+      final simulated = await _both('eth_call', [
+        {...request, 'gas': _hex(limit), 'maxFeePerGas': _hex(price), 'maxPriorityFeePerGas': _hex(2000000000)},
+        'latest',
+      ], relay: true);
+      _require(simulated.every((result) => result == _word(_hex(rows))));
+    }
     return (gas: limit, tip: 2000000000, maxFee: price, nonce: nonce);
   }
 
@@ -437,5 +448,16 @@ class InsufficientUsernameFunds implements Exception {
     final amount = binding ? BigInt.zero : BigInt.parse('1000000000000000000');
     if (total != null) return balance < total ? InsufficientUsernameFunds(balance, total: total) : null;
     return balance <= amount ? InsufficientUsernameFunds(balance) : null;
+  }
+}
+
+extension UsernameMarketCheckpoint on UsernameChain {
+  /// Both providers must recognize the relay's exact finalized checkpoint.
+  /// Only its public block number goes to RPC. The index can lag by five
+  /// minutes. Transactions and wallet approvals retain their tighter limit.
+  Future<void> verifyMarketHead(int height, String hash) async {
+    UsernameChain._require(height > 0 && UsernameChain._hash.hasMatch(hash) && hash != UsernameChain._word('0x0'));
+    final block = await _finalized(marketHeight: height);
+    UsernameChain._require(block.hash == hash);
   }
 }

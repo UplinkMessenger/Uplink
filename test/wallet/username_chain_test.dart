@@ -134,6 +134,11 @@ class _Nodes {
       case 'eth_call':
         final call = args.first as Map;
         if (call['to'] == _helper) {
+          if (call['data'] == '0x60e9c5d400') {
+            expect(request.relay, isTrue);
+            expect(args.last, 'latest');
+            return _word('0x1');
+          }
           expect(args.last, {'blockHash': _head, 'requireCanonical': true});
           return {'0x7de1e536': _word(_network.contract), '0x8d859f3e': _word('0xde0b6b3a7640000')}[call['data']]!;
         }
@@ -202,22 +207,63 @@ void main() {
       expect(rpc.relay, isTrue);
       expect(rpc.params.single, {'from': _wallet, 'to': _helper, 'data': batch.data, 'value': '0xde0b6b3a7640000'});
     }
+    final calls = f.log.where((r) => r.method == 'eth_call');
+    expect(calls.map((r) => r.second), unorderedEquals([true, false]));
+    for (final rpc in calls) {
+      expect(rpc.params.first, {
+        'from': _wallet, 'to': _helper, 'data': batch.data, 'value': '0xde0b6b3a7640000',
+        'gas': _hex(fees.gas), 'maxFeePerGas': _hex(fees.maxFee), 'maxPriorityFeePerGas': _hex(fees.tip),
+      });
+    }
     f.alter = null;
     await expectLater(f.chain.batchQuote(_pin, batch), throwsFormatException);
+  });
+  test('batch gas estimates alone cannot authorize skipped, malformed or disputed simulations', () async {
+    final f = _Nodes();
+    final core.BatchOrder pair = (
+      collection: batch.collection,
+      helper: batch.helper,
+      payer: batch.payer,
+      rows: [...batch.rows, (name: 'bob', recipient: _wallet)],
+      deadline: batch.deadline,
+      value: '2000000000000000000',
+      data: batch.data,
+    );
+    for (final result in [_word('0x0'), _word('0x1'), '0x2', _word('0x3'), null]) {
+      f.alter = (r, a) {
+        if (r.method == 'eth_estimateGas') return _hex(1100000);
+        if (r.method == 'eth_call') return r.second ? result : _word('0x2');
+        return a;
+      };
+      await expectLater(f.chain.batchQuote(_pin, pair), throwsFormatException);
+    }
+    expect(f.log.any((r) => r.method == 'eth_sendRawTransaction'), isFalse);
   });
   test('reconcile exact helper events only on two matching canonical receipts', () async {
     final f = _Nodes();
     f.receipt['to'] = _helper;
     final topic = _word(_wallet.toLowerCase());
+    final key = '0x${core.collectibleName('alice')!.key.replaceFirst('0x', '')}';
+    final transfer = _digest(utf8.encode('Transfer(address,address,uint256)'));
     final logs = [
       {
+        'address': _network.contract,
+        'topics': [transfer, _word('0x0'), _word(_helper), key],
+        'data': '0x',
+      },
+      {
+        'address': _network.contract,
+        'topics': [_digest(utf8.encode('Minted(bytes32,address,address,uint256)')), key, _word(_helper)],
+        'data': '${_word('0x0')}${_word('0xde0b6b3a7640000').substring(2)}',
+      },
+      {
+        'address': _network.contract,
+        'topics': [transfer, _word(_helper), topic, key],
+        'data': '0x',
+      },
+      {
         'address': _helper,
-        'topics': [
-          _digest(utf8.encode('Registered(bytes32,address,address,uint256)')),
-          '0x${core.collectibleName('alice')!.key.replaceFirst('0x', '')}',
-          topic,
-          topic,
-        ],
+        'topics': [_digest(utf8.encode('Registered(bytes32,address,address,uint256)')), key, topic, topic],
         'data': _word('0x0'),
       },
       {
@@ -231,6 +277,8 @@ void main() {
     expect(ok!.reverted, isFalse);
     expect(ok.settlement!.outcomes, ['minted']);
     expect(ok.settlement!.refunded, '0');
+    f.alter = (r, a) => r.method == 'eth_getTransactionReceipt' ? {...f.receipt, 'logs': logs.skip(3).toList()} : a;
+    await expectLater(f.chain.batchReceipt(_pin, batch, _transaction), throwsA(anything));
     f.alter = (r, a) => r.method == 'eth_getTransactionReceipt' ? {...f.receipt, 'logs': r.second ? [] : logs} : a;
     await expectLater(f.chain.batchReceipt(_pin, batch, _transaction), throwsA(anything));
     f.alter = null;

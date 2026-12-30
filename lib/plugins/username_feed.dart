@@ -5,25 +5,29 @@ library;
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/username_marketplace.dart';
 
-enum UsernameFeedScope { listings, events }
+enum UsernameFeedScope { listings, events, tokenEvents }
 
-typedef UsernameEventPage = ({BigInt finalizedBlock, UsernamePage<UsernameMarketEvent> page});
+typedef UsernameActivityPage<T extends UsernameActivity> = ({BigInt finalizedBlock, UsernamePage<T> page});
+typedef UsernameEventPage = UsernameActivityPage<UsernameMarketEvent>;
 typedef UsernameFeedRead<T> = Future<T?> Function(String? cursor, int limit);
 
 /// Return null when denied and a fresh generation on a grant or index change.
 /// A cursor is valid only for that generation and that kind of page.
-final class UsernameMarketFeedHost implements UsernameMarketFeed {
+final class UsernameMarketFeedHost implements UsernameTokenFeed {
   UsernameMarketFeedHost({
     required Object? Function(UsernameFeedScope) generation,
     required UsernameFeedRead<UsernamePage<UsernameListing>> listings,
     required UsernameFeedRead<UsernameEventPage> events,
+    UsernameFeedRead<UsernameActivityPage<UsernameTokenEvent>>? tokenEvents,
   }) : _generation = generation,
        _listings = listings,
-       _events = events;
+       _events = events,
+       _tokenEvents = tokenEvents;
 
   final Object? Function(UsernameFeedScope) _generation;
   final UsernameFeedRead<UsernamePage<UsernameListing>> _listings;
   final UsernameFeedRead<UsernameEventPage> _events;
+  final UsernameFeedRead<UsernameActivityPage<UsernameTokenEvent>>? _tokenEvents;
   final _next = <UsernameFeedScope, ({Object generation, String cursor})>{};
   final _reading = <UsernameFeedScope>{};
 
@@ -36,13 +40,13 @@ final class UsernameMarketFeedHost implements UsernameMarketFeed {
     if (limit < 1 || limit > 50) throw RangeError.range(limit, 1, 50, 'limit');
     if (cursor != null && _next[scope] != (generation: generation, cursor: cursor)) return null;
     if (!_reading.add(scope)) return null;
+    // A failed or invalidated page must be restarted from the first page.
+    _next.remove(scope);
     try {
       final page = await read();
       if (generation != _generation(scope) || page == null || page.items.length > limit) return null;
       final next = page.nextCursor;
-      if (next == null) {
-        _next.remove(scope);
-      } else {
+      if (next != null) {
         if (next == cursor || next.length > 256 || !RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(next)) return null;
         _next[scope] = (generation: generation, cursor: next);
       }
@@ -71,8 +75,19 @@ final class UsernameMarketFeedHost implements UsernameMarketFeed {
   });
 
   @override
-  Future<UsernamePage<UsernameMarketEvent>?> events({String? cursor, int limit = 20}) => _read(UsernameFeedScope.events, cursor, limit, () async {
-    final result = await _events(cursor, limit);
+  Future<UsernamePage<UsernameMarketEvent>?> events({String? cursor, int limit = 20}) => _activity(UsernameFeedScope.events, cursor, limit, _events);
+
+  @override
+  Future<UsernamePage<UsernameTokenEvent>?> tokenEvents({String? cursor, int limit = 20}) =>
+      _activity(UsernameFeedScope.tokenEvents, cursor, limit, _tokenEvents);
+
+  Future<UsernamePage<T>?> _activity<T extends UsernameActivity>(
+    UsernameFeedScope scope,
+    String? cursor,
+    int limit,
+    UsernameFeedRead<UsernameActivityPage<T>>? source,
+  ) => _read(scope, cursor, limit, () async {
+    final result = await source?.call(cursor, limit);
     if (result == null || result.finalizedBlock < BigInt.zero || result.page.items.length > limit) return null;
     final seen = <(String, int)>{};
     for (final event in result.page.items) {
@@ -80,8 +95,10 @@ final class UsernameMarketFeedHost implements UsernameMarketFeed {
           event.blockNumber > result.finalizedBlock ||
           event.logIndex < 0 ||
           !RegExp(r'^0x[0-9a-f]{64}$').hasMatch(event.transactionHash) ||
+          event.transactionHash == '0x${'0' * 64}' ||
           !seen.add((event.transactionHash, event.logIndex)) ||
-          core.collectibleName(event.name)?.name != event.name) {
+          event is UsernameMarketEvent && core.collectibleName(event.name)?.name != event.name ||
+          event is UsernameTokenEvent && !RegExp(r'^[0-9a-f]{64}$').hasMatch(event.key)) {
         return null;
       }
       final valid = switch (event.kind) {

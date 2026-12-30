@@ -76,17 +76,50 @@ The host adapter accepts separate grants for lookup, sharing selected names and 
 
 ## Active listings and market activity
 
-Request a separate `UsernameMarketFeed` from the reviewed app integration. The [host adapter](../../lib/plugins/username_feed.dart) accepts public data from the app's chosen index. This checkout includes the API, adapter and mock source. A live feed needs a host-provided index of finalized collection events. A portable package cannot use these readers.
+Request a separate `UsernameMarketFeed` from the reviewed app integration. The [directory adapter](../../lib/plugins/username_market_directory.dart) reads the official Uplink relay's `premiumMarket` index. The [host](../../lib/plugins/username_feed.dart) checks permissions, page limits and event structure. These reads require a compatible relay with the index enabled. A disabled or unavailable source returns null. Portable packages retain their lookup handoff.
+
+The host can inject a service into the compiled Flutter plugin with the following setup. Replace the generation object whenever the client, account, relay or grant changes. Leave `sharedNames` out unless the person has explicitly approved those exact names for this client and scope.
+
+```dart
+final UsernameTokenFeed feed = usernameMarketFeed(
+  generation: (scope) => session.deviceActive && permitted(scope) ? currentGeneration : null,
+  sharedNames: (scope) => explicitlySharedNames(scope),
+);
+```
+
+The three read scopes are `UsernameFeedScope.listings`, `events` and `tokenEvents`. None grants inventory, publication or signing access.
 
 | Method | Data and limits |
 | --- | --- |
 | `listings(cursor: ..., limit: ...)` | Active offers with name, revision, gross price and expiry. Keep the original object for buy or cancel. Refresh expired or changed offers before review. |
 | `events(cursor: ..., limit: ...)` | Finalized `minted`, `listed`, `cancelled` and `sold` events. Deduplicate by transaction hash and log index across pages. A listing or sale includes its price and revision. |
+| `tokenEvents(cursor: ..., limit: ...)` | Optional `UsernameTokenFeed` capability. Public token events with 64-digit lowercase hex keys and no spellings. Includes events for undisclosed names. |
 | `saleQuote(gross)` | Rust-calculated Uplink fee and proceeds, in the same units as the gross. Network gas is separate. |
 
-Start with no cursor. Request 1–50 entries per page, default 20. Pass `nextCursor` unchanged to the same method on the same host. A null cursor ends the feed. A null **page** means the read is unavailable. On a grant or index change, restart at the first page. Keep listing and event cursors separate.
+Start with no cursor. Request 1–50 entries per page, default 20. Pass `nextCursor` unchanged to the same method on the same host. A null cursor ends the feed. A null **page** means the read is unavailable. An empty page can still carry a cursor if all spellings were undisclosed. Restart from page one after a failed read or a grant or index change. Each method has its own cursor.
 
-The host authenticates the deployment, maps exact name keys to canonical names, checks listing restrictions and supplies the finalized block height. Reconcile transfers, expiry and cancellations before returning active listings. For batch deliveries, the collection's `Minted` buyer is the companion. Check the pinned companion's `Registered` event and final transfer for delivery. Never label the companion as the new owner.
+The adapter checks chain 143 and the pinned collection. Two configured Monad RPC endpoints must both confirm the relay's block hash at a finalized height within five minutes of the device clock. These public checkpoint requests can reveal the device's network address to RPC providers. They send no names, account IDs, wallet addresses or cursors. The app relies on the official relay for event membership and completeness. Check the owner, listing revision, restrictions, price and deadline on chain again before signing.
+
+For batch deliveries, the collection's `Minted` buyer is the companion. Check the pinned companion's `Registered` event and final transfer for delivery. Never label the companion as the new owner.
+
+### Public spellings and privacy
+
+The contract records a name key. The app checks every published spelling against that key using Rust. For a missing spelling, the native host may supply up to 256 canonical names explicitly shared with this client. Matching is local. Uplink sends no shortlist to the relay or RPC providers. Named pages omit unresolved rows. The key-only feed never reads the shortlist. A key can still be linked to a known spelling. Never present a guess as a registration.
+
+Only the **currently bound account** can publish or withdraw a spelling. Uplink's host-only `publishUsernameSpelling` helper requires native confirmation of the exact name and action. The app checks the live on-chain binding after confirmation. The official directory checks the authenticated account again. Transfer or unbinding hides the association. Anyone who saw the published spelling may have saved it. Explain that before asking the holder to publish. Marketplace packages have no publication method.
+
+The reviewed app can wire a visibility control to the following call. The first prompt should name the action and the audience. For example, “Publish @maya to the public marketplace? Anyone can connect this spelling to its on-chain activity and keep a copy.” Withdrawing it hides the spelling from future index results.
+
+```dart
+final accepted = await publishUsernameSpelling(
+  name: canonicalName,
+  publish: makePublic,
+  generation: () => authorized() ? currentGeneration : null,
+  confirm: showNativeSpellingDisclosure,
+);
+```
+
+Refresh the listing after acceptance. If the answer is unavailable, keep the previous state marked unconfirmed. A visibility change never approves a listing, sale or purchase.
 
 ## Bulk registration
 
@@ -192,7 +225,7 @@ Use `BigInt` for base units and revisions. One MON is `1000000000000000000` unit
 dart test test/username_tool_test.dart
 
 # From the app with matching core and kit
-flutter test --no-pub test/plugins/username_batches_test.dart test/plugins/username_feed_test.dart
+flutter test --no-pub test/plugins/username_batches_test.dart test/plugins/username_feed_test.dart test/plugins/username_market_directory_test.dart
 flutter test --no-pub test/plugins/username_marketplace_test.dart test/plugins/username_tool_test.dart test/plugins/username_registrations_test.dart
 
 # From services/relay

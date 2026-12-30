@@ -41,7 +41,8 @@ final class _DemoBatches implements UsernameBatches {
     return UsernameBatchReceipt(
       ticket: 'demo',
       results: [
-        for (final row in quote.rows) row.availability == UsernameBatchAvailability.available ? UsernameBatchResult.pending : UsernameBatchResult.excluded,
+        for (final row in quote.rows)
+          row.availability == UsernameBatchAvailability.available ? UsernameBatchResult.pending : UsernameBatchResult.excluded,
       ],
     );
   }
@@ -58,7 +59,7 @@ final class _DemoBatches implements UsernameBatches {
   }
 }
 
-final class _DemoFeed implements UsernameMarketFeed {
+final class _DemoFeed implements UsernameTokenFeed {
   final price = UsernamePrice(UsernameCurrency.usdc, BigInt.from(100000000));
   final revision = BigInt.parse('9007199254740993');
 
@@ -69,6 +70,17 @@ final class _DemoFeed implements UsernameMarketFeed {
   @override
   Future<UsernameSaleQuote?> saleQuote(UsernamePrice gross) async =>
       identical(gross, price) ? (gross: gross, feeUnits: BigInt.from(3000000), proceedsUnits: BigInt.from(97000000)) : null;
+
+  @override
+  Future<UsernamePage<UsernameTokenEvent>> tokenEvents({String? cursor, int limit = 20}) async => UsernamePage([
+    UsernameTokenEvent(
+      kind: UsernameMarketEventKind.minted,
+      key: 'a' * 64,
+      transactionHash: '0x${'c' * 64}',
+      blockNumber: BigInt.from(99),
+      logIndex: 4,
+    ),
+  ]);
 
   @override
   Future<UsernamePage<UsernameMarketEvent>> events({String? cursor, int limit = 20}) async => UsernamePage([
@@ -111,11 +123,18 @@ Future<void> main() async {
   final second = (await feed.events(cursor: first.nextCursor, limit: 1))!;
   _check(first.items.single.kind == UsernameMarketEventKind.listed && second.items.single.kind == UsernameMarketEventKind.sold);
   _check(second.items.single.revision == offer.revision && second.nextCursor == null);
+  // A host can separately grant a key-only feed, even when a spelling is private.
+  if (feed is UsernameTokenFeed) {
+    final tokens = await feed.tokenEvents(limit: 1);
+    _check(tokens!.items.single.key.length == 64 && tokens.items.single.kind == UsernameMarketEventKind.minted);
+  }
   stdout.writeln('Offline checkout approved once. No wallet or network used.');
   for (var i = 0; i < shown.rows.length; i++) {
     final status = shown.rows[i].availability == UsernameBatchAvailability.deferred ? 'deferred' : settled.results[i].name;
     stdout.writeln('@${shown.rows[i].item.name}  $status');
   }
   stdout.writeln('Mint fees  ${settled.chargedWei! ~/ _mon} MON    Refund  ${settled.refundedWei! ~/ _mon} MON    Gas separate');
-  stdout.writeln('100 USDC sale    Uplink  ${split.feeUnits ~/ BigInt.from(1000000)} USDC    Seller  ${split.proceedsUnits ~/ BigInt.from(1000000)} USDC');
+  stdout.writeln(
+    '100 USDC sale    Uplink  ${split.feeUnits ~/ BigInt.from(1000000)} USDC    Seller  ${split.proceedsUnits ~/ BigInt.from(1000000)} USDC',
+  );
 }

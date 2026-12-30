@@ -194,10 +194,9 @@ enum UsernameMarketEventKind { minted, listed, cancelled, sold }
 
 /// A public finalized event. Use (transactionHash, logIndex) to deduplicate.
 /// Listings and sales include a price. Cancellations keep the listing revision.
-final class UsernameMarketEvent {
-  const UsernameMarketEvent({
+sealed class UsernameActivity {
+  const UsernameActivity({
     required this.kind,
-    required this.name,
     required this.blockNumber,
     required this.transactionHash,
     required this.logIndex,
@@ -206,12 +205,42 @@ final class UsernameMarketEvent {
   });
 
   final UsernameMarketEventKind kind;
-  final String name;
   final BigInt blockNumber;
   final String transactionHash;
   final int logIndex;
   final UsernamePrice? price;
   final BigInt? revision;
+}
+
+/// A spelling published by a holder or explicitly shared from this device.
+final class UsernameMarketEvent extends UsernameActivity {
+  const UsernameMarketEvent({
+    required this.name,
+    required super.kind,
+    required super.blockNumber,
+    required super.transactionHash,
+    required super.logIndex,
+    super.price,
+    super.revision,
+  });
+
+  final String name;
+}
+
+/// Activity by the contract's public name key, with no spelling attached.
+final class UsernameTokenEvent extends UsernameActivity {
+  const UsernameTokenEvent({
+    required this.key,
+    required super.kind,
+    required super.blockNumber,
+    required super.transactionHash,
+    required super.logIndex,
+    super.price,
+    super.revision,
+  });
+
+  /// The 64 lowercase hex digits of the name key without a 0x prefix.
+  final String key;
 }
 
 final class UsernamePage<T> {
@@ -230,4 +259,10 @@ abstract interface class UsernameMarketFeed {
   Future<UsernamePage<UsernameListing>?> listings({String? cursor, int limit = 20});
   Future<UsernamePage<UsernameMarketEvent>?> events({String? cursor, int limit = 20});
   Future<UsernameSaleQuote?> saleQuote(UsernamePrice gross);
+}
+
+/// Optional additional grant. This feed contains all public events, including
+/// tokens whose holders have never published their spelling. Never infer one.
+abstract interface class UsernameTokenFeed implements UsernameMarketFeed {
+  Future<UsernamePage<UsernameTokenEvent>?> tokenEvents({String? cursor, int limit = 20});
 }

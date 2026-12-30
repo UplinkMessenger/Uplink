@@ -19,7 +19,7 @@ Inject a separately granted [UsernameRegistrations](lib/username_marketplace.dar
 
 ## Batch checkout and listings
 
-Reviewed Flutter integrations can request two more optional services. Use `UsernameBatches` for one explicitly approved transaction at a time and `UsernameMarketFeed` for active listings, finalized activity and sale splits. The host must provide the index, permissions and native checkout. Registration stays disabled until the companion is deployed and verified. The [offline example](example/username_marketplace_demo.dart) shows a gift, a skipped name, a refund and a second quote. From an Uplink checkout with dependencies installed, run
+Reviewed Flutter integrations can request two more optional services. Use `UsernameBatches` for one explicitly approved transaction at a time and `UsernameMarketFeed` for active listings, finalized activity and sale splits. The [directory adapter](../../lib/plugins/username_market_directory.dart) connects to the official relay index and checks the finalized checkpoint with two Monad providers. An optional `UsernameTokenFeed` grant exposes activity by public key, including names whose holders have kept the spelling private. The host controls permissions, publication and native checkout. Registration stays disabled until the companion is deployed and verified. The [offline example](example/username_marketplace_demo.dart) shows a gift, a skipped name, a refund and a second quote. From an Uplink checkout with dependencies installed, run
 
 ```sh
 dart --packages=.dart_tool/package_config.json packages/uplink_plugin_sdk/example/username_marketplace_demo.dart
