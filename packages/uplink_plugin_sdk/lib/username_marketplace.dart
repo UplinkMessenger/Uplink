@@ -89,3 +89,40 @@ abstract interface class UsernameMarketplace {
   /// Always goes through a fresh host review before any state change.
   Future<UsernameOutcome> request(UsernameIntent intent);
 }
+
+/// A local quote. No directory request, hold or wallet prompt has run yet.
+final class UsernameRegistrationPlan {
+  UsernameRegistrationPlan({required List<String> names, required this.duplicates, required this.totalWei}) : names = List.unmodifiable(names);
+
+  final List<String> names;
+  final int duplicates;
+
+  /// Total mint price in MON base units. Each transaction also requires gas.
+  final BigInt totalWei;
+}
+
+/// Only a confirmed mint in this review counts as registered. Pending can
+/// outlive the screen, and must never be retried automatically.
+enum UsernameRegistrationState { queued, ready, unavailable, paused, skipped, pending, registered }
+
+final class UsernameRegistrationProgress {
+  UsernameRegistrationProgress({required this.ticket, required this.closed, required Map<String, UsernameRegistrationState> states})
+    : states = Map.unmodifiable(states);
+  final String ticket;
+  final bool closed;
+  final Map<String, UsernameRegistrationState> states;
+}
+
+/// Optional, separately granted companion to [UsernameMarketplace]. The
+/// caller submits names only. Uplink selects the wallet and reviews each fee.
+/// Null means denied, busy, expired or otherwise unavailable.
+abstract interface class UsernameRegistrations {
+  /// Throws [ArgumentError] for an invalid list. No partial orders.
+  Future<UsernameRegistrationPlan?> prepare(List<String> names);
+
+  /// Opens one review, returning a temporary request ticket.
+  Future<UsernameRegistrationProgress?> register(List<String> names);
+
+  /// Returns only the names this client submitted in the current session.
+  Future<UsernameRegistrationProgress?> progress(String ticket);
+}

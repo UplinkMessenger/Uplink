@@ -6,6 +6,8 @@ import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../account/account.dart';
+import '../../app_state.dart';
+import '../../wallet/username_book.dart';
 import '../../store_build.dart';
 import '../../wallet/username_chain.dart';
 import '../../wallet/wallet.dart';
@@ -52,7 +54,10 @@ abstract interface class LocalNameCheckout {
 /// A portal or plugin can prefill this field. Only a person pressing the row
 /// can send the name, and the plugin gets no result or account data back.
 class CollectibleNamesPage extends StatefulWidget {
-  const CollectibleNamesPage({super.key, this.initialName = '', this.stillAllowed, this.local, this.ledger});
+  const CollectibleNamesPage({super.key, this.initialName = '', this.stillAllowed, this.local, this.ledger, this.queueOwner, this.onMint});
+  final void Function(String name, bool confirmed)? onMint;
+  /// Only the signed-in Wallet queue may fix a spelling and payer.
+  final UsernamePurchase? queueOwner;
   final LedgerSession? ledger;
   final LocalNameCheckout? local;
   final String initialName;
@@ -74,6 +79,11 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
       WidgetsBinding.instance.addObserver(this);
       _wallet = Wallet.instance..hold();
       unawaited(_wakeWallet());
+      if (widget.queueOwner != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _allowed) unawaited(_ask('lookup'));
+        });
+      }
     }
     final local = widget.local;
     if (local != null) unawaited(_recover(local));
@@ -208,7 +218,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     _error = null;
   }
 
-  bool get _allowed => (widget.stillAllowed?.call() ?? true) && (widget.ledger?.active() ?? true);
+  bool get _allowed => (widget.queueOwner?.allowed() ?? true) && (widget.stillAllowed?.call() ?? true) && (widget.ledger?.active() ?? true);
 
   Future<void> _ask(String op) async {
     if (_busy) return;
@@ -272,6 +282,9 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
           _expiry?.cancel();
           _registered = seen.name;
           if (owned.owner!.toLowerCase() == purchase.buyer) {
+            if (AppState.maybeOf(context) case final app?) {
+              UsernameBook(app, purchase.identity.id, purchase.buyer).remember(seen.name);
+            }
             _payer = (address: purchase.buyer, label: widget.ledger == null ? _wallet!.walletName : 'Ledger');
             _linked = _mineLinked = owned.identity == purchase.identity.id;
             _report = _linked ? 'Linked to your account.'.t : 'Your wallet owns this username.'.t;
@@ -313,7 +326,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
       return;
     }
     final purchase = UsernamePurchase.current(() => mounted && identical(_result, result) && _allowed, ledger: widget.ledger);
-    if (purchase == null || purchase.buyer != _payer?.address) {
+    if (purchase == null || purchase.buyer != _payer?.address || widget.queueOwner != null && widget.queueOwner!.buyer != purchase.buyer) {
       setState(() {
         if (!bind && !_lockedPayer) _payer = null;
         _error = 'Connect to Uplink and choose a wallet on Monad Mainnet.'.t;
@@ -361,6 +374,12 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
           return true;
         },
         submitted: (hash) {
+          if (mounted && purchase.allowed() && !bind) {
+            widget.onMint?.call(result.name, false);
+            if (AppState.maybeOf(context) case final app?) {
+              UsernameBook(app, purchase.identity.id, purchase.buyer).remember(result.name, confirmed: false);
+            }
+          }
           if (mounted) {
             setState(() {
               _progress = null;
@@ -373,6 +392,10 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
       );
       if (!mounted || !purchase.allowed() || confirmed == null) return;
       _expiry?.cancel();
+      if (!bind) widget.onMint?.call(result.name, true);
+      if (AppState.maybeOf(context) case final app?) {
+        UsernameBook(app, purchase.identity.id, purchase.buyer).remember(result.name);
+      }
       setState(() {
         _registered = result.name;
         _submitted = false;
@@ -390,6 +413,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     } on WalletError catch (error) {
       if (mounted) {
         setState(() {
+          if (!bind && error.unsure) widget.onMint?.call(result.name, false);
           _submitted = error.unsure;
           _error = error.unsure ? 'Check your wallet before trying again. The payment may have been sent.'.t : error.message;
         });
@@ -563,7 +587,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                   spellCheck: false,
                   autoCapitalize: TextCapitalization.none,
                   enterKeyHint: TextInputAction.search,
-                  readOnly: _busy,
+                  readOnly: _busy || widget.queueOwner != null,
                   onChange: (_) => setState(_reset),
                   onSubmitted: (_) => _ask('lookup'),
                 ),

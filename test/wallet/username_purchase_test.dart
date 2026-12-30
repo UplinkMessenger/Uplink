@@ -49,6 +49,15 @@ class _Checkout implements UsernameChain {
   @override
   Future<core.LedgerTransfer> ledgerOrder(String from, String to, BigInt amount) => throw StateError('Checkout cannot create a MON transfer.');
 
+  @override
+  Future<bool> revertedGift(String hash, String wallet) async => false;
+  @override
+  Future<int> usernameCount(String address) async => owned ? 1 : 0;
+  @override
+  Future<List<core.CollectibleView>> portfolio(List<String> names) async => [
+    if (names.contains(_name))
+      core.collectibleView(network:_network, alias:_state.context.alias, now:_state.context.now)!,
+  ];
   final wallet = _Wallet();
   final identity = KeysSigner(NetKeys.fromScalar(Uint8List(32)..last = 1));
   final expires = DateTime.now().millisecondsSinceEpoch + 300000;
@@ -366,6 +375,45 @@ void main() {
     expect(checkout.submitted.single, checkout.sent.single.hash);
     expect(checkout.wallet.signatures, 1);
     expect(checkout.receipts, 0);
+  });
+
+  const destination = '0x1111111111111111111111111111111111111111';
+  Future<String?> gift(RegistrationApproval approval,{String to=destination}) =>
+      UsernamePurchase(chain:checkout,identity:checkout.identity,wallet:checkout.wallet,
+         allowed:()=>checkout.allowed,request:(_,_) async=>throw StateError('No mint voucher for a gift'))
+        .gift(name:_name,recipient:to,approve:approval,submitted:checkout.submitted.add);
+
+  test('gift refuses a different owner, self, changed fees, a stale approval and cancellation', () async {
+    Future<bool> yes(core.CollectibleReview review,BigInt gas) async=>true;
+    await expectLater(gift(yes),throwsFormatException);
+    checkout.owned=true;
+    await expectLater(gift(yes,to:checkout.buyer),throwsFormatException);
+    expect(await gift((_,_) async=>false),isNull);
+    await expectLater(gift((_,_) async {checkout.owner=destination; return true;}),throwsFormatException);
+    checkout.owner=null;
+    await expectLater(gift((_,_) async {checkout.fees=(gas:120000,tip:_fees.tip,maxFee:_fees.maxFee,nonce:_fees.nonce);return true;}),throwsFormatException);
+    await expectLater(gift((_,_) async {checkout.allowed=false;return true;}),throwsFormatException);
+    checkout.noPayment();
+  });
+
+  testWidgets('one reviewed gift transfers just the name and verifies the new owner', (tester) async {
+    checkout.owned=true;
+    checkout.bound=checkout.identity.id;
+    final pending=gift((review,gas) async {
+      expectSync((review.action,review.name,review.other,review.value,review.clearsBinding), ('gift',_name,destination,'0',true));
+      expectSync(gas,BigInt.from(_fees.gas)*BigInt.from(_fees.maxFee));
+      expectSync(review.data,startsWith('0x42842e0e'));
+      return true;
+    });
+    await tester.pump();
+    expect(checkout.wallet.signatures,1);
+    expect(checkout.sent,hasLength(1));
+    checkout.owner=destination;
+    checkout.bound=null;
+    await tester.pump(const Duration(seconds:2));
+    expect(await pending,checkout.sent.single.hash);
+    expect(checkout.requests,isEmpty);
+    expect(checkout.receipts,1);
   });
 
   testWidgets('mint and bind require separate approvals, verified receipts and fresh ownership reads', (tester) async {

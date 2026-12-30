@@ -72,6 +72,24 @@ Pass the saved listing object from the price the person saw. Show the canonical 
 
 The host adapter accepts separate grants for lookup, sharing selected names and reviewing a change. It serializes prompts and checks the grant again after awaits. Bind the grant to one account, wallet, network and plugin generation. In the native service, recheck that grant and the exact reviewed terms immediately before signing. Reject unsupported actions and stale quotes. Never accept transaction bytes, arbitrary wallet prompts or a network endpoint from a package.
 
+## Bulk registration
+
+A reviewed Flutter integration can receive a separate [UsernameRegistrations](../../packages/uplink_plugin_sdk/lib/username_marketplace.dart) service. The [example](../../packages/uplink_plugin_sdk/example/username_marketplace.dart) prepares the list, opens the Wallet queue and reads progress. A portable tool retains only its existing username lookup handoff.
+
+| Flutter method | Local API method | Result |
+| --- | --- | --- |
+| `prepare(names)` | `usernames.prepare` | Canonical names, duplicate count and `totalWei` as a decimal string over JSON. No network lookup, hold or payment. |
+| `register(names)` | `usernames.register` | Opens a native review and returns a temporary ticket, `closed` and a map of name to state. |
+| `progress(ticket)` | `usernames.progress` | A fresh snapshot of that review. No wallet address, identity, balance, signature or unrelated names. |
+
+Send a JSON object with only `names` (1–32 strings, one name per entry) or `ticket` for progress. Repeated names count toward the input limit. The core rejects the entire list for a protected or malformed name, strips @ and normalizes and deduplicates before pricing. Uplink checks availability only after the person reviews the request and taps **Check availability**. The request stays separate from the saved Wallet queue. Each hold starts at individual checkout. The user reviews the price and gas per mint, then may separately approve linking.
+
+Only one review can be open. A new request replaces the previous ticket for that client. Tickets are in memory for up to one hour. Stop polling on closure, denial, expiry, sign-out or a missing ticket. A name can be `queued`, `ready`, `unavailable`, `paused`, `skipped`, `pending` or `registered`. Only `registered` confirms a mint during this review. Closing a screen does not cancel a submitted transaction. Check Wallet before retrying an uncertain result. An existing registration found during lookup never counts as a new mint.
+
+For [TypeScript automation](https://github.com/UplinkMessenger/sdk/blob/main/js/examples/register-usernames.mjs), run a trusted script locally with the full API token from Settings → API and Uplink open and unlocked. The API and SDK changes require matching source builds until released. Keep the token out of websites, logs and source control. The app rejects agent grants, Wi-Fi clients and relay requests for these methods. On a device without the local API, use the Wallet queue directly.
+
+For a compiled integration, create one [UsernameRegistrationHost](../../lib/plugins/username_registrations.dart) per approved client. Capture the account and the current grant generation in `bind`, reject denied requests and invalidate the grant on revocation. In `present`, push the built-in `WalletEntry(registration: review)` and return its route future. Keep the review object private to the host.
+
 ## Checkout and transfer rules
 
 - A checkout hold lasts ten minutes. Retrying does not extend it. Expiry releases the hold. A hold gives no ownership or right to message as that name.
@@ -101,7 +119,7 @@ Use `BigInt` for base units and revisions. One MON is `1000000000000000000` unit
 dart test test/username_tool_test.dart
 
 # From the app with matching core and kit
-flutter test --no-pub test/plugins/username_marketplace_test.dart test/plugins/username_tool_test.dart
+flutter test --no-pub test/plugins/username_marketplace_test.dart test/plugins/username_tool_test.dart test/plugins/username_registrations_test.dart
 
 # From services/relay
 dart test test/market_pack_test.dart

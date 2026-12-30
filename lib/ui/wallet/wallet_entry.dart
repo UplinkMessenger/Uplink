@@ -8,12 +8,14 @@ import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
+import '../../plugins/username_registrations.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/ledger_wallet.dart';
 import '../../wallet/wallet.dart';
 import '../account/computers.dart' show PairButton;
 import '../common/common.dart';
 import 'wallet_home.dart';
+import 'wallet_usernames.dart';
 import 'wallet_screen.dart';
 
 enum _Route { choose, pair, ledger, portfolio }
@@ -23,7 +25,8 @@ enum _Route { choose, pair, ledger, portfolio }
 class WalletEntry extends StatefulWidget implements UsagePage {
   @override
   String get usagePage => 'wallet/home';
-  const WalletEntry({super.key, this.wallet, this.device = const LedgerDevice()});
+  const WalletEntry({super.key, this.wallet, this.device = const LedgerDevice(), this.registration});
+  final UsernameRegistrationReview? registration;
   final Wallet? wallet;
   final LedgerDevice device;
   @override
@@ -221,6 +224,9 @@ class _WalletEntryState extends State<WalletEntry> with WidgetsBindingObserver, 
   @override
   Widget build(BuildContext context) {
     if (_route == _Route.portfolio) {
+      if (widget.registration case final review?) {
+        return WalletUsernames(bulk: true, ledger: _ledger, registration: review);
+      }
       return WalletHome(wallet: widget.wallet, ledger: _ledger, onSwitch: _choose);
     }
     final t = context.tokens;

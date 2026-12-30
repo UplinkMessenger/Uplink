@@ -163,6 +163,31 @@ void main() {
     expect(InsufficientUsernameFunds.check(price + BigInt.one, binding: false, total: price + BigInt.one), isNull);
   });
 
+  test('portfolio reads require agreement and the balanceOf address only goes through the relay', () async {
+    final nodes = _Nodes();
+    final balance = '0x70a08231${_wallet.substring(2).toLowerCase().padLeft(64, '0')}';
+    nodes.fields[balance] = _word('0x2');
+    expect(await nodes.chain.usernameCount(_wallet), 2);
+    final calls = nodes.log.where((r) => r.method == 'eth_call');
+    expect(calls, hasLength(2));
+    expect(calls.every((r) => r.relay), true);
+    final view = (await nodes.chain.portfolio(['alice'])).single;
+    expect(view.name, 'alice');
+    expect(view.owner, isNull);
+    nodes.alter = (r, value) => r.second && r.method == 'eth_call' ? _word('0x3') : value;
+    await expectLater(nodes.chain.usernameCount(_wallet), throwsStateError);
+    await expectLater(nodes.chain.portfolio(['alice']), throwsStateError);
+  });
+
+  test('only a finalized revert unlocks a pending transfer for another review', () async {
+    final nodes = _Nodes();
+    await expectLater(nodes.chain.revertedGift(_transaction, _wallet), throwsFormatException);
+    nodes.receipt['status'] = '0x0';
+    expect(await nodes.chain.revertedGift(_transaction, _wallet), true);
+    nodes.receipt['blockNumber'] = '0x65';
+    expect(await nodes.chain.revertedGift(_transaction, _wallet), false);
+  });
+
   test('mainnet funds use both private relay balance reads and show the lower value', () async {
     final nodes = _Nodes()..alter = (request, result) => request.second ? '0x10' : '0x20';
     expect(await UsernameChain.mainnetBalance(_wallet, chain: nodes.chain), BigInt.from(16));

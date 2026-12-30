@@ -13,6 +13,8 @@ import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/circles/circle_device.dart';
 import 'package:ghost_messaging/ui/circles/circle_invite_card.dart';
 import 'package:ghost_messaging/ui/circles/circle_paid.dart';
+import 'package:ghost_messaging/ui/circles/new_circle.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart' show CircleScreen;
 import 'package:ghost_messaging/ui/circles/circle_settings.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_screen.dart' show WalletScreen;
@@ -22,6 +24,7 @@ import 'package:ghost_messaging/wallet/own_wallet.dart' show OwnWallet;
 import 'package:ghost_messaging/wallet/wallet.dart';
 
 import '../support/circle_widgets.dart';
+import '../support/listed_friends.dart';
 import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/pass_chain.dart';
@@ -688,6 +691,72 @@ void main() {
       await show(tester, composer());
       expect(find.text('Manage'), findsOneWidget);
       expect(chain.sent, isEmpty);
+    });
+
+    testPaid('new paid circle waits for approval and sends one signed invite on retry', (tester) async {
+      final friends = Buddies(ListedFriends())..all = const [Buddy(id: 'maya', username: 'maya', name: 'Maya', key: 'key')];
+      final shared = <Circle>[];
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        NewCircleScreen(
+          buddies: friends,
+          contacts: () async => const [],
+          share: (circle, people) async {
+            shared.add(circle);
+            expect(people.single.id, 'maya');
+            return [];
+          },
+        ),
+        AppState(),
+        size: const Size(1080, 900),
+      );
+      await tester.enterText(find.byType(EditableText).first, 'Night Owls');
+      await settle(tester);
+      await tap(tester, 'circle-make');
+      await press(tester, 'Paid');
+      Future<void> fill(String id, String words) async {
+        await tester.enterText(find.descendant(of: key('new-circle-$id'), matching: find.byType(EditableText)), words);
+        await settle(tester);
+      }
+      await fill('price', '25');
+      await fill('days', '3651');
+      expect(find.text('Say how many days a payment buys, 1 to 3650.'), findsOneWidget);
+      await tap(tester, 'new-circle-lifetime');
+      expect(key('new-circle-days'), findsNothing);
+      await tap(tester, 'new-circle-period');
+      await fill('days', '30');
+      await tap(tester, 'new-circle-posting');
+      await fill('post', '0.25');
+      await tap(tester, 'circle-make');
+      await tap(tester, 'new-circle-friend-maya');
+      await tap(tester, 'circle-make');
+      expect(shared, isEmpty);
+      expect(chain.sent, isEmpty);
+      await tap(tester, 'circle-make');
+      Future<void> until(bool Function() ready) async {
+        for (var i = 0; i < 180 && !ready(); i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+          await tester.pump(const Duration(milliseconds: 25));
+        }
+        await settle(tester);
+        expect(ready(), isTrue);
+      }
+      await until(() => find.text('Approve').evaluate().isNotEmpty);
+      expect(shared, isEmpty);
+      expect(circles.all.where((c) => c.name == 'Night Owls'), hasLength(1));
+      await decline(tester);
+      expect(chain.sent, isEmpty);
+      expect(shared, isEmpty);
+      await tap(tester, 'circle-make');
+      await until(() => find.text('Approve').evaluate().isNotEmpty);
+      await press(tester, 'Approve');
+      await until(() => shared.isNotEmpty);
+      expect(circles.all.where((c) => c.name == 'Night Owls'), hasLength(1));
+      final signed = shared.single.manifest;
+      expect(signed.isSigned, isTrue);
+      expect((signed.pay?.price, signed.pay?.periodDays, signed.pay?.postPrice), (unit * BigInt.from(25), 30, unit ~/ BigInt.from(4)));
+      expect(chain.sentNames, ['setTerms']);
     });
 
     testPaid('owner reviews a price change, publishes the updated terms and can return to free access', (tester) async {

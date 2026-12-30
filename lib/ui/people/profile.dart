@@ -31,6 +31,7 @@ import '../settings/settings_profile.dart';
 import '../account/sign_up_from.dart';
 import 'special_badges.dart';
 import 'username_editor.dart';
+import 'premium_username_badge.dart' show originalShownUsername;
 import 'collectible_names.dart';
 import 'username_friends.dart' show acceptRequest, requestLine;
 import '../../kit/semantic_colors.dart';
@@ -367,13 +368,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         description: me.username == null && me.freeUsername == null ? Text(usernameWords(null, taken: me.nameTaken)) : null,
                         children: [
                           usernameRow(context, suggestion: _suggestion),
-                          if (me.linkedNames.isNotEmpty) displayUsernameRow(context),
-                          collectibleNamesRow(context),
                           // Usernames as records on Monad (lib/me/name_chain.dart): where this one stands there.
                           // With Monad's mark, and once it is there the transaction on the explorer (name_on_monad.dart).
                           if (me.ownChain != null) OwnNameOnMonadRow(state: me.ownChain!, username: me.username!),
                         ],
                       ),
+                      SizedBox(height: t.space(6)),
+                      if (me.linkedNames.isNotEmpty)
+                        RegisteredUsernames(
+                          register: collectibleNamesRow(context),
+                          original: originalShownUsername(me),
+                          selected: me.displayAs,
+                          names: me.linkedNames,
+                          save: (name) => me.displayUsername(name: name, select: true),
+                        )
+                      else
+                        PaneSection(
+                          title: 'Registered usernames',
+                          description: const Tr('Link a premium username to choose it for your profile.'),
+                          children: [collectibleNamesRow(context)],
+                        ),
                       SizedBox(height: t.space(6)),
                       PaneSection(
                         title: 'What friends see',

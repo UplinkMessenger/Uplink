@@ -70,6 +70,7 @@ import '../../wallet/ledger_wallet.dart';
 import '../../wallet/own_wallet.dart' show OwnSendQuote;
 import '../people/username_payment.dart' show MainnetFunds;
 import '../people/collectible_names.dart' show collectibleNamesRow;
+import 'wallet_usernames.dart';
 import '../motion/motion.dart';
 
 export '../../kit/wallet_hues.dart';
@@ -958,7 +959,22 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                 onPress: () => _go(sent.asset.chain.txPage(sent.tx)),
               ),
         below: [
-          if (_mainnet) PaneSection(children: [collectibleNamesRow(context, ledger: widget.ledger)]),
+          if (_mainnet || !StoreBuild.on && !wallet.usingOwn && wallet.addressOn(WalletChain.monad) != null)
+            PaneSection(title: 'Premium usernames', children: [
+              SettingRow(
+                key: const ValueKey('wallet-usernames'),
+                label: 'My usernames',
+                icon: const AppIcon(Lucide.atSign, size: 20),
+                onPress: () => push<void>(context, (_) => WalletUsernames(ledger: widget.ledger)),
+              ),
+              collectibleNamesRow(context, ledger: widget.ledger),
+              SettingRow(
+                key: const ValueKey('wallet-bulk-register'),
+                label: 'Register multiple usernames',
+                icon: const AppIcon(Lucide.plus, size: 20),
+                onPress: () => push<void>(context, (_) => WalletUsernames(ledger: widget.ledger, bulk: true)),
+              ),
+            ]),
           if (!_mainnet && hasCirclePasses) const MyAccessLink(),
           if (!_mainnet)
             PaneSection(
