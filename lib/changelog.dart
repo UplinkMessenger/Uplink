@@ -25,6 +25,15 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('1.0.0', '2026-12-29', [
+    'Open Wallet below your circles to see your Monad Mainnet portfolio. Use the built-in wallet, a connected wallet or a Ledger plugged into your computer. You can remember your choice.',
+    'The first 1,000 eligible accounts can claim 5,000 Stardust in Wallet. The bonus stays locked for 90 days.',
+    'Premium usernames replace the old verification system. Choose a linked name in Profile to display it and keep your original username for searches.',
+    'Check up to 32 usernames together in Wallet. Review each registration for 1 MON plus network fees, or send a name you own to another Monad wallet as a gift.',
+    'Create a free or paid circle in four steps. Set a membership duration or offer lifetime access, and choose whether to charge per post.',
+    'Search friends, contacts and connections while building your invite list. Review text invitations separately before sending them.',
+    'On Linux x86-64, connect Signal, WhatsApp and Matrix.',
+  ]),
   ReleaseNotes('0.17.6', '2026-12-29', [
     'Sign in to reserve an available secondary username for ten minutes. Register it for 1 MON plus network fees.',
     'Choose Display as in your profile to show a linked username. Friends can still find you by your original name.',
