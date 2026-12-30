@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -45,6 +46,33 @@ void main() {
   tearDown(() async {
     await server.close(force: true);
     await root.delete(recursive: true);
+  });
+
+  test('bundled Linux chat helpers are checked on each start and never downloaded or deleted', () async {
+    final sum = sha256.convert(helper).toString();
+    const names = ['signal', 'whatsapp', 'matrix'];
+    final pins = linuxBundlePins(jsonEncode([
+      for (final name in [...names, '../other'])
+        {'name': name, 'version': '0123456789ab', 'sha256': sum, 'bytes': helper.length},
+    ]), root);
+    expect(pins.keys, names.map((name) => 'linux-x64/$name'));
+    final store = HelperStore(pins: pins, platform: 'linux-x64', root: Directory('${root.path}/cache'), base: 'http://127.0.0.1:${server.port}');
+    for (final name in names) {
+      final file = File('${root.path}/data/helpers/$name/$sum/$name-sidecar');
+      expect(await store.locate(name, beside: const []), isNull);
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(helper);
+      expect(store.wanting(name), isFalse);
+      expect(await store.locate(name, beside: const [], fetch: false), file.path);
+      expect(store.error(name), isNull);
+      await store.forget(name);
+      expect(await file.exists(), isTrue);
+      await file.writeAsBytes([...helper]..[0] ^= 1);
+      expect(await store.locate(name, beside: const []), isNull);
+      expect(store.error(name), contains('damaged'));
+      expect(await file.exists(), isTrue);
+    }
+    expect(asked, 0);
   });
 
   test('an Android phone fetches the helpers its release names, and runs them through the linker', () async {

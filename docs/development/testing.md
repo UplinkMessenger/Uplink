@@ -89,6 +89,26 @@ UPLINK_MPV_FRAMEWORKS="$PWD/build/qa/player/Frameworks" dart tool/ci/optional_te
 CI requires both `build/qa/reports/mac.info` and `build/qa/reports/mac-launch.info` alongside the four VM reports.
 Each run must finish with every expected suite present and no failed or skipped cases.
 
+## Signal, WhatsApp and Matrix on Linux x86-64
+
+After `make bootstrap`, use Node, Go 1.26 or later, rustup, a C/C++ toolchain, libclang, CMake,
+zlib development headers and a recent protoc (CI uses 32.0). Run the following from the repository root.
+
+```sh
+sh tool/build/build-linux.sh --no-pub
+flutter test --no-pub --dart-define-from-file=build/linux-helpers/defines.json test/inbox/helper_release_test.dart --plain-name 'Linux release'
+```
+
+The script builds the Linux release in `build/linux/x64/release/bundle`. For each of these three networks
+without a published Linux pin, it puts the executable, licence and source reference in `data/helpers`
+and compiles the expected size and SHA-256 into Uplink. Keep the bundle together. The test starts each
+packaged helper with an empty profile and checks its signed-out status. Published helpers keep using
+the normal verified download. Nothing is uploaded by these commands.
+
+For `make dev`, build only the helpers you need with `sh tool/build/build-signalsidecar.sh linux`,
+`sh tool/build/build-whatsappsidecar.sh linux` or `sh tool/build/build-matrixsidecar.sh linux`.
+The development app finds them under `build/<name>-sidecar/linux/`.
+
 ## Run the native and helper checks without skips
 
 On macOS, [the optional test runner](../../tool/ci/optional_tests.dart) checks all nine suites that depend on

@@ -22,6 +22,7 @@
  *                                 taken only where the build says, in built-from.json beside them, that it made that
  *                                 very file from the source checked out here (tool/lib/helper_pins.mjs, notBuiltFrom)
  *   --again                       a helper whose source has not changed since its pin is built and published again
+ *   --linux-bundle                stage unpublished Linux chat helpers and compiler inputs for build-linux.sh
  *
  * WHAT A COPY OF THE APP BELIEVES is the SHA-256 and size written into it (lib/inbox/helper_pins.g.dart), never the
  * server: lib/inbox/helper_store.dart. So a pin goes into the app's source only after its file is on the box and
@@ -57,14 +58,14 @@ const HOST_URL = `https://${/const backendHost = '([a-z0-9.-]+)';/.exec(readFile
 const RELEASE = '/opt/ghost-sms-release';
 const TEAM = 'F6ZAL7ANAD';
 const IDENTITY = process.env.GHOST_MAC_IDENTITY ?? `Developer ID Application: Matt Wisniewski (${TEAM})`;
-const OUT = join(ROOT, 'build/release-helpers');
-
 const args = process.argv.slice(2);
 const flag = (name) => {
   const at = args.indexOf(`--${name}`);
   return at < 0 ? undefined : args[at + 1];
 };
 const has = (name) => args.includes(`--${name}`);
+const bundleLinux = has('linux-bundle');
+const OUT = join(ROOT, bundleLinux ? 'build/linux-helpers' : 'build/release-helpers');
 const say = (line) => console.log(line);
 const fail = (why) => {
   console.error(`x ${why}`);
@@ -111,6 +112,15 @@ function office(name) {
     },
   }};
 }
+// These three have their own build scripts. Signal and WhatsApp need a native Linux C toolchain.
+function chat(name) {
+  const file = name + '-sidecar';
+  const build = (target) => ({ file, make: ['sh', [`tool/build/build-${name}sidecar.sh`, target]], built: `build/${file}/${target}/${file}` });
+  return { source: sourceOf(name), builds: {
+    'mac-arm64': build('mac'),
+    ...(process.platform === 'linux' && process.arch === 'x64' ? { 'linux-x64': build('linux') } : {}),
+  }};
+}
 const HELPERS = {
   teams: office('teams'),
   googlechat: office('googlechat'),
@@ -122,9 +132,9 @@ const HELPERS = {
       'linux-x64': { file: 'gmsidecar', make: ['sh', ['tool/build/build-gmsidecar.sh', 'linux']], built: 'build/gmsidecar/linux/gmsidecar' },
     },
   },
-  signal: { source: 'native/bridges/signal', builds: { 'mac-arm64': { file: 'signal-sidecar', make: ['sh', ['tool/build/build-signalsidecar.sh', 'mac']], built: 'build/signal-sidecar/mac/signal-sidecar' } } },
-  whatsapp: { source: 'native/bridges/whatsapp', builds: { 'mac-arm64': { file: 'whatsapp-sidecar', make: ['sh', ['tool/build/build-whatsappsidecar.sh', 'mac']], built: 'build/whatsapp-sidecar/mac/whatsapp-sidecar' } } },
-  matrix: { source: 'native/bridges/matrix', builds: { 'mac-arm64': { file: 'matrix-sidecar', make: ['sh', ['tool/build/build-matrixsidecar.sh', 'mac']], built: 'build/matrix-sidecar/mac/matrix-sidecar' } } },
+  signal: chat('signal'),
+  whatsapp: chat('whatsapp'),
+  matrix: chat('matrix'),
   messenger: account('messenger'),
   instagram: account('instagram'),
   discord: account('discord'),
@@ -137,9 +147,12 @@ const HELPERS = {
 };
 const PLATFORMS = ['mac-arm64', 'mac-x64', 'linux-x64', 'windows-x64'];
 
-const only = flag('only')?.split(',').map((s) => s.trim()).filter(Boolean) ?? Object.keys(HELPERS);
+if (bundleLinux && (args.length !== 1 || process.platform !== 'linux' || process.arch !== 'x64')) {
+  fail('Run --linux-bundle alone on Linux x86-64.');
+}
+const only = bundleLinux ? ['signal', 'whatsapp', 'matrix'] : flag('only')?.split(',').map((s) => s.trim()).filter(Boolean) ?? Object.keys(HELPERS);
 for (const name of only) if (!HELPERS[name]) fail(`No helper called ${name}: ${Object.keys(HELPERS).join(', ')}.`);
-const platforms = flag('platform')?.split(',').map((s) => s.trim()).filter(Boolean) ?? ['mac-arm64', 'mac-x64', 'linux-x64'];
+const platforms = bundleLinux ? ['linux-x64'] : flag('platform')?.split(',').map((s) => s.trim()).filter(Boolean) ?? ['mac-arm64', 'mac-x64', 'linux-x64'];
 for (const p of platforms) if (!PLATFORMS.includes(p)) fail(`No kind of computer called ${p}: ${PLATFORMS.join(', ')}.`);
 // --take <platform>=<folder>, as many times as given.
 const taken = args.flatMap((a, i) => (a === '--take' ? [args[i + 1] ?? ''] : [])).map((spec) => {
@@ -225,12 +238,14 @@ for (const name of only) {
   const version = versionOf(name);
   for (const platform of platforms) {
     const build = HELPERS[name].builds[platform];
+    if (!build && bundleLinux) fail(`No Linux build for ${name}.`);
     if (!build) continue;
     const key = `${platform}/${name}`;
     if (pins[key]?.version === version && !has('again')) {
       say(`  ${key} is pinned at ${version} already: not built again`);
       continue;
     }
+    if (bundleLinux && pins[key]) fail(`Publish the updated ${key} helper before packaging Linux.`);
     const [cmd, cmdArgs] = build.make;
     const id = `${cmd} ${cmdArgs.join(' ')}`;
     if (!builtOnce.has(id)) {
@@ -281,7 +296,7 @@ for (const { platform, folder } of taken) {
   }
 }
 }
-if (made.length === 0) {
+if (made.length === 0 && !bundleLinux) {
   say('ok nothing to publish: every helper asked for is pinned at its source\'s version.');
   process.exit(0);
 }
@@ -338,6 +353,12 @@ for (const m of fromBuilt ? [] : made) {
   say(`ok ${m.key}: ${m.file}, ${(m.bytes / 1048576).toFixed(1)} MB, ${m.version}, ${m.sha256.slice(0, 12)}…`);
 }
 rmSync(join(OUT, 'stage'), { recursive: true, force: true });
+if (bundleLinux) {
+  mkdirSync(join(OUT, 'helpers'), { recursive: true });
+  const bundled = made.map(({ name, version, sha256, bytes }) => ({ name, version, sha256, bytes }));
+  writeFileSync(join(OUT, 'defines.json'), JSON.stringify({ UPLINK_LINUX_HELPERS: JSON.stringify(bundled) }));
+  process.exit(0);
+}
 if (!fromBuilt) writeFileSync(BUILT, `${JSON.stringify({ notarised, made: made.map(({ key, name, platform, file, version, sha256: sum, bytes }) => ({ key, name, platform, file, version, sha256: sum, bytes })) }, null, 2)}\n`);
 const next = { ...pins, ...Object.fromEntries(made.map((m) => [m.key, { file: m.file, version: m.version, sha256: m.sha256, bytes: m.bytes }])) };
 writeFileSync(join(OUT, 'pins.json'), `${JSON.stringify(next, null, 2)}\n`);

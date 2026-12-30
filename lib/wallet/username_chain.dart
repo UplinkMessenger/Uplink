@@ -26,6 +26,7 @@ class UsernameChain {
   // The account relay has its own, narrower list of permitted destinations.
   static final _directNodes = [Uri.https('rpc2.monad.xyz'), Uri.https('rpc3.monad.xyz')];
   static final _relayNodes = [Uri.https('rpc.monad.xyz'), Uri.https('rpc3.monad.xyz')];
+  static final _noGas = Object();
   static final _hash = RegExp(r'^0x[0-9a-f]{64}$');
   static final _quantity = RegExp(r'^0x(0|[1-9a-f][0-9a-f]{0,14})$');
   static String _word(String hex) => '0x${hex.substring(2).padLeft(64, '0')}';
@@ -51,7 +52,15 @@ class UsernameChain {
     }
     _require(result.status == 200 && result.body.length <= 524288);
     final data = jsonDecode(utf8.decode(result.body)) as Map;
-    _require(data['jsonrpc'] == '2.0' && data['id'] == 1 && !data.containsKey('error') && data.containsKey('result'));
+    _require(data['jsonrpc'] == '2.0' && data['id'] == 1);
+    // A node can refuse to estimate gas when the payer has the price
+    // but too little for gas. Never invent an estimate or quote in that case.
+    if (method == 'eth_estimateGas' && !data.containsKey('result')) {
+      final error = data['error'];
+      final message = error is Map ? error['message'] : null;
+      if (message is String && message.toLowerCase().contains('insufficient funds')) return _noGas;
+    }
+    _require(!data.containsKey('error') && data.containsKey('result'));
     return data['result'];
   }
 
@@ -143,6 +152,9 @@ class UsernameChain {
       _both('eth_getBalance', [review.wallet, 'latest'], relay: true),
     ]);
     final nonce = answers[0].map(_int).toSet().single;
+    _require(answers[3].cast<String>().every((b) => RegExp(r'^0x(0|[1-9a-f][0-9a-f]{0,63})$').hasMatch(b)));
+    final balance = answers[3].cast<String>().map(BigInt.parse).reduce((a, b) => a < b ? a : b);
+    if (answers[1].contains(_noGas)) throw InsufficientUsernameFunds(balance);
     final estimates = answers[1].map(_int).toList();
     _require(estimates.every((v) => v >= 21000 && v <= 1500000));
     final limit = (estimates.reduce(math.max) * 115 + 99) ~/ 100;
@@ -151,8 +163,7 @@ class UsernameChain {
     final price = (prices.reduce(math.max) * 11 + 9) ~/ 10;
     _require(limit >= 21000 && limit <= 1500000 && price >= 2000000000 && price <= 250000000000);
     final total = BigInt.parse(review.value) + BigInt.from(price) * BigInt.from(limit);
-    _require(answers[3].cast<String>().every((b) => RegExp(r'^0x(0|[1-9a-f][0-9a-f]{0,63})$').hasMatch(b)));
-    if (answers[3].cast<String>().any((b) => BigInt.parse(b) < total)) throw const InsufficientUsernameFunds();
+    if (balance < total) throw InsufficientUsernameFunds(balance, total: total);
     return (gas: limit, tip: 2000000000, maxFee: price, nonce: nonce);
   }
 
@@ -189,5 +200,20 @@ class UsernameChain {
 }
 
 class InsufficientUsernameFunds implements Exception {
-  const InsufficientUsernameFunds();
+  const InsufficientUsernameFunds(this.balance, {this.total});
+
+  final BigInt balance;
+
+  /// Null until a signed checkout makes a real gas estimate possible.
+  final BigInt? total;
+  BigInt get missing {
+    final price = total ?? BigInt.parse('1000000000000000000');
+    return price > balance ? price - balance : BigInt.zero;
+  }
+
+  static InsufficientUsernameFunds? check(BigInt balance, {required bool binding, BigInt? total}) {
+    final amount = binding ? BigInt.zero : BigInt.parse('1000000000000000000');
+    if (total != null) return balance < total ? InsufficientUsernameFunds(balance, total: total) : null;
+    return balance <= amount ? InsufficientUsernameFunds(balance) : null;
+  }
 }

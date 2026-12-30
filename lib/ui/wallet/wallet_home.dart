@@ -151,7 +151,9 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   late bool _liveNetwork = widget.place == WalletPlace.stardust && StardustChain.mainnet;
   bool get _canToggle => !StoreBuild.on && wallet.loaded && wallet.usingOwn && wallet.own != null;
   bool get _mainnet => _canToggle && _liveNetwork;
-  static final _livePlaces = [if (StardustChain.mainnet) WalletPlace.stardust, WalletPlace.overview, WalletPlace.balances, WalletPlace.deposit, WalletPlace.activity];
+  static final _livePlaces = [if (StardustChain.mainnet) WalletPlace.stardust, WalletPlace.overview, WalletPlace.balances, WalletPlace.deposit, WalletPlace.send, WalletPlace.withdraw, WalletPlace.activity];
+
+  String _placeName(WalletPlace p) => _mainnet && p == WalletPlace.send ? 'Send'.t : p.label.t;
 
   bool get _showStardust => !_canToggle || _mainnet == StardustChain.mainnet;
   Iterable<WalletPlace> get _visiblePlaces => _mainnet ? _livePlaces : WalletPlace.values.where((p) => p != WalletPlace.stardust || _showStardust);
@@ -162,6 +164,10 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     _pasteRevision++;
     setState(() {
       _liveNetwork = main;
+      problem = null;
+      unsure = false;
+      _outChosen = null;
+      _outSent = null;
       _depositOn = null;
       _outAmount.clear();
       _outTo.clear();
@@ -498,7 +504,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       return SettingsSectionRow(
         key: ValueKey('wallet-home-place-${p.name}'),
         flat: true, chevron: false, selected: shown,
-        label: p.label.t, icon: p.mark(17), accent: hue,
+        label: _placeName(p), icon: p.mark(17), accent: hue,
         hue: 'graphite', summary: null, index: p.index, badge: count,
         onPress: () => choose(p),
       );
@@ -508,7 +514,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       child: GlacierPressable(
         key: ValueKey('wallet-home-place-${p.name}'),
         onPressed: () => choose(p),
-        semanticLabel: p.label.t,
+        semanticLabel: _placeName(p),
         builder: (context, state) => GlacierFocusRing(
           visible: state.focused,
           radius: _r(t, 'md'),
@@ -521,7 +527,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
             child: Row(children: [
               _disc(p.icon, hue, size: 30, mark: p.mark(16, color: hue)),
               SizedBox(width: t.space(2) + 2),
-              Expanded(child: Text(p.label.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: shown ? 'semibold' : 'medium', color: t.color(shown ? 'app-ink' : 'app-ink-2')))),
+              Expanded(child: Text(_placeName(p), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: shown ? 'semibold' : 'medium', color: t.color(shown ? 'app-ink' : 'app-ink-2')))),
               if (count != null)
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
@@ -573,7 +579,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                 child: GlacierPressable(
                   key: ValueKey('wallet-home-chip-${p.name}'),
                   onPressed: () => choose(p),
-                  semanticLabel: p.label.t,
+                  semanticLabel: _placeName(p),
                   builder: (context, state) {
                     final shown = p == _place, hue = p.hue(t);
                     final round = isBevelChrome(t) ? 0.0 : 999.0;
@@ -588,7 +594,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         p.mark(15, color: hue),
                         SizedBox(width: t.space(2) - 2),
-                        Text(p.label.t, style: pageText(t, t.fontSize('sm'), weight: shown ? 'semibold' : 'medium', color: t.color(shown ? 'app-ink' : 'app-ink-2'))),
+                        Text(_placeName(p), style: pageText(t, t.fontSize('sm'), weight: shown ? 'semibold' : 'medium', color: t.color(shown ? 'app-ink' : 'app-ink-2'))),
                       ]),
                     ));
                   },
@@ -606,7 +612,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           else _disc(p.icon, p.hue(t), size: 38, mark: p.mark(19, color: p.hue(t))),
           SizedBox(width: t.space(3)),
           Expanded(
-            child: settingsDesktop(t) ? SettingsTitle(p.label.t, sidebar: true) : Text(p.label.t, style: pageText(t, t.fontSize('2xl'), weight: 'bold', height: 1.2)),
+            child: settingsDesktop(t) ? SettingsTitle(_placeName(p), sidebar: true) : Text(_placeName(p), style: pageText(t, t.fontSize('2xl'), weight: 'bold', height: 1.2)),
           ),
           if (wide && _canToggle) SizedBox(width: 224, child: _networkSelector()),
         ]),
@@ -663,13 +669,13 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   static double _sideWidth(double width) => (width * 0.26).clamp(232.0, 288.0);
 
-  // The built-in wallet uses its account key on both networks. Only the
-  // mainnet username checkout can request an approval in this view.
+  // The account key is shared. The balance, send and review are network specific.
   List<Widget> _mainnetBody(Tokens t) {
     final address = wallet.own!.address;
     final chain = WalletChain.monad;
     if (_place == WalletPlace.deposit) return _deposit(t);
     if (_place == WalletPlace.stardust && StardustChain.mainnet) return _stardust(t);
+    if (_place == WalletPlace.withdraw || _place == WalletPlace.send) return [_sendOut(t)];
     final history = _rowTile(t, key: const ValueKey('wallet-mainnet-history'),
       icon: WalletIcons.history, hue: WalletHues.activity, label: 'View on MonadScan'.t,
       hint: chain.name,
@@ -681,6 +687,12 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       _gap,
       _rowTile(t, key: const ValueKey('wallet-mainnet-deposit'), icon: WalletIcons.deposit,
         hue: WalletHues.deposit, label: 'Deposit'.t, hint: 'Receive MON on Monad Mainnet.'.t, onPressed: () => choose(WalletPlace.deposit)),
+      _gap,
+      _rowTile(t, key: const ValueKey('wallet-mainnet-send'), icon: WalletIcons.arrowUpRight,
+        hue: WalletHues.send, label: 'Send'.t, hint: 'Send to an address'.t, onPressed: () => choose(WalletPlace.send)),
+      _gap,
+      _rowTile(t, key: const ValueKey('wallet-mainnet-withdraw'), icon: WalletIcons.trayUp,
+        hue: WalletHues.withdraw, label: 'Withdraw'.t, hint: 'Monad Mainnet'.t, onPressed: () => choose(WalletPlace.withdraw)),
       _gap,
       PaneSection(children: [collectibleNamesRow(context)]),
       _gap,
@@ -1006,7 +1018,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   /// What can be sent to an address pasted in: each network's coins the wallet in use sends (the Uplink wallet's MON and
   /// Stardust; a connected wallet's coins and USDC on each network it shared).
-  List<WalletAsset> get _outAssets => [for (final c in wallet.chains) ...wallet.assetsOn(c)];
+  List<WalletAsset> get _outAssets => _mainnet ? [WalletAsset.mon] : [for (final c in wallet.chains) ...wallet.assetsOn(c)];
 
   WalletAsset? get _outAsset {
     final id = core.walletVisibleAsset([for (final a in _outAssets) a.id], _outChosen?.id);
@@ -1014,7 +1026,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   }
 
   /// What is typed as whom to pay and how much, or why it can't be paid.
-  core.Typed _outTarget(WalletAsset a) => core.paymentTarget(coin: a.id, typed: _outTo.text, from: wallet.addressOn(a.chain) ?? '');
+  core.Typed _outTarget(WalletAsset a) => core.paymentTarget(coin: a.id, typed: _outTo.text, from: (_mainnet ? wallet.own?.address : wallet.addressOn(a.chain)) ?? '');
   core.Typed _outValue(WalletAsset a) => core.paymentAmount(coin: a.id, typed: _outAmount.text, held: balanceFor(a).held?.toString());
 
   /// Why the address can't be sent to, in words; null where it can, or nothing is typed yet.
@@ -1108,7 +1120,17 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   }
 
   /// No conversation: nothing is written into a chat, and nobody is named on the approval sheet.
-  Future<void> _outSend(WalletAsset a, BigInt v, String to) => sendCoins(() => wallet.send(asset: a, to: to, value: v, address: '', approve: (q) => approveOwnSend(context, q)), (it) {
+  Future<void> _outSend(WalletAsset a, BigInt v, String to) {
+    final from = _mainnet ? wallet.own!.address : null;
+    final page = _place;
+    final selected = wallet;
+    return sendCoins(() => from == null
+        ? selected.send(asset: a, to: to, value: v, address: '', approve: (q) => approveOwnSend(context, q))
+        : selected.sendMainnetMon(from: from, to: to, value: v, approve: (q) async {
+            bool current() => mounted && identical(selected, wallet) && _mainnet && _place == page &&
+                _outTarget(a).it == to && _outValue(a).it == v.toString();
+            return current() && await approveOwnSend(context, q, from: from) && current();
+          }), (it) {
         setState(() {
           sending = false;
           _outSent = (asset: a, value: v, to: to, tx: it.hash);
@@ -1118,6 +1140,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         });
         toast(context, 'Sent {amount}'.tf({'amount': a.amount(v)}));
       });
+  }
 
   /// A coin to choose for Withdraw's form: its mark, its name and what is held of it.
   Widget _outChip(Tokens t, WalletAsset a, bool chosen) => GlacierPressable(
@@ -1172,8 +1195,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       hue: hue,
       padding: EdgeInsets.all(t.space(5)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _cardHead(t, WalletIcons.handWithdraw, hue, 'Send to an address'.t),
-        Text('An exchange, another wallet of yours, anyone\'s: paste the address they give you for {network}.'.tf({'network': a.chain.name}), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.4)),
+        _cardHead(t, _mainnet && _place == WalletPlace.send ? WalletIcons.arrowUpRight : WalletIcons.handWithdraw, hue, 'Send to an address'.t),
+        Text('An exchange, another wallet of yours, anyone\'s: paste the address they give you for {network}.'.tf({'network': _mainnet ? 'Monad Mainnet'.t : a.chain.name}), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.4)),
         SizedBox(height: t.space(4)),
         _outLabel(t, 'What to send'.t),
         Wrap(key: const ValueKey('wallet-home-out-assets'), spacing: t.space(2), runSpacing: t.space(2), children: [for (final x in assets) _outChip(t, x, x == a)]),

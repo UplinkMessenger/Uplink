@@ -6,6 +6,11 @@ import 'package:glacier/glacier.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
+import '../../desktop/ui/qr.dart';
+import '../../wallet/chains.dart';
+import '../../wallet/username_chain.dart';
+import '../common/common.dart' show copyWithFeedback;
+import '../dialup/bevel.dart' show isBevelChrome;
 import '../account/computers.dart' show PairButton;
 import 'premium_mark.dart';
 
@@ -23,7 +28,9 @@ enum UsernameStage {
 /// Only progress is shown here. Moving forward requires a verified hold,
 /// selected payer, confirmed mint or confirmed account link.
 class UsernameProgress extends StatelessWidget {
-  const UsernameProgress({super.key, required this.stage, this.name, this.expires, this.cancel});
+  const UsernameProgress({super.key, required this.stage, this.name, this.expires, this.cancel, this.funding = false, this.extraStep});
+  final bool funding;
+  final UsernameStage? extraStep;
   final UsernameStage stage;
   final String? name;
   final int? expires;
@@ -32,7 +39,9 @@ class UsernameProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final step = 'Step {current} of {count}'.tf({'current': '${stage.index + 1}', 'count': '${UsernameStage.values.length}'});
+    final count = UsernameStage.values.length + (extraStep == null ? 0 : 1);
+    final current = stage.index + (extraStep != null && stage.index >= extraStep!.index && !funding ? 1 : 0);
+    final step = 'Step {current} of {count}'.tf({'current': '${current + 1}', 'count': '$count'});
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -50,13 +59,13 @@ class UsernameProgress extends StatelessWidget {
         SizedBox(height: t.space(2)),
         Row(
           children: [
-            for (final s in UsernameStage.values) ...[
-              if (s.index > 0) SizedBox(width: t.space(1)),
+            for (var s = 0; s < count; s++) ...[
+              if (s > 0) SizedBox(width: t.space(1)),
               Expanded(
                 child: Container(
                   height: 4,
                   decoration: BoxDecoration(
-                    color: s.index <= stage.index ? t.color('app-accent') : t.color('app-rule'),
+                    color: s <= current ? t.color('app-accent') : t.color('app-rule'),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -65,7 +74,7 @@ class UsernameProgress extends StatelessWidget {
           ],
         ),
         SizedBox(height: t.space(5)),
-        Text(stage.title.t, style: pageText(t, t.fontSize('2xl'), weight: 'bold', height: 1.22)),
+        Text(funding ? 'Fund your wallet'.t : stage.title.t, style: pageText(t, t.fontSize('2xl'), weight: 'bold', height: 1.22)),
         if (name != null) ...[
           SizedBox(height: t.space(1)),
           SizedBox(
@@ -180,7 +189,7 @@ class UsernameOrder extends StatelessWidget {
         Text(
           binding
               ? 'Linking makes your Uplink ID and wallet public together. Your original username will still work.'.t
-              : 'You’ll review the exact network fee next. Linking your new username is a separate transaction.'.t,
+              : 'You’ll review the maximum network fee next. Linking your new username is a separate transaction.'.t,
           style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.45),
         ),
         if (feedback != null) ...[
@@ -194,6 +203,92 @@ class UsernameOrder extends StatelessWidget {
           icon: binding ? Lucide.link : LucideMore.wallet,
           onPressed: review,
         ),
+      ],
+    );
+  }
+}
+
+/// The public receive code contains only the confirmed payer address. A
+/// WalletConnect pairing is private and has its own, separate screen.
+class UsernameFunding extends StatelessWidget {
+  const UsernameFunding({
+    super.key,
+    required this.address,
+    required this.binding,
+    required this.funds,
+    required this.refresh,
+    this.change,
+    this.error,
+  });
+
+  final String address;
+  final bool binding;
+  final InsufficientUsernameFunds funds;
+  final VoidCallback? refresh;
+  final VoidCallback? change;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final exact = funds.total != null;
+    final need = exact || !binding ? '${coinsWords(funds.missing)} MON' : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          binding ? 'This wallet needs MON for the network fee.'.t : 'Minting costs 1 MON plus gas. Linking costs a second network fee.'.t,
+          style: pageText(t, 15, height: 1.4),
+        ),
+        SizedBox(height: t.space(3)),
+        PaneSection(
+          footer: Text('Send MON to this address on Monad Mainnet, then refresh your balance. Never send funds directly to the username contract.'.t),
+          children: [
+            SettingRow(label: 'Network', value: Text('Monad Mainnet'.t)),
+            SettingRow(label: 'Mainnet balance', value: Text('${coinsWords(funds.balance)} MON')),
+            if (need != null && (exact || funds.missing > BigInt.zero))
+              SettingRow(label: exact ? 'Needed for this step'.t : 'Still needed, plus gas'.t, value: Text(need)),
+            SettingRowBox(
+              child: Center(
+                child: QrView(
+                  key: const ValueKey('username-funding-qr'),
+                  data: address,
+                  size: 172,
+                  radius: isBevelChrome(t) ? 0 : 14,
+                  label: 'Your mainnet address'.t,
+                ),
+              ),
+            ),
+            SettingRow(
+              key: const ValueKey('username-funding-address'),
+              label: 'Your mainnet address',
+              value: const Tr('Copy'),
+              hint: Text(address, textDirection: TextDirection.ltr, style: pageText(t, 12, mono: true)),
+              onPress: () => copyWithFeedback(context, address, 'Address copied'.t),
+            ),
+          ],
+        ),
+        if (error != null) ...[SizedBox(height: t.space(2)), Semantics(liveRegion: true, child: Text(error!, style: pageText(t, 14)))],
+        SizedBox(height: t.space(4)),
+        PairButton(
+          key: const ValueKey('username-funding-refresh'),
+          label: refresh == null ? 'Checking…'.t : 'Refresh balance'.t,
+          icon: Lucide.refreshCw,
+          onPressed: refresh,
+        ),
+        if (!binding && change != null) ...[
+          SizedBox(height: t.space(3)),
+          PaneSection(
+            children: [
+              SettingRow(
+                key: const ValueKey('username-funding-switch'),
+                label: 'Pay with another wallet'.t,
+                hint: Text('The wallet you choose in MetaMask or WalletConnect will own this username.'.t),
+                onPress: change,
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }

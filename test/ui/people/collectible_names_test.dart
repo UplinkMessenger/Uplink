@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
+import 'package:ghost_messaging/desktop/ui/qr.dart';
+import 'package:ghost_messaging/wallet/username_chain.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/people/username_payment.dart';
@@ -74,6 +76,43 @@ void main() {
     }
     expect(changed, 1);
     expect(reviewed, 2);
+  });
+
+  testWidgets('only the payer address is in the receive QR, and linking keeps the owner fixed', (tester) async {
+    ListPhone([]).install();
+    final sheet = await loadSheet(tester);
+    const address = '0x3535353535353535353535353535353535353535';
+    var reads = 0, swaps = 0;
+    for (final binding in [false, true]) {
+      final stage = binding ? UsernameStage.link : UsernameStage.mint;
+      final funds = InsufficientUsernameFunds(BigInt.zero, total: binding ? BigInt.from(2) * BigInt.from(10).pow(15) : null);
+      await pumpScreen(tester, sheet, ListView(children: [
+        UsernameProgress(stage: stage, name: 'mattmattmattmatt', funding: true, extraStep: stage),
+        UsernameFunding(address: address, binding: binding, funds: funds, refresh: () {reads++;}, change: () {swaps++;}),
+      ]), AppState()..setTheme('dark'), theme: 'dark', size: const Size(350, 710), platform: 'mobile');
+      await settle(tester);
+      expect(find.text(binding ? 'Step 4 of 6' : 'Step 3 of 6'), findsOneWidget);
+      expect(find.text(binding ? '0.002 MON' : '1 MON'), findsOneWidget);
+      expect(find.text(address), findsOneWidget);
+      expect(tester.widget<QrView>(find.byKey(const ValueKey('username-funding-qr'))).data, address);
+      expect(find.text('Review payment'), findsNothing);
+      final refresh = find.byKey(const ValueKey('username-funding-refresh'));
+      await tester.ensureVisible(refresh);
+      await settle(tester);
+      await tester.tap(refresh);
+      await settle(tester);
+      final change = find.byKey(const ValueKey('username-funding-switch'));
+      if (!binding) {
+        await tester.ensureVisible(change);
+        await settle(tester);
+        await tester.tap(change);
+      } else {
+        expect(change, findsNothing);
+      }
+      await settle(tester);
+    }
+    expect(reads, 2);
+    expect(swaps, 1);
   });
 
   testWidgets('funding panel shows the paying address, mainnet balance and refresh action', (tester) async {
