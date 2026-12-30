@@ -16,3 +16,11 @@ Use the [typed interface](lib/username_marketplace.dart) with a host injected in
 ## Bulk premium registration
 
 Inject a separately granted [UsernameRegistrations](lib/username_marketplace.dart) into [RegistrationExample](example/username_marketplace.dart) to prepare up to 32 names, open one native review and track each mint. A lookup grant does not include registration. [The integration guide](../../docs/plugin-guides/username-marketplace.md#bulk-registration) also covers local TypeScript automation.
+
+## Batch checkout and listings
+
+Reviewed Flutter integrations can request two more optional services. Use `UsernameBatches` for one explicitly approved transaction at a time and `UsernameMarketFeed` for active listings, finalized activity and sale splits. The host must provide the index, permissions and native checkout. Registration stays disabled until the companion is deployed and verified. The [offline example](example/username_marketplace_demo.dart) shows a gift, a skipped name, a refund and a second quote. From an Uplink checkout with dependencies installed, run
+
+```sh
+dart --packages=.dart_tool/package_config.json packages/uplink_plugin_sdk/example/username_marketplace_demo.dart
+```

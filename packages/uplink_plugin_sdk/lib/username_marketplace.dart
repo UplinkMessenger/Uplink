@@ -126,3 +126,108 @@ abstract interface class UsernameRegistrations {
   /// Returns only the names this client submitted in the current session.
   Future<UsernameRegistrationProgress?> progress(String ticket);
 }
+
+/// One input row. A null recipient means the selected payer. A gift must
+/// specify a Monad address for the host to verify and show before signing.
+final class UsernameBatchItem {
+  const UsernameBatchItem(this.name, {this.recipient});
+  final String name;
+  final String? recipient;
+}
+
+/// Only available rows enter this transaction. Deferred rows need another
+/// quote and approval. A holder upgrade uses Uplink's single-name checkout.
+enum UsernameBatchAvailability { available, deferred, reserved, taken, protected, invalid, invalidRecipient, duplicate, upgrade, unavailable }
+
+typedef UsernameBatchRow = ({UsernameBatchItem item, UsernameBatchAvailability availability});
+
+/// Display copy of a single native checkout. The first row matches the first
+/// input, even when invalid. No wallet, signatures or calldata are returned.
+final class UsernameBatchQuote {
+  UsernameBatchQuote({required List<UsernameBatchRow> rows, required this.expiresAt, required this.prepaidWei, this.maximumGasWei})
+    : rows = List.unmodifiable(rows);
+
+  final List<UsernameBatchRow> rows;
+  final DateTime expiresAt;
+
+  /// Registration price for the available rows, excluding gas.
+  final BigInt prepaidWei;
+
+  /// Null for a preview without an executable checkout.
+  final BigInt? maximumGasWei;
+  BigInt? get maximumTotalWei => maximumGasWei == null ? null : prepaidWei + maximumGasWei!;
+  bool get canRegister => maximumGasWei != null && prepaidWei > BigInt.zero && DateTime.now().add(const Duration(seconds: 4)).isBefore(expiresAt);
+}
+
+/// Excluded rows never entered the transaction. Skipped rows were submitted
+/// and refunded. Failed marks a rejection before broadcast or a verified revert.
+enum UsernameBatchResult { excluded, pending, minted, gifted, skipped, failed }
+
+/// One outcome per quote row in the same order. Gas is separate. Both
+/// registration amounts remain null while finality is unknown.
+final class UsernameBatchReceipt {
+  UsernameBatchReceipt({required this.ticket, required List<UsernameBatchResult> results, this.chargedWei, this.refundedWei})
+    : results = List.unmodifiable(results);
+
+  final String ticket;
+  final List<UsernameBatchResult> results;
+  final BigInt? chargedWei;
+  final BigInt? refundedWei;
+  bool get pending => results.contains(UsernameBatchResult.pending);
+}
+
+/// Optional reviewed batch service. Never retry a payment automatically.
+/// Missing, expired and revoked grants return null.
+abstract interface class UsernameBatches {
+  /// Check up to 32 rows. The host limits how many can enter one checkout.
+  Future<UsernameBatchQuote?> quote(List<UsernameBatchItem> items);
+
+  /// Pass the exact quote the user saw, once. The host always asks again
+  /// in native UI and rechecks the selected account and wallet before signing.
+  Future<UsernameBatchReceipt?> register(UsernameBatchQuote quote);
+
+  /// This session's in-memory receipt. A lost ticket proves no outcome.
+  Future<UsernameBatchReceipt?> progress(String ticket);
+}
+
+enum UsernameMarketEventKind { minted, listed, cancelled, sold }
+
+/// A public finalized event. Use (transactionHash, logIndex) to deduplicate.
+/// Listings and sales include a price. Cancellations keep the listing revision.
+final class UsernameMarketEvent {
+  const UsernameMarketEvent({
+    required this.kind,
+    required this.name,
+    required this.blockNumber,
+    required this.transactionHash,
+    required this.logIndex,
+    this.price,
+    this.revision,
+  });
+
+  final UsernameMarketEventKind kind;
+  final String name;
+  final BigInt blockNumber;
+  final String transactionHash;
+  final int logIndex;
+  final UsernamePrice? price;
+  final BigInt? revision;
+}
+
+final class UsernamePage<T> {
+  UsernamePage(List<T> items, {this.nextCursor}) : items = List.unmodifiable(items);
+  final List<T> items;
+
+  /// Pass back unchanged to the same feed for the next page. Null ends it.
+  final String? nextCursor;
+}
+
+/// All values use the gross price's currency and integer precision.
+typedef UsernameSaleQuote = ({UsernamePrice gross, BigInt feeUnits, BigInt proceedsUnits});
+
+/// Public reads, separately granted from private inventory and transactions.
+abstract interface class UsernameMarketFeed {
+  Future<UsernamePage<UsernameListing>?> listings({String? cursor, int limit = 20});
+  Future<UsernamePage<UsernameMarketEvent>?> events({String? cursor, int limit = 20});
+  Future<UsernameSaleQuote?> saleQuote(UsernamePrice gross);
+}

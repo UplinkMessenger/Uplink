@@ -6,6 +6,9 @@ import 'package:ghost_messaging/wallet/username_chain.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 const _wallet = '0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf';
+const _helper = '0x5555555555555555555555555555555555555555';
+String _digest(List<int> input) => '0x${core.keccak256(Uint8List.fromList(input)).map((v) => v.toRadixString(16).padLeft(2, '0')).join()}';
+final _pin = (helper: _helper, codeHash: _digest([0x60, 0]));
 const _time = 1800000000;
 const _seconds = 90 * 86400;
 const _mon = '1000000000000000000';
@@ -122,8 +125,18 @@ class _Nodes {
       case 'eth_getBlockByNumber':
         final height = args.first == 'finalized' ? (request.second ? '0x65' : '0x64') : args.first;
         return {'number': height, 'timestamp': _hex(_time), 'hash': height == '0x63' ? _mined : _head};
+      case 'eth_getCode':
+        expect(args, [
+          _helper,
+          {'blockHash': _head, 'requireCanonical': true},
+        ]);
+        return '0x6000';
       case 'eth_call':
         final call = args.first as Map;
+        if (call['to'] == _helper) {
+          expect(args.last, {'blockHash': _head, 'requireCanonical': true});
+          return {'0x7de1e536': _word(_network.contract), '0x8d859f3e': _word('0xde0b6b3a7640000')}[call['data']]!;
+        }
         final data = call['data'] as String;
         expect(call['to'], {_held, _accountNonce, '0x2b20e397'}.contains(data) ? _directory : _network.contract);
         expect(args.last, {'blockHash': _head, 'requireCanonical': true});
@@ -153,6 +166,80 @@ class _Nodes {
 }
 
 void main() {
+  final core.BatchOrder batch = (
+    collection: core.walletAddress(_network.contract)!,
+    helper: _helper,
+    payer: _wallet,
+    rows: [(name: 'alice', recipient: _wallet)],
+    deadline: _time + 500,
+    value: _mon,
+    data: '0x60e9c5d400',
+  );
+  test('batch checks companion bytecode and metadata on the finalized block and rejects divergent nodes', () async {
+    final f = _Nodes();
+    final states = await f.chain.batchStates(_pin, ['alice']);
+    expect(states.single.context.wallet, _helper);
+    expect(states.single.nonce, _word('0x5'));
+    expect(f.log.where((r) => r.method == 'eth_getCode').length, 2);
+    for (final fault in ['code', '0x7de1e536', '0x8d859f3e']) {
+      f.alter = (r, a) {
+        if (fault == 'code' && r.method == 'eth_getCode') return '0x6001';
+        if (r.method == 'eth_call' && (r.params.first as Map)['data'] == fault && r.second) return _word('0x3');
+        return a;
+      };
+      await expectLater(f.chain.batchStates(_pin, ['alice']), throwsA(anything));
+    }
+    await expectLater(f.chain.batchStates(_pin, ['alice', 'alice']), throwsFormatException);
+  });
+  test('batch estimate targets the reviewed helper, exact mint value and both nodes', () async {
+    final f = _Nodes();
+    f.alter = (r, a) => r.method == 'eth_estimateGas' ? _hex(r.second ? 600000 : 610000) : a;
+    final fees = await f.chain.batchQuote(_pin, batch);
+    expect(fees.gas, 671000);
+    final quotes = f.log.where((r) => r.method == 'eth_estimateGas');
+    expect(quotes, hasLength(2));
+    for (final rpc in quotes) {
+      expect(rpc.relay, isTrue);
+      expect(rpc.params.single, {'from': _wallet, 'to': _helper, 'data': batch.data, 'value': '0xde0b6b3a7640000'});
+    }
+    f.alter = null;
+    await expectLater(f.chain.batchQuote(_pin, batch), throwsFormatException);
+  });
+  test('reconcile exact helper events only on two matching canonical receipts', () async {
+    final f = _Nodes();
+    f.receipt['to'] = _helper;
+    final topic = _word(_wallet.toLowerCase());
+    final logs = [
+      {
+        'address': _helper,
+        'topics': [
+          _digest(utf8.encode('Registered(bytes32,address,address,uint256)')),
+          '0x${core.collectibleName('alice')!.key.replaceFirst('0x', '')}',
+          topic,
+          topic,
+        ],
+        'data': _word('0x0'),
+      },
+      {
+        'address': _helper,
+        'topics': [_digest(utf8.encode('BatchSettled(address,uint256,uint256)')), topic],
+        'data': '${_word('0x1')}${'0' * 64}',
+      },
+    ];
+    f.alter = (r, a) => r.method == 'eth_getTransactionReceipt' ? {...f.receipt, 'logs': logs} : a;
+    final ok = await f.chain.batchReceipt(_pin, batch, _transaction);
+    expect(ok!.reverted, isFalse);
+    expect(ok.settlement!.outcomes, ['minted']);
+    expect(ok.settlement!.refunded, '0');
+    f.alter = (r, a) => r.method == 'eth_getTransactionReceipt' ? {...f.receipt, 'logs': r.second ? [] : logs} : a;
+    await expectLater(f.chain.batchReceipt(_pin, batch, _transaction), throwsA(anything));
+    f.alter = null;
+    f.receipt['status'] = '0x0';
+    final reverted = await f.chain.batchReceipt(_pin, batch, _transaction);
+    expect(reverted!.reverted, isTrue);
+    expect(reverted.settlement, isNull);
+  });
+
   test('mint needs more than the price, linking only needs gas, and a quote gives the exact shortfall', () {
     final price = BigInt.from(10).pow(18);
     expect(InsufficientUsernameFunds.check(price, binding: false), isNotNull);

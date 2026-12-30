@@ -1,9 +1,13 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:math' as math;
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'chains.dart' show WalletAsset;
 import 'rpc.dart';
 
+/// Both values come from a reviewed host build. There is no network fallback.
+typedef UsernameBatchPin = ({String helper, String codeHash});
+typedef BatchConfirmation = ({bool reverted, core.BatchSettlement? settlement});
 typedef NameBlock = ({String hash, int height, int time});
 typedef NameState = ({core.CollectibleContext context, String nonce, int priorityEnd, String holder, int accountNonce});
 typedef NameFees = ({int gas, int tip, int maxFee, int nonce});
@@ -17,6 +21,16 @@ class UsernameChain {
   final RpcPost _direct, _via;
   final int Function() _now;
   static int _clock() => DateTime.now().millisecondsSinceEpoch;
+  static const UsernameBatchPin batchPin = (
+    helper: String.fromEnvironment('UPLINK_COLLECTIBLE_BATCH'),
+    codeHash: String.fromEnvironment('UPLINK_COLLECTIBLE_BATCH_CODEHASH'),
+  );
+  static const batchLimit = 3;
+  static bool validPin(UsernameBatchPin pin) =>
+      RegExp(r'^0x[0-9a-f]{40}$').hasMatch(pin.helper) &&
+      ![directory, collection, issuer, treasury, token, '0x${'0' * 40}'].contains(pin.helper) &&
+      _hash.hasMatch(pin.codeHash) &&
+      pin.codeHash != _word('0x0');
   static const directory = '0xc7d1a734ebe3dfffa1327dcfaa1df4558a13d8ea';
   static const collection = '0x914c2cc6966be297b95217a4eac0799e6896afbf';
   static const issuer = '0xd137a62792c41f2b3eee86d766e38a4944f20d52';
@@ -98,21 +112,46 @@ class UsernameChain {
     return answer;
   }
 
-  Future<NameState> snapshot(String name, String wallet, {bool bind = false, String? nonceCall}) async {
+  Future<NameState> snapshot(String name, String wallet, {bool bind = false, String? nonceCall}) async =>
+      _snapshot(await _finalized(), name, wallet, bind: bind, nonceCall: nonceCall);
+
+  /// Pin the entire chunk to one finalized block, including both runtime
+  /// code reads and the immutable collection. The helper buys each NFT.
+  Future<List<NameState>> batchStates(UsernameBatchPin pin, List<String> names) async {
+    _require(validPin(pin) && names.isNotEmpty && names.length <= batchLimit && names.toSet().length == names.length);
     final head = await _finalized();
+    final bytes = (await _both('eth_getCode', [
+      pin.helper,
+      {'blockHash': head.hash, 'requireCanonical': true},
+    ])).cast<String>().toSet().single;
+    _require(bytes.length > 2 && bytes.length <= 49154 && bytes.length.isEven && RegExp(r'^0x[0-9a-f]+$').hasMatch(bytes));
+    final code = Uint8List.fromList([for (var i = 2; i < bytes.length; i += 2) int.parse(bytes.substring(i, i + 2), radix: 16)]);
+    final hash = core.keccak256(code).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    _require('0x$hash' == pin.codeHash);
+    final meta = await Future.wait([_read(head, '0x7de1e536', target: pin.helper), _read(head, '0x8d859f3e', target: pin.helper)]);
+    _require(meta.first == _word(collection) && meta.last == _word('0xde0b6b3a7640000'));
+    final reads = <String, Future<String>>{};
+    final states = await Future.wait([for (final name in names) _snapshot(head, name, pin.helper, reads: reads)]);
+    _fresh(head);
+    return states;
+  }
+
+  Future<NameState> _snapshot(NameBlock head, String name, String wallet, {bool bind = false, String? nonceCall, Map<String, Future<String>>? reads}) async {
+    Future<String> read(String data, {String target = collection}) =>
+        reads?.putIfAbsent('$target/$data', () => _read(head, data, target: target)) ?? _read(head, data, target: target);
     final r = await Future.wait([
-      _read(head, '0x02fb0c5e'), // active
-      _read(head, '0xc41c2f24'), // directory
-      _read(head, '0x2b20e397', target: directory), // registrar
-      _read(head, '0x238ac933'), // signer
-      _read(head, '0x66ad2ed6'), // priorityEndsAt
-      _read(head, '0xc002d23d'), // MINT_PRICE
-      _read(head, '0x3e413bee'), // usdc
-      _read(head, '0x61d027b3'), // treasury
-      _read(head, core.collectibleRead(name, 'lookup')!),
-      _read(head, core.collectibleRead(name, bind ? 'bindingNonce' : 'mintNonce')!),
-      _read(head, core.collectibleRead(name, 'holder')!, target: directory),
-      if (nonceCall != null) _read(head, nonceCall, target: directory),
+      read('0x02fb0c5e'), // active
+      read('0xc41c2f24'), // directory
+      read('0x2b20e397', target: directory), // registrar
+      read('0x238ac933'), // signer
+      read('0x66ad2ed6'), // priorityEndsAt
+      read('0xc002d23d'), // MINT_PRICE
+      read('0x3e413bee'), // usdc
+      read('0x61d027b3'), // treasury
+      read(core.collectibleRead(name, 'lookup')!),
+      read(core.collectibleRead(name, bind ? 'bindingNonce' : 'mintNonce')!),
+      read(core.collectibleRead(name, 'holder')!, target: directory),
+      if (nonceCall != null) read(nonceCall, target: directory),
     ]);
     _fresh(head);
     _require(
@@ -288,25 +327,45 @@ class UsernameChain {
 
   Future<NameFees> quote(core.CollectibleReview review) async {
     _require(review.chain == 143 && review.contract.toLowerCase() == collection && review.approvalData == null);
-    final request = {'from': review.wallet, 'to': collection, 'data': review.data, 'value': '0x${BigInt.parse(review.value).toRadixString(16)}'};
+    return _fees(review.wallet, collection, review.data, review.value);
+  }
+
+  Future<NameFees> batchQuote(UsernameBatchPin pin, core.BatchOrder order) async {
+    final count = order.rows.length;
+    _require(
+      validPin(pin) &&
+          order.helper.toLowerCase() == pin.helper &&
+          order.collection.toLowerCase() == collection &&
+          count >= 1 &&
+          count <= batchLimit &&
+          order.data.startsWith('0x60e9c5d4') &&
+          order.value == (BigInt.from(count) * BigInt.from(10).pow(18)).toString(),
+    );
+    return _fees(order.payer, order.helper, order.data, order.value, rows: count);
+  }
+
+  Future<NameFees> _fees(String wallet, String target, String data, String value, {int rows = 0}) async {
+    final maxGas = rows == 0 ? 1500000 : 300000 + 580000 * rows;
+    final minGas = rows == 0 ? 21000 : 100000 + 465000 * rows;
+    final request = {'from': wallet, 'to': target, 'data': data, 'value': '0x${BigInt.parse(value).toRadixString(16)}'};
     final answers = await Future.wait([
-      _both('eth_getTransactionCount', [review.wallet, 'pending'], relay: true),
+      _both('eth_getTransactionCount', [wallet, 'pending'], relay: true),
       _both('eth_estimateGas', [request], relay: true),
       _both('eth_gasPrice', [], relay: true),
-      _both('eth_getBalance', [review.wallet, 'latest'], relay: true),
+      _both('eth_getBalance', [wallet, 'latest'], relay: true),
     ]);
     final nonce = answers[0].map(_int).toSet().single;
     _require(answers[3].cast<String>().every((b) => RegExp(r'^0x(0|[1-9a-f][0-9a-f]{0,63})$').hasMatch(b)));
     final balance = answers[3].cast<String>().map(BigInt.parse).reduce((a, b) => a < b ? a : b);
     if (answers[1].contains(_noGas)) throw InsufficientUsernameFunds(balance);
     final estimates = answers[1].map(_int).toList();
-    _require(estimates.every((v) => v >= 21000 && v <= 1500000));
-    final limit = (estimates.reduce(math.max) * 115 + 99) ~/ 100;
+    _require(estimates.every((v) => v >= minGas && v <= maxGas));
+    final limit = (estimates.reduce(math.max) * (rows == 0 ? 115 : 110) + 99) ~/ 100;
     final prices = answers[2].map(_int).toList();
     _require(prices.every((v) => v > 0 && v <= 250000000000));
     final price = (prices.reduce(math.max) * 11 + 9) ~/ 10;
-    _require(limit >= 21000 && limit <= 1500000 && price >= 2000000000 && price <= 250000000000);
-    final total = BigInt.parse(review.value) + BigInt.from(price) * BigInt.from(limit);
+    _require(limit >= minGas && limit <= maxGas && price >= 2000000000 && price <= 250000000000);
+    final total = BigInt.parse(value) + BigInt.from(price) * BigInt.from(limit);
     if (balance < total) throw InsufficientUsernameFunds(balance, total: total);
     return (gas: limit, tip: 2000000000, maxFee: price, nonce: nonce);
   }
@@ -322,18 +381,32 @@ class UsernameChain {
   /// Only a canonical, finalized revert can unlock a gift for a new review.
   Future<bool> revertedGift(String hash, String wallet) => _receipt(hash, wallet, '0x0');
 
-  Future<bool> _receipt(String hash, String wallet, String expected) async {
+  Future<bool> _receipt(String hash, String wallet, String expected) async => await _confirmed(hash, wallet, collection, expected) != null;
+
+  Future<BatchConfirmation?> batchReceipt(UsernameBatchPin pin, core.BatchOrder order, String hash) async {
+    _require(validPin(pin) && order.helper.toLowerCase() == pin.helper && order.collection.toLowerCase() == collection);
+    final receipts = await _confirmed(hash, order.payer, pin.helper, null);
+    if (receipts == null) return null;
+    final status = receipts.map((r) => r['status']).toSet().single;
+    if (status == '0x0') return (reverted: true, settlement: null);
+    _require(status == '0x1');
+    final checks = [for (final receipt in receipts) core.collectibleBatchSettlement(order: order, hash: hash, receipt: jsonEncode(receipt))!];
+    _require(checks.first.outcomes.join(',') == checks.last.outcomes.join(',') && checks.first.refunded == checks.last.refunded);
+    return (reverted: false, settlement: checks.first);
+  }
+
+  Future<List<Map>?> _confirmed(String hash, String wallet, String target, String? expected) async {
     _require(_hash.hasMatch(hash));
     final rows = await _both('eth_getTransactionReceipt', [hash], relay: true);
-    if (rows.contains(null)) return false;
+    if (rows.contains(null)) return null;
     final blocks = rows
         .cast<Map>()
         .map((r) {
           _require(
             r['transactionHash'] == hash &&
                 (r['from'] as String).toLowerCase() == wallet.toLowerCase() &&
-                (r['to'] as String).toLowerCase() == collection &&
-                r['status'] == expected,
+                (r['to'] as String).toLowerCase() == target &&
+                (expected == null || r['status'] == expected),
           );
           return (number: _int(r['blockNumber']), hash: r['blockHash'] as String);
         })
@@ -341,10 +414,10 @@ class UsernameChain {
         .single;
     _require(blocks.number > 0 && _hash.hasMatch(blocks.hash) && blocks.hash != _word('0x0'));
     final head = await _finalized();
-    if (head.height < blocks.number) return false;
+    if (head.height < blocks.number) return null;
     final confirmed = await _both('eth_getBlockByNumber', [_hex(blocks.number), false]);
     _require(confirmed.cast<Map>().every((b) => b['hash'] == blocks.hash && _int(b['number']) == blocks.number));
-    return true;
+    return rows.cast<Map>();
   }
 }
 

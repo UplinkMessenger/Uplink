@@ -2,7 +2,7 @@
 
 Start with the [portable author kit](../../packages/uplink_plugin_kit) to put a username search field in the Messages header. Use the [Flutter SDK](../../packages/uplink_plugin_sdk) if you need a listings page, prices or an inventory of names. Custom Flutter code goes through app review and ships in the client.
 
-The [username portal](https://uplinkmessenger.com/usernames/) uses Monad mainnet (chain ID 143) for wallet proofs. It can check a name or hold it for ten minutes. It cannot spend money. In Uplink, signed-in holders can review registration in their Uplink wallet and separately approve linking the name. Always handle a disabled directory, inactive registrar or unsupported wallet by keeping payment controls unavailable. The plugin SDK does not grant direct custody or signing access.
+The [username portal](https://uplinkmessenger.com/usernames/) uses Monad mainnet (chain ID 143) for wallet proofs. It can check a name and request a ten-minute hold when the directory permits it. It cannot spend money. In Uplink, signed-in holders can review registration in their Uplink wallet and separately approve linking the name. Always handle a disabled directory, inactive registrar or unsupported wallet by keeping payment controls unavailable. The plugin SDK does not grant direct custody or signing access.
 
 ## Showing a registered name
 
@@ -16,7 +16,9 @@ A free handle includes a stable four-digit tag. Two people can use `@maya#1023` 
 
 When a user enters a tagged handle in a collectible search, explain the difference and wait for them to enter the bare name themselves. Never strip a tag to create a search, checkout request, QR code or mint target. The registration directory makes the final eligibility decision.
 
-Existing holders have **90 days of mint priority from activation**. During this period unclaimed names are closed to public registration. Treat a directory `priority` response as closed. Show no public checkout or wallet prompt. When the window expires, free names gain a stable four-digit suffix. The original account retains its upgrade rights. Only unclaimed names open to public registration. Always query the directory again before offering a reservation.
+A bare name uses 3–20 ASCII letters, digits, periods or underscores. The first character must be alphanumeric and adjacent periods are invalid. Uplink normalizes case and a leading `@`. All-digit names such as `749` pass the spelling check. The Rust core protects official and moderated names. Uplink's directory also enforces reserved names, existing claims and active holds. Never infer availability from spelling alone.
+
+The **90-day priority window** protects original bare-name holders. A tagged account sharing a spelling does not gain an exclusive claim. Existing holders can use single-name checkout. Signed-in users can request a ten-minute hold and mint an unoccupied secondary name during the window. Wallet-only public mints wait for the window to close. After day 90 a free handle gets a stable suffix and the original account keeps its upgrade rights. Always query the directory. A `priority` response closes checkout for that request.
 
 ## Build a searchable plugin
 
@@ -72,6 +74,20 @@ Pass the saved listing object from the price the person saw. Show the canonical 
 
 The host adapter accepts separate grants for lookup, sharing selected names and reviewing a change. It serializes prompts and checks the grant again after awaits. Bind the grant to one account, wallet, network and plugin generation. In the native service, recheck that grant and the exact reviewed terms immediately before signing. Reject unsupported actions and stale quotes. Never accept transaction bytes, arbitrary wallet prompts or a network endpoint from a package.
 
+## Active listings and market activity
+
+Request a separate `UsernameMarketFeed` from the reviewed app integration. The [host adapter](../../lib/plugins/username_feed.dart) accepts public data from the app's chosen index. This checkout includes the API, adapter and mock source. A live feed needs a host-provided index of finalized collection events. A portable package cannot use these readers.
+
+| Method | Data and limits |
+| --- | --- |
+| `listings(cursor: ..., limit: ...)` | Active offers with name, revision, gross price and expiry. Keep the original object for buy or cancel. Refresh expired or changed offers before review. |
+| `events(cursor: ..., limit: ...)` | Finalized `minted`, `listed`, `cancelled` and `sold` events. Deduplicate by transaction hash and log index across pages. A listing or sale includes its price and revision. |
+| `saleQuote(gross)` | Rust-calculated Uplink fee and proceeds, in the same units as the gross. Network gas is separate. |
+
+Start with no cursor. Request 1–50 entries per page, default 20. Pass `nextCursor` unchanged to the same method on the same host. A null cursor ends the feed. A null **page** means the read is unavailable. On a grant or index change, restart at the first page. Keep listing and event cursors separate.
+
+The host authenticates the deployment, maps exact name keys to canonical names, checks listing restrictions and supplies the finalized block height. Reconcile transfers, expiry and cancellations before returning active listings. For batch deliveries, the collection's `Minted` buyer is the companion. Check the pinned companion's `Registered` event and final transfer for delivery. Never label the companion as the new owner.
+
 ## Bulk registration
 
 A reviewed Flutter integration can receive a separate [UsernameRegistrations](../../packages/uplink_plugin_sdk/lib/username_marketplace.dart) service. The [example](../../packages/uplink_plugin_sdk/example/username_marketplace.dart) prepares the list, opens the Wallet queue and reads progress. A portable tool retains only its existing username lookup handoff.
@@ -90,16 +106,73 @@ For [TypeScript automation](https://github.com/UplinkMessenger/sdk/blob/main/js/
 
 For a compiled integration, create one [UsernameRegistrationHost](../../lib/plugins/username_registrations.dart) per approved client. Capture the account and the current grant generation in `bind`, reject denied requests and invalidate the grant on revocation. In `present`, push the built-in `WalletEntry(registration: review)` and return its route future. Keep the review object private to the host.
 
+## One transaction per reviewed batch
+
+The new [UsernameBatches](../../packages/uplink_plugin_sdk/lib/username_marketplace.dart) service is optional and separate from the individual Wallet queue. The companion needs deployment, code verification, an enabled issuer and a reviewed native wallet integration before payment can go live. This SDK addition makes no changes to the portable format, local API methods or existing contracts.
+
+Try the [offline example](../../packages/uplink_plugin_sdk/example/username_marketplace_demo.dart) from an Uplink checkout with dependencies installed. It checks a four-name import, one review, a gift, a skipped row and refund, the next quote, sale proceeds and two pages of activity. It uses simulated data and no wallet.
+
+```sh
+dart --packages=.dart_tool/package_config.json packages/uplink_plugin_sdk/example/username_marketplace_demo.dart
+```
+
+Use [BatchExample](../../packages/uplink_plugin_sdk/example/username_marketplace.dart) in a Flutter prototype. Trigger each action from a separate button. Keep the quote and its receipt together for the life of the review.
+
+1. **Import** one name per line or a two-column CSV with optional `username,recipient` header. A blank recipient means the selected payer. A gift requires an explicit Monad wallet address. Never guess a recipient from an account key or tagged handle.
+2. **Check** with `preview(text)`, which calls `quote(items)` for up to 32 rows. Preserve input order. Show every row and its status. A duplicate spelling excludes every copy, including copies with different recipients. Only `available` rows contribute to this transaction. Use the single-name flow for `upgrade`.
+3. **Review** the payer in native UI, each destination, expiry, `prepaidWei`, `maximumGasWei` and `maximumTotalWei`. A preview without a fee cap cannot be submitted. On a deliberate press, pass the same quote instance to `review(shown)`. Uplink checks the grant and terms again. A declined or replaced quote needs a fresh request.
+4. **Track** with `refresh(receipt)`. A null response or timeout proves no transaction outcome. Stop automatic retries and check Wallet. A pending receipt keeps its charge and refund unknown. The latest in-memory ticket lasts up to one hour within the same grant.
+5. **Reconcile** one result per input row. `excluded` never entered this transaction. `minted` and `gifted` each cost 1 MON. A `skipped` row refunds its prepaid MON. A verified revert or known rejection before broadcast gives `failed`. Gas remains separate. After settlement, offer a separate action to bind a retained name and choose it as primary.
+6. **Continue** with `next(shown, settled)` on a new user action. It requests another quote for `deferred` rows only. Each chunk receives a new review and transaction. Never replay pending, skipped or failed rows automatically.
+
+The contract ceiling is 50 items. The SDK accepts 32 rows for checking. The initial signed-in issuer policy allows **1–3 unoccupied names per authorization and 12 starts per account per hour**. Honor lower live limits and any retry delay. Do not split requests to bypass a quota. A quote with no available rows cannot proceed.
+
+### Wiring a trusted host
+
+The app can use [usernameBatchCheckout](../../lib/plugins/username_checkout.dart) to connect the built-in wallet, signed-in directory and Rust approval verifier. It requires an active account, a verified companion address and code hash, and the built-in Monad mainnet wallet. External-wallet batch checkout is unavailable. The host supplies two native prompts. The first allows a short hold and disclosure of payer and destination addresses to the issuer. The second approves the exact payment and gas cap. A read-only check sends names only.
+
+```dart
+// Inside the reviewed app integration. Pass only the resulting service to the plugin.
+final UsernameBatches batches = usernameBatchCheckout(
+  purchase: activePurchase,
+  generation: (scope) => permitted(scope) ? currentGeneration : null,
+  hold: showDestinationReview,
+  pay: showPaymentReview,
+  submitted: trackNativeTransaction,
+);
+```
+
+Use the same generation object for both grants within the active session. Invalidate it on a grant change. Save the submitted hash in the native wallet for reconciliation even if the plugin closes. The adapter uses `premiumBatchLookup` for the list and `premiumBatch` for the approved chunk. The issuer can lower the chunk limit or return a preview with payments disabled.
+
+The wallet build reads `UPLINK_COLLECTIBLE_BATCH` and `UPLINK_COLLECTIBLE_BATCH_CODEHASH`.
+Uplink's issuer uses the matching `GHOST_COLLECTIBLE_BATCH` and
+`GHOST_COLLECTIBLE_BATCH_CODEHASH`. Keep those settings out of plugin configuration.
+Each pair identifies the reviewed chain 143 companion and the Keccak-256 hash of its deployed
+runtime, both in lowercase 0x hex. Leave them unset until deployment review is complete.
+A missing wallet pin makes checkout unavailable. A relay limit of zero allows preview only.
+The hold endpoint requires the same helper and exact reviewed recipients on every retry.
+A skipped row can keep a hold open until expiry, so wait for a fresh eligible quote before
+suggesting another chunk.
+
+For other reviewed distributions, create one [UsernameBatchHost](../../lib/plugins/username_batches.dart) per approved client. Keep session, issuer data, wallet selection and settlement verification inside Uplink.
+
+- `session(scope)` grants quote and registration separately. Bind the grant to the account, selected payer, chain 143, pinned companion address and policy revision. Replace the generation on every sign-out, wallet switch or grant change.
+- The optional `preview(items, session, current)` handles read-only access. Return `UsernameBatchCheck(rows: rows, expiresAt: expiry)` for the canonical candidates in order. Skip holds and authorization.
+- `check(items, session, current)` requires both grants. Return the same row format. Ask for consent before starting a hold. Keep the native preparation private and return `UsernameBatchCheck.fromApproval(rows: rows, authorization: prepared, approval: prepared.approval)`. Use the Rust approval for the exact selected rows and destinations. Mark excess eligible rows `deferred`.
+- `confirm(order, current)` shows a native review with actual payer, network, recipients, fees, deadline and refund behavior. Recheck the grant after each asynchronous operation.
+- `submit(review)` uses `review.order.authorization`. Check `review.allowed()` immediately before signing. Retain the signed transaction hash inside Uplink for reconciliation. After finality pass the Rust verifier's result for that exact transaction to `review.settleVerified(settlement)`. Use `review.failed()` only for a proven revert or known rejection before broadcast.
+- `refresh(review)` checks finality only. A timeout must not retry signing. Neither raw transaction data, issuer signatures nor private wallet details belong in plugin responses.
+
 ## Checkout and transfer rules
 
 - A checkout hold lasts ten minutes. Retrying does not extend it. Expiry releases the hold. A hold gives no ownership or right to message as that name.
-- A signed-in user can start in Uplink. A portal visitor can prove control of a wallet for a reservation. A wallet-only reservation gives no access to an existing Uplink account.
+- A signed-in user can start in Uplink. After public registration opens, a portal visitor can prove control of a wallet for an eligible reservation. A wallet-only reservation gives no access to an existing Uplink account.
 - One wallet can hold several premium aliases. A person can choose one bound alias as primary. A transfer clears the old binding. The recipient must prove control and bind the name to their own identity. The original account keeps its messages, verification, contacts, keys and permissions.
 - Wallet ownership and sales can be public on-chain. The [existing username record](../payments/onchain-usernames.md) has a different privacy model. Its identity key rotation must never be used for a sale.
 
 ## Monad mainnet terms
 
-Target chain ID **143**. Keep all live payment controls disabled until the host verifies the network, deployed contracts, accepted tokens and registrar activation. A testnet hold neither authorizes a mainnet transaction nor establishes mainnet ownership.
+Target chain ID **143**. The [native network pins](../../lib/wallet/username_chain.dart) identify the existing directory `0xc7d1a734ebe3dfffa1327dcfaa1df4558a13d8ea` and collection `0x914c2cc6966be297b95217a4eac0799e6896afbf`. See the [collection source](https://github.com/UplinkMessenger/contracts/blob/main/src/UplinkCollectibles.sol) and [mainnet implementation](https://github.com/UplinkMessenger/contracts/blob/main/src/UplinkCollectiblesMainnet.sol) for the interfaces and events. Neither address is the new batch companion. Keep all live payment controls disabled until the host verifies the network, deployed contracts, accepted tokens and registrar activation. A testnet hold neither authorizes a mainnet transaction nor establishes mainnet ownership.
 
 | Operation | Amount and fee |
 | --- | --- |
@@ -108,7 +181,7 @@ Target chain ID **143**. Keep all live payment controls disabled until the host 
 | External sale | ERC-2981 quotes a 3% royalty. An external marketplace decides whether to honor it. Never add a second royalty to an Uplink settlement. |
 | Gift | No sale price or Uplink fee. Network gas can apply. |
 
-For a **100 USDC** Uplink sale, display **3 USDC** in fees and **97 USDC** in seller proceeds. The buyer pays **100 USDC** plus applicable network gas. Use the host's confirmed quote. The planned contract rounds the fee down to whole base units and requires at least 34 base units per sale.
+For a **100 USDC** Uplink sale, display **3 USDC** in fees and **97 USDC** in seller proceeds. The buyer pays **100 USDC** plus applicable network gas. Use the host's confirmed quote. The collection contract rounds the fee down to whole base units and requires at least 34 base units per sale.
 
 Use `BigInt` for base units and revisions. One MON is `1000000000000000000` units and one USDC is `1000000` units. Encode large integers as decimal strings across JSON boundaries. Stardust is outside the supported payment set.
 
@@ -119,6 +192,7 @@ Use `BigInt` for base units and revisions. One MON is `1000000000000000000` unit
 dart test test/username_tool_test.dart
 
 # From the app with matching core and kit
+flutter test --no-pub test/plugins/username_batches_test.dart test/plugins/username_feed_test.dart
 flutter test --no-pub test/plugins/username_marketplace_test.dart test/plugins/username_tool_test.dart test/plugins/username_registrations_test.dart
 
 # From services/relay

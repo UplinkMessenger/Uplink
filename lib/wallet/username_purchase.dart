@@ -15,6 +15,8 @@ import 'ledger_wallet.dart';
 import 'username_chain.dart';
 import 'wallet.dart';
 
+part 'username_batch.dart';
+
 typedef RegistrationApproval = Future<bool> Function(core.CollectibleReview review, BigInt maxFee);
 typedef ReservationRequest = Future<String> Function(String frame, String reply);
 
@@ -131,6 +133,7 @@ class UsernamePurchase {
     required void Function(String hash) submitted,
   }) async {
     final bind = expires == null;
+    _check(buyer != UsernameChain.batchPin.helper);
     _check(allowed() && core.collectibleName(name)?.name == name && _paying.add(buyer));
     try {
       final key = identity.publicKey;
@@ -230,6 +233,7 @@ class UsernamePurchase {
   }) async {
     _check(allowed() && core.collectibleName(name)?.name == name && _paying.add(buyer));
     try {
+      _check(recipient.toLowerCase() != UsernameChain.batchPin.helper);
       final first = await chain.snapshot(name, buyer, bind: true);
       _check(allowed());
       final review = core.collectibleGift(first.context, recipient);
