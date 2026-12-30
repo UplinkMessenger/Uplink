@@ -61,6 +61,7 @@ void main() {
     relay = FakeWcRelay();
     reads.clear();
     heights.clear();
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final post = ChainRpc.post;
     addTearDown(() => ChainRpc.post = post);
     ChainRpc.post = (url, body) async {
@@ -75,7 +76,31 @@ void main() {
         return hex([785, 746, 712, 739, 632, 631, 502, 523, 498][n.clamp(0, 8)] * 10000000000000000);
       }
 
+      String call() {
+        final query = params.first as Map;
+        final data = query['data'] as String;
+        String word(int value) => value.toRadixString(16).padLeft(64, '0');
+        if (query['to'] != core.portfolioReader()) {
+          expect(data, startsWith('0x70a08231'));
+          reads.add('0x${data.substring(data.length - 40)}');
+          return '0x${word(0)}';
+        }
+        // Each multicall reads the same verified Ledger address. The first
+        // two blocks calibrate the clock. The newest is also the last point.
+        expect(data, core.portfolioQuery(_address));
+        reads.add(_address);
+        final block = int.parse(params.last as String);
+        heights.add(block);
+        final age = 4000000 - block;
+        final amount = [785, 746, 712, 739, 632, 631, 502, 523, 498][(age ~/ 27000).clamp(0, 8)];
+        final values = [now - age * 2 ~/ 5, amount * 10000000000000000, 0, 0, 0, 0, 0];
+        return '0x${word(32)}${word(values.length)}'
+            '${[for (var i = 0; i < values.length; i++) word(32 * values.length + i * 128)].join()}'
+            '${[for (final n in values) word(1) + word(64) + word(32) + word(n)].join()}';
+      }
+
       final value = switch (request['method']) {
+        'eth_call' => call(),
         'eth_blockNumber' => hex(4000000),
         'eth_gasPrice' => hex(2000000000),
         'eth_getTransactionCount' => '0x1',
@@ -173,12 +198,26 @@ void main() {
     expect(session.active(), isTrue);
     expect(key('wallet-network-selector'), findsNothing);
     expect(reads.toSet(), {_address});
-    expect(heights.length, 9);
-    expect(heights.first, 4000000 - 216000);
+    void checkRange(int offset, int blocks) {
+      expect(heights.length, offset + 10);
+      expect(heights.skip(offset).toList(), [
+        4000000, 4000000 - 9000,
+        for (var i = 8; i > 0; i--) 4000000 - i * blocks ~/ 8,
+      ]);
+      expect(t.widget<WalletHistoryChart>(find.byType(WalletHistoryChart)).points, hasLength(9));
+    }
+    checkRange(0, 7 * 216000);
+    await t.tap(find.text('1D'));
+    await settle(t);
+    checkRange(10, 216000);
     await t.tap(find.text('1H'));
     await settle(t);
-    expect(heights.length, 18);
-    expect(heights[9], 4000000 - 9000);
+    checkRange(20, 9000);
+    await t.tap(find.text('1D'));
+    await settle(t);
+    expect(heights, hasLength(30), reason: 'the warm chart requires no additional RPCs');
+    expect(t.widget<WalletHistoryChart>(find.byType(WalletHistoryChart)).points, hasLength(9));
+    expect(reads.toSet(), {_address});
     await press(t, 'wallet-overview-eye');
     expect(find.byType(WalletHistoryChart), findsNothing);
     await close(t);

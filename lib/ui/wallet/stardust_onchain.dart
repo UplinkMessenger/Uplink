@@ -24,7 +24,9 @@ import '../network/network.dart' show dayWords;
 import '../people/souls.dart' show soulsCount, stardustGold;
 
 class ChainStardustCard extends StatefulWidget {
-  const ChainStardustCard({super.key, required this.chain, this.v2});
+  const ChainStardustCard({super.key, required this.chain, this.v2, this.displayBalance});
+  /// A fresh read of the same wallet. Spend decisions always use the relay.
+  final int? displayBalance;
   final ChainStardust chain;
 
   /// For a test; the app's own otherwise.
@@ -109,7 +111,7 @@ class _ChainStardustCardState extends State<ChainStardustCard> {
           Row(key: const ValueKey('souls-chain-balance'), children: [
             AppIcon(LucideMore.wallet, size: 18, color: stardustGold(t)),
             SizedBox(width: t.space(2)),
-            Expanded(child: Text('{n} in your wallet'.tf({'n': soulsCount(c.balance)}), style: strong)),
+            Expanded(child: Text('{n} in your wallet'.tf({'n': soulsCount(widget.displayBalance ?? c.balance)}), style: strong)),
           ]),
         if (c.locked > 0) ...[
           if (c.wallet != null) SizedBox(height: t.space(2)),

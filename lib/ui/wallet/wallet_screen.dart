@@ -97,12 +97,19 @@ mixin WalletBalances<T extends StatefulWidget> on State<T>, WalletAttending<T> {
 
   void clearBalances() => _balances.clear();
 
+  void refreshStardustBalance() {
+    final id = WalletAsset.stardust.id;
+    if (_balances[id]?.result.read == true) _balances.remove(id);
+  }
+
   ({bool read, BigInt? held}) balanceFor(WalletAsset asset) {
     if (!wallet.loaded && hardwareAddress==null) return (read: false, held: null);
     final address = hardwareAddress ?? (wallet.usingOwn && asset == WalletAsset.mon ? wallet.own?.address : wallet.addressOn(asset.chain));
     final cached = _balances[asset.id];
-    if (cached != null && identical(cached.wallet, wallet) && cached.address == address) return cached.result;
-    final entry = _balances[asset.id] = _BalanceRead(wallet, address);
+    final source = asset == WalletAsset.stardust && wallet.usingOwn && hardwareAddress == null
+        ? Me.instance.stardustRevision : null;
+    if (cached != null && identical(cached.wallet, wallet) && cached.address == address && cached.source == source) return cached.result;
+    final entry = _balances[asset.id] = _BalanceRead(wallet, address, source);
     unawaited(_readBalance(asset, entry));
     return entry.result;
   }
@@ -186,7 +193,8 @@ mixin CoinSending<T extends StatefulWidget> on State<T>, WalletAttending<T> {
 }
 
 class _BalanceRead {
-  _BalanceRead(this.wallet, this.address);
+  _BalanceRead(this.wallet, this.address, this.source);
+  final int? source;
   final Wallet wallet;
   final String? address;
   ({bool read, BigInt? held}) result = (read: false, held: null);
@@ -270,7 +278,8 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
     // Another wallet linked to the account (a WalletConnect one): the account's Stardust is that wallet's, shown on its
     // page and the Stardust page, and none of it on this one.
     final linkedElsewhere = v2?.wallet != null && !v2Here;
-    final v2Held = Text(v2Here ? '${v2.balance} SDUST' : '—', key: const ValueKey('wallet-own-held-stardust-v2'), style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2')));
+    if (v2Here) balanceFor(WalletAsset.stardust);
+    final v2Held = Text(v2Here ? '${wallet.displayStardust} SDUST' : '—', key: const ValueKey('wallet-own-held-stardust-v2'), style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2')));
     return [
       PaneSection(
         title: 'Your Uplink wallet',

@@ -6,6 +6,7 @@ import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/app/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/ui/settings/feedback_screen.dart' show FeedbackScreen;
 import 'package:ghost_messaging/ui/market/admin_sign_in.dart';
 import 'package:ghost_messaging/ui/people/referral_page.dart' show ReferralPage;
@@ -99,8 +100,8 @@ void main() {
         'n': 42,
         if (action == 'chain')
           'chain': {
-            'chain': 10143,
-            'token': '0x1111111111111111111111111111111111111111',
+            'chain': StardustChain.chain.id,
+            'token': StardustChain.token,
             'wallet': '0x2222222222222222222222222222222222222222',
             'balance': 42,
             'coming': 2,

@@ -894,6 +894,12 @@ class Me extends ChangeNotifier {
   List<String> get owned => _profile?.held?.owned ?? balance.owned;
   List<String> get held => _profile?.held?.held ?? balance.held;
   ChainStardust? get chain => balance.chain;
+
+  /// Invalidate pending display reads even if a transfer and its return
+  /// brought the same wallet back to its previous amount.
+  int _stardustRevision = 0;
+  int get stardustRevision => _stardustRevision;
+
   LockedSouls? get locked => LockedSouls.read(balance.locked);
 
   String get shopHub => _hub?.url ?? Net.instance.hubUrl;
@@ -902,6 +908,7 @@ class Me extends ChangeNotifier {
   void _startShop(MeStore app) {
     unawaited(_shopStream?.cancel());
     if (_shopPart case final previous?) _shop?.running.remove(previous);
+    _stardustRevision++;
     _balance = null;
     _shop = null;
     if (app is! AppMeStore) return;
@@ -921,6 +928,9 @@ class Me extends ChangeNotifier {
 
   void _takeShop(core.ShopBalance next) {
     final old = balance;
+    if (old.chain?.wallet != next.chain?.wallet || old.chain?.balance != next.chain?.balance) {
+      _stardustRevision++;
+    }
     _balance = next;
     final newer = core.shopNewLevels(worn: jsonEncode(cosmetics.toJson()), choices: choicesText, before: old.held, held: next.held);
     if (newer != null) {

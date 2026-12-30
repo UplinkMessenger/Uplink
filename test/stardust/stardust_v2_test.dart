@@ -68,8 +68,8 @@ void main() {
   late StillClock clock;
   final wallets = <Wallet>[];
 
-  Wallet newWallet({bool words = true, AppCore? seat}) {
-    final w = Wallet(seat: seat ?? AppCore(), config: testConfig, vault: MemoryVault(), dial: wc.dial, open: (_) async => true, post: _empty, write: (_, _) async => true, words: () async => words ? _words.split(' ') : null);
+  Wallet newWallet({bool words = true, AppCore? seat, FakeChain? chain}) {
+    final w = Wallet(seat: seat ?? AppCore(), config: testConfig, vault: MemoryVault(), dial: wc.dial, open: (_) async => true, post: chain?.post ?? _empty, write: (_, _) async => true, words: () async => words ? _words.split(' ') : null);
     wallets.add(w);
     return w;
   }
@@ -557,7 +557,9 @@ void main() {
     });
 
     testWidgets('Settings › Wallet with v2 on: the chain\'s Stardust, no Withdraw or Deposit, links to v2\'s token', (tester) async {
-      final w = newWallet();
+      final holdings = {_address.toLowerCase(): BigInt.from(900) * _e18};
+      final chain = FakeChain()..tokens[_token.toLowerCase()] = holdings;
+      final w = newWallet(chain: chain);
       await w.load();
       StardustV2.instance = v2For(StardustRelay(), w);
       Me.instance.seedChain(_chain(balance: 900));
@@ -571,10 +573,15 @@ void main() {
       await tester.tap(_key('wallet-own-stardust'));
       await tester.pump();
       expect(opened, ['https://monadscan.com/token/$_token?a=$_address']);
-      // It follows the relay's word on the balance.
+      // The relay's update invalidates the previous direct balance.
+      expect(w.ownStardust, 900);
+      holdings[_address.toLowerCase()] = BigInt.from(950) * _e18;
       Me.instance.seedChain(_chain(balance: 950));
+      expect(w.ownStardust, isNull);
       await tester.pump();
       expect(find.text('950 SDUST'), findsOneWidget);
+      await settle(tester);
+      expect(w.ownStardust, 950);
       expect(_key('wallet-own-withdraw'), findsNothing);
       expect(_key('wallet-own-deposit'), findsNothing);
       expect(find.text('0x6Dea…93FD'), findsOneWidget, reason: 'v2\'s token, not v1\'s');

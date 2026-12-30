@@ -25,6 +25,7 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_type.dart';
 import '../../me/me.dart';
+import '../../wallet/wallet.dart' show Wallet;
 import '../../packs/pack_paint.dart';
 import '../../sms.dart' show Person, Sms;
 import '../../voice/channels.dart' show Voice;
@@ -448,7 +449,7 @@ class _PeekState extends State<_Peek> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ListenableBuilder(
-      listenable: Listenable.merge([Me.instance, SpecialBadges.instance]),
+      listenable: Listenable.merge([Me.instance, Wallet.instance, SpecialBadges.instance]),
       builder: (context, _) {
         final me = Me.instance;
         final username = myShownUsername(me);
@@ -650,7 +651,7 @@ class _PeekState extends State<_Peek> {
                 _PeekRow(
                   key: const ValueKey('profile-peek-souls'),
                   icon: const SoulFlame(size: 16),
-                  label: '${me.walletStardust} stardust',
+                  label: '${Wallet.instance.displayStardust} stardust',
                   end: AppIcon(Lucide.chevronRight, size: 16, color: t.color('app-ink-3')),
                   onPress: () {
                     final host = widget.host;

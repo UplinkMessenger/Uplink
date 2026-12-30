@@ -5,6 +5,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/ui/motion/roll.dart' show RollFigure;
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
+import 'package:ghost_messaging/ui/people/souls.dart' show SoulsChip, soulsCount;
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 
@@ -86,16 +87,81 @@ void main() {
     await settle(tester);
     expect(tester.widget<RollFigure>(item('stardust-count')).value, 62122);
     expect(find.descendant(of: item('place-stardust'), matching: find.text('62.1k')), findsOneWidget);
+    // The wallet is now empty. Linking must discard its earlier unlinked reading.
+    balances[_address.toLowerCase()] = BigInt.zero;
     me.seedChain({'chain': 143, 'token': StardustChain.token, 'wallet': _address, 'balance': 0});
     await settle(tester);
     expect(tester.widget<RollFigure>(item('stardust-count')).value, 0);
     await tester.tap(item('place-balances'));
     await settle(tester);
-    expect(tester.widget<RollFigure>(item('held-143:usdm')).value, 321.25);
-    expect(tester.widget<RollFigure>(item('held-143:usdc')).value, 12.3456);
+    expect(tester.widget<RollFigure>(item('row-held-143:usdm')).value, 321.25);
+    expect(tester.widget<RollFigure>(item('row-held-143:usdc')).value, 12.3456);
     await tester.tap(item('place-overview'));
     await settle(tester);
     expect(invitation, findsNothing);
+    await done(tester);
+  });
+
+  testWidgets('an incoming transfer reaches the open Send page, Stardust sidebar and title without restarting', (tester) async {
+    final previous = Wallet.instance;
+    final chain = _monad();
+    final asset = WalletAsset.stardust;
+    final holdings = chain.tokens[asset.contract!.toLowerCase()]!;
+    void receive(int count) => holdings[_address.toLowerCase()] = BigInt.from(count) * BigInt.from(10).pow(asset.places);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    receive(1495);
+    final w = Wallet.instance = await built(tester, chain);
+    final me = Me.instance;
+    me.seedChain(null);
+    await me.seedSouls(1495);
+    void relay(String address, int count) =>
+        me.seedChain({'chain': 143, 'token': StardustChain.token, 'wallet': address, 'balance': count});
+    relay(_address, 1495);
+    addTearDown(() async {
+      Wallet.instance = previous;
+      me.seedChain(null);
+      await me.seedSouls(0);
+    });
+    await pumpScreen(tester, await loadSheet(tester),
+        Column(children: [const SoulsChip(), Expanded(child: WalletHome(wallet: w, place: WalletPlace.send))]),
+        AppState(), size: const Size(1350, 980), platform: 'desktop');
+    await settle(tester);
+    Finder item(String key) => find.byKey(ValueKey('wallet-home-$key'));
+    await tester.tap(item('out-asset-${asset.id}'));
+    await settle(tester);
+    void shown(int count) {
+      final label = soulsCount(count);
+      expect(find.descendant(of: item('place-stardust'), matching: find.text(label)), findsOneWidget);
+      expect(find.descendant(of: find.byType(SoulsChip), matching: find.text(label, findRichText: true)), findsOneWidget);
+    }
+    shown(1495);
+    receive(11495);
+    await tester.pump(const Duration(seconds: 31));
+    await settle(tester);
+    expect(tester.widget<RollFigure>(item('held-${asset.id}')).value, 11495);
+    shown(11495);
+    expect(me.souls, 1495, reason: 'A display refresh cannot authorize any spending.');
+    expect(me.chain!.balance, 1495);
+    await tester.tap(item('place-overview'));
+    await settle(tester);
+    expect(tester.widget<RollFigure>(item('stardust-n')).value, 11495);
+    await tester.tap(item('place-stardust'));
+    await settle(tester);
+    expect(tester.widget<RollFigure>(item('stardust-count')).value, 11495);
+    expect(find.text('${soulsCount(11495)} in your wallet'), findsOneWidget);
+    // A newer relay value wins even when the balance comes back to its
+    // original value before a screen rebuilds.
+    relay(_address, 11495);
+    relay(_address, 1495);
+    expect(w.displayStardust, 1495);
+    receive(495);
+    relay(_address, 495);
+    await settle(tester);
+    shown(495);
+    relay('0x1111111111111111111111111111111111111111', 73);
+    await settle(tester);
+    shown(73);
+    expect(chain.raw, isEmpty);
     await done(tester);
   });
 

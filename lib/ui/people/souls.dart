@@ -196,13 +196,8 @@ class _SoulFlameState extends State<SoulFlame> with SingleTickerProviderStateMix
 /// 1234 as "1,234", 12 500 as "12.5k".
 String soulsCount(int n) => core.stardustCount(n);
 
-/// An unlinked token balance is visible after Wallet reads it. Sending
-/// continues to use only the amount confirmed by the account.
-int get _displayCount {
-  final me = Me.instance;
-  if (me.chain?.wallet == null && me.souls == 0) return Wallet.instance.ownStardust ?? 0;
-  return me.walletStardust;
-}
+/// A live same-wallet total is for display only. The relay still confirms spending.
+int get _displayCount => Wallet.instance.displayStardust;
 
 /// The count of souls with its flame, round like the top bar's other buttons, beside Share feedback. A press says
 /// what souls are. Souls given while the app is open are said as they come.
@@ -222,10 +217,30 @@ class SoulsChip extends StatefulWidget {
   State<SoulsChip> createState() => _SoulsChipState();
 }
 
-class _SoulsChipState extends State<SoulsChip> {
+class _SoulsChipState extends State<SoulsChip> with WidgetsBindingObserver {
+  Timer? _refresh;
+
+  // A regional hub has no account-relay socket for transfer notifications.
+  // The core coalesces account reads and limits them to one per minute.
+  void _sync() {
+    if (!mounted || Me.instance.chain?.wallet == null ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        !TickerMode.valuesOf(context).enabled) {
+      return;
+    }
+    if (Me.instance.soulsElsewhere) Me.instance.askSouls();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _sync();
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh = Timer.periodic(const Duration(minutes: 1), (_) => _sync());
     Me.instance.gifts.addListener(_gift);
     // Any that came before this was drawn (at the hello, as the app opened).
     WidgetsBinding.instance.addPostFrameCallback((_) => _gift());
@@ -233,6 +248,8 @@ class _SoulsChipState extends State<SoulsChip> {
 
   @override
   void dispose() {
+    _refresh?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     Me.instance.gifts.removeListener(_gift);
     super.dispose();
   }
@@ -425,7 +442,7 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
                 // wallet to be linked.
                 if (Me.instance.chain case final chain?) ...[
                   SizedBox(height: t.space(3)),
-                  ChainStardustCard(chain: chain),
+                  ChainStardustCard(chain: chain, displayBalance: n),
                 ],
                 // Shown but not theirs yet.
                 if (Me.instance.locked case final locked?) ...[

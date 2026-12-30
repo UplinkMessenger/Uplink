@@ -181,6 +181,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   final _scroll = ScrollController();
   final _timeline = WalletTimeline();
   WalletRecents? _recent;
+  Timer? _stardustRefresh;
 
   /// Withdraw's form, coins to an address pasted in: what is sent, where to and how much; and the last transfer that went,
   /// for its explorer link.
@@ -199,10 +200,21 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     Me.instance.addListener(walletChanged);
     Buddies.instance.addListener(walletChanged);
     wallet.book.addListener(walletChanged);
+    // Also cover direct transfers to unlinked wallets and missed relay
+    // events. Only the foreground wallet reads, never a hidden account.
+    _stardustRefresh = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted || sending || _private || !_mainnet || widget.ledger != null ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          !TickerMode.valuesOf(context).enabled || ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      setState(refreshStardustBalance);
+    });
   }
 
   @override
   void dispose() {
+    _stardustRefresh?.cancel();
     wallet.book.removeListener(walletChanged);
     Buddies.instance.removeListener(walletChanged);
     Me.instance.removeListener(walletChanged);
@@ -219,7 +231,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     if (state == AppLifecycleState.resumed &&
         mounted &&
         !sending &&
-        const {WalletPlace.overview, WalletPlace.balances, WalletPlace.activity}.contains(_place)) {
+        _mainnet) {
       // Re-entering the page asks the timeline for the current range. It
       // coalesces reads, including short trips to another app.
       setState(clearBalances);
@@ -231,6 +243,9 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     if (p == _place || !_visiblePlaces.contains(p)) return;
     _pasteRevision++;
     setState(() {
+      if (!sending && (p == WalletPlace.send || p == WalletPlace.withdraw || p == WalletPlace.stardust)) {
+        refreshStardustBalance();
+      }
       _place = p;
       _startBulk = p == WalletPlace.usernames && bulk;
     });
@@ -751,9 +766,17 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   // Without a link use the same address-scoped token read as Wallet settings.
   bool get _unlinked => widget.ledger == null && _mainnet && Me.instance.chain?.wallet == null;
   int? get _stardustAmount {
-    if (!_unlinked) return Me.instance.walletStardust;
-    final units = balanceFor(WalletAsset.stardust).held;
-    return units == null ? null : wholeStardust(units);
+    final me = Me.instance;
+    final here = _liveAddress;
+    final linked = me.chain?.wallet;
+    if (widget.ledger != null || !_mainnet || here == null ||
+        (linked != null && !sameAddress(linked, here))) {
+      return me.walletStardust;
+    }
+    final result = balanceFor(WalletAsset.stardust);
+    if (linked != null) return wallet.displayStardust;
+    final units = result.held;
+    return units == null ? wallet.ownStardust : wholeStardust(units);
   }
 
   /// What is locked: shown, not spendable yet (LockedSoulsCard), and what waits on chain for a wallet to be linked.
@@ -1714,14 +1737,14 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                 FittedBox(fit:BoxFit.scaleDown,child:_figure(t, _stardustCount, '', size: t.fontSize('3xl'), key: const ValueKey('wallet-home-stardust-count'), ink: gold)),
                 if (_unlinked)
                   Text('No wallet is linked to your account yet.'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))
-                else if (me.souls < me.walletStardust)
+                else if (me.souls < (_stardustAmount ?? 0))
                   Text('{n} available to spend'.tf({'n': groupedCoins(BigInt.from(me.souls), places: 0)}), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
               ]),
             ),
           ]),
         ]),
       ),
-      if (StardustChain.current(me.chain) case final chain?) ...[_gap, ChainStardustCard(chain: chain)]
+      if (StardustChain.current(me.chain) case final chain?) ...[_gap, ChainStardustCard(chain: chain, displayBalance: _stardustAmount)]
       else ...[_gap, launchOffer()],
       _gap,
       _card(

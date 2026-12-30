@@ -17,6 +17,7 @@ import '../account/account.dart';
 import '../app_core.dart';
 import '../app_state.dart';
 import '../friends/friends.dart';
+import '../me/me.dart' show Me;
 import '../net/hub_link.dart';
 import '../net/net.dart' show Net;
 import '../platform_info.dart';
@@ -398,11 +399,28 @@ class Wallet extends ChangeNotifier {
 
   // Coins.
 
-  // A direct token read is useful before the built-in wallet links. Keep it
-  // only in memory, scoped to this key. Never use it to authorize spending.
+  // Display reads never modify the count available for shop purchases.
+  // A different link or a new relay balance supersedes an earlier read.
   int _tokenRead = 0;
-  ({int generation, int count})? _ownToken;
-  int? get ownStardust => usingOwn && _ownToken?.generation == _ownReads ? _ownToken?.count : null;
+  ({int generation, int count, int source})? _ownToken;
+
+  int? get ownStardust {
+    final token = _ownToken;
+    if (!usingOwn || token == null || token.generation != _ownReads || token.source != Me.instance.stardustRevision) return null;
+    return token.count;
+  }
+
+  /// Wallet, the title bar and the Stardust sheet share one display total.
+  /// A separately linked address always keeps its own account balance.
+  int get displayStardust {
+    final me = Me.instance;
+    final linked = me.chain?.wallet;
+    final here = own?.address;
+    if ((linked == null && me.souls == 0) || (linked != null && here != null && sameAddress(linked, here))) {
+      return ownStardust ?? me.walletStardust;
+    }
+    return me.walletStardust;
+  }
 
   /// What this account's address holds of [chain]'s own coin, or of [asset] where it is given; null where there is no
   /// address there, or the chain couldn't be asked.
@@ -411,6 +429,7 @@ class Wallet extends ChangeNotifier {
     if (coin == null) return null;
     final local = asset == WalletAsset.stardust && chain == WalletChain.monad && usingOwn && own != null;
     final request = local ? ++_tokenRead : null;
+    final source = local ? Me.instance.stardustRevision : null;
     final generation = _ownReads;
     BigInt? value;
     try {
@@ -418,10 +437,17 @@ class Wallet extends ChangeNotifier {
     } on MoneyFault {
       value = null;
     }
-    if (request == _tokenRead && generation == _ownReads && usingOwn) {
+    if (source != null && request == _tokenRead && generation == _ownReads && usingOwn && source == Me.instance.stardustRevision) {
       final before = ownStardust;
-      _ownToken = value == null ? null : (generation: generation, count: wholeStardust(value));
-      if (before != ownStardust) notifyListeners();
+      final count = value == null ? null : wholeStardust(value);
+      _ownToken = count == null ? null : (generation: generation, count: count, source: source);
+      if (before != count) {
+        final linked = Me.instance.chain;
+        if (count != null && linked?.wallet?.toLowerCase() == own?.address.toLowerCase() && count != linked?.balance) {
+          Me.instance.askSouls();
+        }
+        notifyListeners();
+      }
     }
     return value;
   }

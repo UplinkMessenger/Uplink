@@ -247,12 +247,15 @@ void main() {
   testWidgets('the selected deposit network supplies the QR address, clipboard and explorer', (t) async {
     await show(t, WalletPlace.overview, phone: true);
     await use(t, 'action-deposit');
-    await use(t, 'chip-balances');
-    await use(t, 'chip-deposit');
+    await use(t, 'place-balances');
+    await use(t, 'place-deposit');
     expect(t.widget<Text>(control('address')).data, _first);
     expect(control('deposit-chains'), findsNothing);
     await use(t, 'deposit-copy');
     expect(copied, [_first]);
+    // On a phone the copy confirmation covers the explorer until it fades.
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
     await use(t, 'deposit-explorer');
     expect(opened, [WalletChain.monad.addressPage(_first)]);
     await close(t);
