@@ -4,17 +4,17 @@ Relay rewards ("Run a relay, earn Stardust") paid on one relay's word: Uplink's 
 every ten minutes and paid what it counted. Nobody else could check a payout, and the only thing standing between a
 keeper and Stardust was that one relay's view. This page is the design that replaces that word with many: every
 official relay watches every claimed relay, signs what it saw each day, and the day goes on Monad, where anyone can
-hold a payout to it. Written 12 December 2026 for the feedback board's GMFB-160. **Live on Monad's testnet
-since 13 December 2026** ([the record](https://github.com/UplinkMessenger/contracts/blob/main/deployments/monad-testnet.json), `relayProofs`), and in the app since 0.13.67.
+hold a payout to it. Written 12 December 2026 for the feedback board's GMFB-160. The [first deployment](https://github.com/UplinkMessenger/contracts/blob/main/deployments/monad-testnet.json)
+was on 13 December 2026. The [mainnet cutover](#9-mainnet-cutover) keeps that history available on Monad chain 143.
 
 | Where | What |
 | --- | --- |
 | `src/RelayProofs.sol` in [UplinkMessenger/contracts](https://github.com/UplinkMessenger/contracts) | The contract: watchers, the keeper, the quorum, one post a day, and the views anyone checks with |
-| `test/RelayProofs.t.sol` there | Its Foundry tests (17), the first held to the bytes the relay's own code makes |
+| `test/RelayProofs.t.sol` there | Its Foundry tests, the first held to the bytes the relay's own code makes |
 | relay `services/relay/lib/relay_proofs.dart` | The watcher, the keeper, the hashing and signing, the check, the `/proofs` answers, the settings |
 | relay `services/relay/lib/rewards.dart` | Pays a day only once its watchers are known, and only relays a quorum saw up |
 | relay `services/relay/tool/proofs_check.dart` | Anyone's check of a day against the chain |
-| relay `services/relay/test/relay_proofs_test.dart` | The relay's tests (15), held to the contract's vector |
+| relay `services/relay/test/relay_proofs_test.dart` | The relay's tests, held to the contract's vector |
 | `lib/net/relay_rewards.dart`, `lib/ui/network/community_relays.dart` | The app shows the quorum and how many relays saw each relay up |
 
 ## 1. What was there
@@ -122,10 +122,11 @@ Stardust v2's payer). The contract names its payer address as the only one that 
    paid, the day waits, unsent, with `blocked` saying why, until the quorum allows it or the seven days pass. A day the
    chain already holds with *another* payouts' root is said on stderr and never posted over.
 
-Where the watchers can't be had for six days (the chain down, say) the day closes paying nothing, so it can still be
-posted inside the contract's seven. Where `GHOST_PROOFS=1` is set but the keeper can't start (no payer, no watchers
-listed, or the proofs settings don't read: the contract not an address, the list not https) the relay says so at start, and every day closes paying nothing, saying so, until it is fixed or
-`GHOST_PROOFS` is taken out: on, it never pays on its own count alone (review L4).
+Mainnet startup requires the keeper when relay rewards are enabled. Both RPCs must agree on the deployment,
+the owner and keeper, the import commitment and posting floor. Unreadable accounting data stops startup.
+A missing posting floor defers credits. An already closed or posted day leaves prior totals intact. If fewer
+than a quorum answer, the keeper waits up to six days before closing at zero so it can still post within seven.
+Queued days settle oldest first.
 
 ## 5. What a checker does
 
@@ -211,48 +212,66 @@ Never published: who keeps a relay (their Uplink id), who the people carried for
 ## 8. What it costs
 
 `postDay` for 20 watchers is about 421,000 gas (Foundry's gas report, Ethereum's schedule); the relay gives it
-`120,000 + 30,000 a watcher` (720,000 for 20), and Monad bills the limit. That is one transaction a day from the payer,
-which already pays mints and spends; at the payer's ceiling of 500 gwei the most a day could ever cost is 0.36 MON, and
-at the testnet's usual price far less. Watchers send nothing to the chain.
+`120,000 + 30,000 a watcher` (720,000 for 20), and Monad bills the limit. The same payer submits
+the daily proof and Stardust transactions. At 500 gwei a 720,000 gas post costs 0.36 MON. Watchers send nothing
+to the chain.
 
 Each watcher makes one small https request per claimed relay every ten minutes, as the main relay already does.
 
-## 9. How it was rolled out
+## 9. Mainnet cutover
 
-The steps as written on 12 December 2026, before the deploy of the 13th:
+This plan covers the 30 December 2026 UTC cutover. The contract enforces the date. If the day changes, the source
+advances, or the deployer nonce changes, stop and reconcile the snapshot, contract and relay configuration before
+signing anything.
 
-1. **A security review of `RelayProofs.sol` by another session**, before any deploy (the rule for contract changes),
-   and of the relay's `relay_proofs.dart` and the `rewards.dart` change with it.
-2. **Merge** the relay branch `gmfb-160-relay-proofs` into relay main and this branch into Uplink main. The
-   GMFB-158 session may touch `rewards.dart` too: whichever lands second merges by hand.
-3. **Choose the quorum.** Proposed: **5** of the 20 (a quarter; a relay in a region some watchers can't reach still
-   clears it). The least the contract allows is 2.
-4. **Make the watchers' keys and learn their addresses.** The watcher signs for one contract address, so it must be
-   known first. Either:
-   - *the same day* (proposed): work out the address the deploy will create (`cast compute-address <deployer>
-     --nonce <its next nonce>`), set on all 20 relays `GHOST_PROOFS_CONTRACT=<that address>` and `GHOST_PROOFS_WATCH=1`
-     with the relay build deployed (step 6), restart, and read each one's address from `GET /proofs` (or the start
-     line "a relay-proofs watcher, signing as 0x…"); then deploy with those 20 as the constructor's watchers, watchers
-     from that day. If the deployer's nonce moves before the deploy, the address differs and the env is set again; or
-   - *a week later*: deploy with no watchers, then set the env, then `proposeWatcher` each address: watchers from the
-     eighth day.
-5. **Deploy `RelayProofs` on Monad testnet** with owner = the owner of the other contracts, keeper = the payer
-   (`0xb53c…6528`), the quorum, and the watchers, by `script/DeployProofs.s.sol` (its head says how); record it in its `deployments/monad-testnet.json`
-   and verify it on Sourcify. Testnet only.
-6. **The relays.** Before deploying, check nothing live is unmerged (the relay audit's rule). Deploy relay main to all
-   20, env edited in place, never `deploy-relay --env`:
-   - the 19: `GHOST_PROOFS_CONTRACT=<address>`, `GHOST_PROOFS_WATCH=1`;
-   - uplink-main: the same, plus `GHOST_PROOFS=1` and `GHOST_PROOFS_WATCHERS=<the 19 hosts, commas between>`
-     (e.g. `ewr.deepspaceshipping.co,fra.deepspaceshipping.co,…`). It keeps its own `GHOST_REWARDS=1` and v2's payer.
-   `tool/release/deploy-relay.mjs`'s list of names doesn't have these, as it doesn't have the other Stardust settings: they are
-   added on the machines, not through `--env`.
-7. **The first day.** After the first UTC midnight plus an hour: `GET https://deepspaceshipping.co/proofs` lists the
-   day, then `dart run services/relay/tool/proofs_check.dart <day> --watchers <the 19 hosts>` should say "Everything holds". Check the
-   transaction's receipt. The payer has about 1 MON: top it up from the faucet.
-8. **The app.** The screen change rides the next release; older apps simply don't show the new lines.
+| Setting | Expected value |
+| --- | --- |
+| Network | Monad mainnet, chain 143 |
+| Expected contract at deployer nonce 10 | `0x18528DedcCB83E73A4019F89671904675cd14E78` |
+| Owner | The existing username Safe `0x39fe23CbFaB7DF7Df07940749596Dc210BAE6D06` |
+| Keeper | Stardust payer `0xE960525a3073300df4918Dc6883EffF60aE99B0d` |
+| Archive | [Public manifest](https://github.com/UplinkMessenger/contracts/blob/main/deployments/relay-proofs-import.json), source block 92499881 |
+| Imported UTC days | 20800 through 20816, 13–29 December, 17 records |
+| First new UTC day | 20817, 30 December |
+| Watchers | 20 original identities, quorum 5 |
 
-Turning it off: remove `GHOST_PROOFS=1` on uplink-main and restart. Days set aside but not yet paid are then paid on its
-own count at the next close, as before.
+### Before signing
+
+1. Back up the keeper's `rewards.json` and `proofs/`, and every watcher's `proofs/`, with their permissions and
+   access controls intact. Keep keys on their own machines. Save the public `GET /proofs` responses and compare
+   each watcher address with the manifest. Check for all 20 unique addresses and all 17 keeper day files.
+2. In the contracts repo run `forge test --offline --match-path 'test/RelayProofs*.t.sol'` and
+   `python3 tool/relay_proofs_plan.py --estimate`. The read-only tool checks two source providers, all 20
+   initial watcher intervals, all 17 day records and their joint commitment. It simulates the constructor with
+   two mainnet providers. The estimate at preparation was 4,385,658 gas.
+3. Stop the old keeper's posting before it closes another UTC day. Verify the source still ends at 20816.
+   Deploy `RelayProofsMainnet` with the manifest's ordered `watchers` and `days` arrays using the approved local
+   deployer. The constructor saves the original roots, counts, totals, posting times and watcher start days.
+   It emits one import event. No earned balances, held credits or historical rewards should be issued again.
+4. Wait for finality and verify the deployed runtime, address, Safe, payer, quorum and empty pending roles.
+   Run the plan's `verify_contract` checks against both providers. They compare every watcher interval and
+   every imported day, including `lastDay() == 20816`. Do not start the keeper if any check differs.
+
+### Switch the 20 relays before 31 December 00:00 UTC
+
+1. Keep the existing `proofs/watcher.key`, `proofs/watch-today.json`, prior watch files, reward records and
+   keeper day files in place. On all 20 set `GHOST_PROOFS_CHAIN=143`, `GHOST_PROOFS_WATCH=1` and
+   `GHOST_PROOFS_CONTRACT=0x18528dedccb83e73a4019f89671904675cd14e78`. Preserve any existing HTTPS list URL.
+   Restart the 19 followers first. The original watcher binary can change the signing domain via these
+   settings. Upgrade it to preserve imported watch files beyond the usual retention period.
+2. On uplink-main use the new keeper build, `GHOST_PROOFS=1`, `GHOST_REWARDS=1`, the original 19 hosts in
+   `GHOST_PROOFS_WATCHERS` and the mainnet Stardust configuration. Remove the old proof payer setting. The
+   keeper shares Stardust's serialized transaction queue. Followers only sign observations and need no gas.
+   Run the staged ledger check in `services/relay/tool/stardust_mainnet_check.dart` before starting.
+3. Recheck `GET /proofs` on every relay. The chain and contract should match the table and each watcher
+   address must match the one recorded before the restart. On the keeper check all historical dates remain.
+   In `services/relay`, run `dart run tool/proofs_check.dart 2026-12-29` and repeat for the older days.
+   The checker reads all roots on mainnet. It verifies signatures dated 13–29 December with the original
+   domain on chain 10143. New signatures must use chain 143 and the new contract.
+4. After 31 December 00:20 UTC and the next settlement cycle, confirm the first new day posted once.
+   Run `dart run tool/proofs_check.dart 2026-12-30 --pool 5000 --watchers <the-19-hosts>`. Check the
+   receipt, the quorum, and the retained reward totals. If anything differs, stop posting and investigate
+   against the saved evidence. Never restart an old payer or replay a restored queue on another chain.
 
 ## 10. Not in this change
 
