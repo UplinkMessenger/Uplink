@@ -1028,8 +1028,6 @@ class _SignInScreenState extends State<SignInScreen> {
       if (!mounted) return;
       if (step?.problem == 'credentials') {
         _backToCredentials();
-      } else if (_enteringCode && !texting) {
-        _code.selection = TextSelection(baseOffset: 0, extentOffset: _code.text.length);
       }
       setState(() => _problem = e is AccountNotFound ? noAccountWords(Net.instance.hubUrl) : e is AccountError ? e.message : 'That did not work. Try again.'.t);
     } finally {
@@ -1206,6 +1204,7 @@ class _SignInScreenState extends State<SignInScreen> {
     }
     if (_needsCode) {
       final sent = _sentTo;
+      final digits = VerificationCode.smsDigits;
       return page([
         if (!_enteringCode) ...[
           hint('Enter the phone number linked to your account. We’ll text you a verification code.'.t),
@@ -1233,6 +1232,7 @@ class _SignInScreenState extends State<SignInScreen> {
           _gap(context, 5),
           VerificationCode(
             controller: _code,
+            digits: digits,
             busy: busy,
             invalid: _problem != null && !_texting,
             onSubmit: _withPassword,
@@ -1242,15 +1242,17 @@ class _SignInScreenState extends State<SignInScreen> {
           ),
           ...problem,
           _gap(context, 5),
-          ValueListenableBuilder(
-            valueListenable: _code,
-            builder: (context, value, _) => PairButton(
-              label: busy && !_texting ? 'Signing in…'.t : 'Verify and sign in'.t,
-              icon: Lucide.arrowRight,
-              onPressed: busy || value.text.length < VerificationCode.minDigits ? null : _withPassword,
+          if (digits == null) ...[
+            ValueListenableBuilder(
+              valueListenable: _code,
+              builder: (context, value, _) => PairButton(
+                label: busy && !_texting ? 'Signing in…'.t : 'Verify and sign in'.t,
+                icon: Lucide.arrowRight,
+                onPressed: busy || value.text.length < VerificationCode.minDigits ? null : _withPassword,
+              ),
             ),
-          ),
-          _gap(context, 2),
+            _gap(context, 2),
+          ],
           Wrap(alignment: WrapAlignment.spaceBetween, spacing: 16, children: [
             SignalLink(label: busy && _texting ? 'Sending…'.t : 'Resend code'.t, onPressed: busy ? null : _automatic ? () => _withPassword(resend: true) : _text),
             if (!_automatic) SignalLink(

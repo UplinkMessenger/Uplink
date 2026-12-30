@@ -98,7 +98,8 @@ class Device implements AccountPort, AccountRelay, AccountProfiles {
   @override
   Future<void> identityImport(List<int> scalar, List<int> public) async {
     keys = NetKeys.fromScalar(scalar);
-    expect(keys.public, public);
+    // Automatic verification can call this port while enterText is still active.
+    expectSync(keys.public, public);
   }
 
   @override

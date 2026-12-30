@@ -15,6 +15,7 @@ import '../../files/file_kinds.dart' show FileKind;
 import '../../files/file_platform.dart' show FilePlatform;
 import '../../inbox/chat_links.dart' show ChatLinks;
 import '../people/blocking.dart';
+import '../account/verification_code.dart';
 import '../../chat/composer_handoff.dart';
 import '../../analytics/analytics.dart';
 import '../../app/app_seen.dart';
@@ -2163,6 +2164,8 @@ class TelegramSignInScreen extends StatefulWidget implements UsagePage {
 class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
   final _field = TextEditingController();
   InboxStep _shown = InboxStep.none;
+  int? _shownDigits;
+  bool _editingCode = false;
   bool _busy = false;
 
   // On a computer paired with a phone signed in to Telegram, the phone signs it in: the phone's own session approves
@@ -2260,8 +2263,11 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
   void _changed() {
     final n = widget.network;
     final view = _view;
-    if (view.update) {
+    final digits = n.step == InboxStep.code ? n.codeDigits : null;
+    if (view.update || digits != _shownDigits) {
       _shown = n.step;
+      _shownDigits = digits;
+      _editingCode = false;
       _field.clear();
       _askCode();
     }
@@ -2284,19 +2290,25 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
   Future<void> _go() async {
     final n = widget.network;
     final v = _field.text;
-    if (v.trim().isEmpty) return;
-    setState(() => _busy = true);
-    switch (InboxStep.values.byName(_view.field)) {
-      case InboxStep.phone:
-        await n.sendPhone(v);
-      case InboxStep.code:
-        await n.sendCode(v);
-      case InboxStep.password:
-        await n.sendPassword(v);
-      default:
-        break;
+    if (_busy || v.trim().isEmpty) return;
+    setState(() {
+      _busy = true;
+      _editingCode = false;
+    });
+    try {
+      switch (InboxStep.values.byName(_view.field)) {
+        case InboxStep.phone:
+          await n.sendPhone(v);
+        case InboxStep.code:
+          await n.sendCode(v);
+        case InboxStep.password:
+          await n.sendPassword(v);
+        default:
+          break;
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    if (mounted) setState(() => _busy = false);
   }
 
   @override
@@ -2309,9 +2321,11 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
         // As it was last, while the window goes once signed in.
         final view = _view;
         final step = InboxStep.values.byName(view.step);
+        final digits = step == InboxStep.code ? n.codeDigits : null;
+        final error = step == InboxStep.code && _editingCode ? null : n.error;
         final (title, about, placeholder, type, action) = switch (step) {
           InboxStep.phone || InboxStep.elsewhere => ('Your phone number', 'The number of your Telegram account, with its country code. Telegram sends a code to your Telegram app, or texts it.', '+1 555 010 0199', GlacierInputType.tel, 'Send the code'),
-          InboxStep.code => ('The code', 'Telegram sent a code to ${n.codeWhere ?? 'you'}.', '12345', GlacierInputType.number, 'Sign in'),
+          InboxStep.code => ('The code', 'Telegram sent a code to ${n.codeWhere ?? 'you'}.', 'The code', GlacierInputType.text, 'Sign in'),
           InboxStep.password => ('Your password', 'This account has a two-step password${n.passwordHint == null ? '' : ' (hint: ${n.passwordHint})'}.', 'Password', GlacierInputType.password, 'Sign in'),
           _ => ('', '', '', GlacierInputType.text, ''),
         };
@@ -2366,10 +2380,30 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
                   key: ValueKey(step == InboxStep.elsewhere ? InboxStep.phone : step),
                   title: view.phone ? 'Or with your number' : title,
                   description: Text(about),
-                  footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
+                  footer: error == null ? null : Text(error, style: TextStyle(color: t.danger)),
                   children: [
-                    SettingRowBox(child: GlacierInput(controller: _field, type: type, placeholder: placeholder, ariaLabel: title, autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md, onSubmitted: (_) => _go())),
-                    SettingRow(icon: _icon(first ? Lucide.messageSquare : Lucide.arrowRight), label: _busy ? 'One moment…' : action, disabled: _busy, onPress: _go),
+                    if (digits != null)
+                      SettingRowBox(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: VerificationCode(
+                            controller: _field,
+                            label: 'Verification code'.t,
+                            style: CodeStyle.connected,
+                            digits: digits,
+                            busy: _busy,
+                            invalid: error != null,
+                            onSubmit: _go,
+                            onChanged: () {
+                              if (error != null) setState(() => _editingCode = true);
+                            },
+                          ),
+                        ),
+                      )
+                    else ...[
+                      SettingRowBox(child: GlacierInput(controller: _field, type: type, placeholder: placeholder, ariaLabel: title, autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md, onSubmitted: (_) => _go())),
+                      SettingRow(icon: _icon(first ? Lucide.messageSquare : Lucide.arrowRight), label: _busy ? 'One moment…' : action, disabled: _busy, onPress: _go),
+                    ],
                   ],
                 ),
               if (_canScan && first) ...[

@@ -236,7 +236,8 @@ void main() {
     await enter(tester, '+15550100198', submit: true);
     phone.release();
     await settle(tester);
-    expect(find.text('Check the code'), findsOneWidget);
+    expect(find.byKey(const ValueKey('otp-digit-5')), findsOneWidget);
+    expect(find.text('Check the code'), findsNothing);
     expect(requests.where((r) => r['dir'] == 'code'), isEmpty);
     expect(me.number, isNull);
     // A fresh arrival for the current request is processed normally.
@@ -291,8 +292,10 @@ void main() {
     me.asking = server;
     await enter(tester, number, submit: true);
     await enter(tester, '23456', submit: true);
+    expect(me.number, isNull);
+    await enter(tester, '234567');
     expect(me.number, number);
-    expect(requests.last, {'dir': 'code', 'p': 'phone', 'handle': number, 'code': '23456'});
+    expect(requests.last, {'dir': 'code', 'p': 'phone', 'handle': number, 'code': '234567'});
     await tester.pump(const Duration(seconds: 4));
     await selectText(tester, 'Number');
     await selectText(tester, 'Copy number');

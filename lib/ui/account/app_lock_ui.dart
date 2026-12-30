@@ -19,6 +19,7 @@ import '../../sms.dart';
 import '../../voice/channels.dart';
 import '../common/common.dart';
 import 'computers.dart' show PairButton;
+import 'verification_code.dart';
 import '../../desktop/ui/qr.dart';
 import '../../desktop/ui/windows_caption.dart';
 import '../../me/me.dart';
@@ -154,7 +155,11 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
         Positioned.fill(
           child: _Cover(
             locked: locked,
-            child: _later || _checking != null ? ColoredBox(color: context.tokens.color('glacier-bg').withValues(alpha: 1)) : AppLockScreen(lock: _lock, dragStrip: widget.dragStrip),
+            // The lock sits above the app navigator. Keep the code field's
+            // paste menu inside the lock as well.
+            child: _later || _checking != null
+                ? ColoredBox(color: context.tokens.color('glacier-bg').withValues(alpha: 1))
+                : Overlay.wrap(child: AppLockScreen(lock: _lock, dragStrip: widget.dragStrip)),
           ),
         ),
       ],
@@ -468,6 +473,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
 
   /// On the second step: the security key asked for, else the authenticator's code.
   bool _useKey = false;
+  final _authenticator = TextEditingController();
 
   @override
   void initState() {
@@ -484,6 +490,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
   @override
   void dispose() {
     _tick?.cancel();
+    _authenticator.dispose();
     super.dispose();
   }
 
@@ -551,13 +558,13 @@ class _AppLockScreenState extends State<AppLockScreen> {
     _watchWait();
   }
 
-  Future<void> _code(String code) async {
-    if (_busy) return;
+  Future<void> _code() async {
+    if (_busy || widget.lock.wait > Duration.zero) return;
     setState(() {
       _busy = true;
       _wrong = false;
     });
-    final right = await widget.lock.unlockWithCode(code);
+    final right = await widget.lock.unlockWithCode(_authenticator.text);
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -602,6 +609,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
         label: 'Uplink is locked',
         child: Stack(children: [
           Positioned.fill(
+            bottom: widget.lock.second ? MediaQuery.viewInsetsOf(context).bottom : 0,
             child: LayoutBuilder(
               builder: (context, box) => SingleChildScrollView(
                 padding: EdgeInsetsDirectional.fromSTEB(t.space(6), pad.top + t.space(6), t.space(6), pad.bottom + t.space(6)),
@@ -717,7 +725,19 @@ class _AppLockScreenState extends State<AppLockScreen> {
           child: PairButton(key: const ValueKey('lock-key-again'), label: 'Try again'.t, icon: Lucide.rotateCcw, onPressed: !_busy && !waiting && lock.canKey ? () => unawaited(_key()) : null),
         )
       else
-        PinPad(key: const ValueKey('lock-code-pad'), digits: 6, enabled: !_busy && !waiting, wrong: _wrong, asks: true, onSubmit: _code),
+        VerificationCode(
+          key: const ValueKey('lock-code-pad'),
+          controller: _authenticator,
+          label: 'Verification code'.t,
+          style: CodeStyle.private,
+          digits: 6,
+          busy: _busy || waiting,
+          invalid: _wrong,
+          onChanged: () {
+            if (_wrong) setState(() => _wrong = false);
+          },
+          onSubmit: _code,
+        ),
       if (both) ...[
         SizedBox(height: t.space(3)),
         SizedBox(
@@ -731,6 +751,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
                 ? null
                 : () {
                     setState(() {
+                      _authenticator.clear();
                       _useKey = !useKey;
                       _wrong = false;
                     });
@@ -1294,14 +1315,22 @@ class _AuthenticatorSetupScreenState extends State<AuthenticatorSetupScreen> {
   bool _busy = false;
   String? _problem;
 
-  Future<void> _typed(String code) async {
+  final _authenticator = TextEditingController();
+
+  @override
+  void dispose() {
+    _authenticator.dispose();
+    super.dispose();
+  }
+
+  Future<void> _typed() async {
     if (_busy) return;
     setState(() {
       _busy = true;
       _problem = null;
     });
     try {
-      if (await widget.lock.turnOnCode(_secret, code)) {
+      if (await widget.lock.turnOnCode(_secret, _authenticator.text)) {
         if (mounted) {
           toast(context, 'Your authenticator app is set up'.t);
           Navigator.of(context).maybePop();
@@ -1355,7 +1384,19 @@ class _AuthenticatorSetupScreenState extends State<AuthenticatorSetupScreen> {
                 style: pageText(t, t.fontSize('md'), color: _problem != null ? t.danger : t.color('app-ink'), height: 1.4),
               ),
               SizedBox(height: t.space(4)),
-              PinPad(digits: 6, enabled: !_busy, onSubmit: _typed, submitLabel: 'Turn on'.t, submitIcon: Lucide.check),
+              VerificationCode(
+                controller: _authenticator,
+                label: 'Verification code'.t,
+                digits: 6,
+                // Leave the QR code visible until the phone user opens the keyboard.
+                autofocus: widget.lock.desktop,
+                busy: _busy,
+                invalid: _problem != null,
+                onChanged: () {
+                  if (_problem != null) setState(() => _problem = null);
+                },
+                onSubmit: _typed,
+              ),
             ]),
           ),
         ),

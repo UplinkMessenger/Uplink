@@ -46,6 +46,8 @@ class _Phone implements SmsCalls {
 
 class _Telegram extends Telegram {
   @override
+  int? codeDigits;
+  @override
   InboxStep step = InboxStep.none;
   @override
   InboxState state = InboxState.signingIn;
@@ -273,7 +275,7 @@ void main() {
   }
 
   testWidgets('Telegram clears each field between number, code and password, then returns to Settings', (t) async {
-    final n = _Telegram();
+    final n = _Telegram()..codeDigits = 5;
     await launch(t, n);
     expect(find.byType(TelegramSignInScreen), findsOneWidget);
     n.advance(InboxStep.phone);
@@ -284,17 +286,40 @@ void main() {
     await press(t, 'Send the code');
     expect(n.fields, isEmpty);
     for (final (value, action) in [('+15550100199', 'Send the code'), ('12345', 'Sign in'), ('sample', 'Sign in')]) {
-      await t.enterText(field, value);
       if (value == '12345') {
-        await t.testTextInput.receiveAction(TextInputAction.done);
+        expect(find.byKey(const ValueKey('otp-digit-4')), findsOneWidget);
+        expect(find.byKey(const ValueKey('otp-digit-5')), findsNothing);
+        await t.enterText(field, '1234');
+        await settle(t);
+        expect(n.fields, ['+15550100199']);
+        await t.enterText(field, value);
         await settle(t);
       } else {
+        await t.enterText(field, value);
         await press(t, action);
       }
       if (n.state != InboxState.ready) expect(t.widget<EditableText>(field).controller.text, isEmpty);
     }
     expect(n.fields, ['+15550100199', '12345', 'sample']);
     expect(find.byType(TelegramSignInScreen), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('Telegram clears a replaced challenge and accepts a phrase with manual submission', (t) async {
+    final n = _Telegram()..codeDigits = 5;
+    await launch(t, n);
+    n.advance(InboxStep.code);
+    await settle(t);
+    final field = find.byType(EditableText);
+    await t.enterText(field, '1234');
+    n.codeDigits = null;
+    n.advance(InboxStep.code);
+    await settle(t);
+    expect(t.widget<EditableText>(field).controller.text, isEmpty);
+    await t.enterText(field, 'a sample phrase');
+    expect(n.fields, isEmpty);
+    await press(t, 'Sign in');
+    expect(n.fields, ['a sample phrase']);
     await close(t);
   });
 

@@ -119,6 +119,7 @@ void main() {
 
     await press(tester, 'Text me a code');
     await arrive(tester, 9, text('Your Coinbase verification code is 771204. Do not share it.'));
+    await arrive(tester, 10, text('Your Uplink verification code is: 5522'));
     // Our own text from before the asking, seen again as its conversation changes: not this asking's.
     await arrive(tester, 7, text('Your Uplink verification code is: 111222', ago: const Duration(minutes: 5)));
     await arrive(tester, 4, text(ours, outgoing: true));
@@ -149,13 +150,16 @@ void main() {
   testWidgets('a wrong code says what the server said; the code can be sent again, and a changed number starts over', (tester) async {
     await open(tester);
     await press(tester, 'Text me a code');
-    await press(tester, 'Check the code');
-    expect(find.text('Type the code from the text.'), findsOneWidget);
+    expect(find.text('Check the code'), findsNothing);
+    await tester.enterText(find.byType(EditableText).at(1), '00000');
+    await settle(tester);
     expect(asked.length, 1);
 
     await tester.enterText(find.byType(EditableText).at(1), '000 000');
-    await press(tester, 'Check the code');
+    await settle(tester);
     expect(asked.last['code'], '000000');
+    await arrive(tester, 7, text('Your Uplink verification code is: 000000'));
+    expect(asked.where((a) => a['dir'] == 'code'), hasLength(1), reason: 'SMS detection must not repeat an autofilled attempt');
     expect(find.textContaining('That is not the code'), findsOneWidget);
     expect(Me.instance.number, isNull);
 

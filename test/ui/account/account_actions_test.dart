@@ -501,11 +501,11 @@ void main() {
     await tester.enterText(find.byType(EditableText), '123');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await settle(tester);
-    expect(find.text('Type the code from the text.'), findsOneWidget);
+    expect(find.text('Verify and sign in'), findsNothing);
     expect(session.logins, [('maya', false)]);
     expect(session.started, 0);
     await tester.enterText(find.byType(EditableText), '123456');
-    await selectText(tester, 'Verify and sign in');
+    await settle(tester);
     expect(session.started, 1);
   });
 

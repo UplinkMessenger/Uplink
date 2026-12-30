@@ -176,21 +176,19 @@ void main() {
       expect(find.byKey(ValueKey('otp-digit-$i')), findsOneWidget);
     }
     await h.again(tester, 'orbit-otp', dir: '../build/test-shots');
-    await type(tester, 0, '123');
-    await press(tester, 'Verify and sign in');
+    await type(tester, 0, '12345');
+    expect(shown('Verify and sign in'), isFalse);
     expect(fresh.restarts, 0);
     await type(tester, 0, '001 2-34');
     expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, '001234');
-    await h.again(tester, 'orbit-otp-filled', dir: '../build/test-shots');
-    await press(tester, 'Verify and sign in');
     await until(tester, () => find.textContaining('That is not the code').evaluate().isNotEmpty);
+    await h.again(tester, 'orbit-otp-filled', dir: '../build/test-shots');
     expect(fresh.restarts, 0);
     await press(tester, 'Resend code');
     await until(tester, () => texts.sent['+14155550100'] != first && shown('Resend code'));
     final code = texts.sent['+14155550100']!;
     expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, isEmpty);
     await type(tester, 0, code);
-    await press(tester, 'Verify and sign in');
     await until(tester, () => fresh.restarts == 1);
     expect(fresh.keys.id, phone.keys.id);
     await relaySaves(tester);
@@ -235,7 +233,6 @@ void main() {
     await press(tester, 'Text me a code');
     await until(tester, () => shown('Resend code'));
     await type(tester, 0, texts.sent['+14155550100']!);
-    await press(tester, 'Verify and sign in');
     await until(tester, () => shown("That password isn't right."));
     expect(find.byType(EditableText), findsNWidgets(2));
     expect(tester.widget<EditableText>(find.byType(EditableText).first).controller.text, 'maya');

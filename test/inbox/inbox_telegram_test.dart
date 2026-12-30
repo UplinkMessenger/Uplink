@@ -177,6 +177,7 @@ void main() {
     await settle();
     expect(tg.step, InboxStep.code);
     expect(tg.codeWhere, 'your Telegram app on another device');
+    expect(tg.codeDigits, 5);
 
     td.answer = (r) => {'@type': 'ok'};
     await tg.sendCode('12345');
@@ -184,6 +185,7 @@ void main() {
     await settle();
     expect(tg.step, InboxStep.password);
     expect(tg.passwordHint, 'dog');
+    expect(tg.codeDigits, isNull);
 
     td.answer = (r) => switch (r['@type']) {
           'getMe' => {'@type': 'user', 'id': 1, 'first_name': 'Matt', 'last_name': '', 'usernames': {'active_usernames': ['matt']}},

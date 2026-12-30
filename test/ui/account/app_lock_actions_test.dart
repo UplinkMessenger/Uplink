@@ -237,10 +237,12 @@ void main() {
     final fixture = _SecondStep();
     addTearDown(fixture.dispose);
     await mount(t, AuthenticatorSetupScreen(lock: fixture, who: 'Test device'));
-    t.widget<PinPad>(find.byType(PinPad)).onSubmit('000000');
+    final field = find.byType(EditableText);
+    await t.enterText(field, '000000');
     await settle(t);
     expect(find.text("That couldn't be kept on this device. Nothing changed."), findsOneWidget);
-    expect(t.widget<PinPad>(find.byType(PinPad)).enabled, isTrue);
+    expect(t.widget<EditableText>(field).readOnly, isFalse);
+    expect(t.widget<EditableText>(field).controller.selection, const TextSelection(baseOffset: 0, extentOffset: 6));
     expect(fixture.hasCode, isFalse);
     await close(t);
   });

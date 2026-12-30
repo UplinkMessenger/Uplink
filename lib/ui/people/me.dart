@@ -22,6 +22,7 @@ import '../../sms.dart';
 import '../../friends/buddies.dart';
 import '../../friends/handover.dart' show DeskHandover;
 import '../account/account_screens.dart';
+import '../account/verification_code.dart';
 import '../common/common.dart';
 import '../settings/settings_profile.dart';
 import 'profile.dart';
@@ -302,6 +303,9 @@ class _NumberScreenState extends State<NumberScreen> {
 
   /// A code that arrived before the server said it was sent: a text can be the quicker of the two.
   String? _early;
+
+  // Keyboard autofill and Android's SMS reader can report the same text.
+  String? _checked;
   String? _problem;
   bool _busy = false;
 
@@ -341,9 +345,10 @@ class _NumberScreenState extends State<NumberScreen> {
         since: since.millisecondsSinceEpoch, paired: Sms.paired,
         messages: [for (final m in newest) (body: m.body, outgoing: m.outgoing, at: m.date.millisecondsSinceEpoch)],
       );
-      if (code == null) return;
+      final digits = VerificationCode.smsDigits;
+      if (code == null || code == _checked || (digits != null && code.length != digits)) return;
       if (_sentTo == null || _busy) {
-        _early = code;
+        if (_checked == null) _early = code;
       } else {
         _code.text = code;
         await _check();
@@ -365,6 +370,7 @@ class _NumberScreenState extends State<NumberScreen> {
     // To the millisecond, as a text's time is kept.
     _askedAt = DateTime.fromMillisecondsSinceEpoch(DateTime.now().millisecondsSinceEpoch);
     _early = null;
+    _checked = null;
     try {
       final to = await Me.instance.textCode(number);
       // Typing another number invalidates the outstanding request and any
@@ -392,14 +398,17 @@ class _NumberScreenState extends State<NumberScreen> {
       setState(() => _problem = 'Type the code from the text.');
       return;
     }
+    final request = _askedAt;
+    _checked = code.digits;
     setState(() { _busy = true; _problem = null; });
     try {
       await Me.instance.tryCode(number, code.digits);
-      if (!mounted) return;
+      if (!mounted || !identical(request, _askedAt)) return;
+      _askedAt = null;
       toast(context, '${showNumber(number)} is verified');
       Navigator.of(context).maybePop();
     } catch (e) {
-      if (mounted) setState(() => _problem = '$e');
+      if (mounted && identical(request, _askedAt)) setState(() => _problem = '$e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -409,6 +418,7 @@ class _NumberScreenState extends State<NumberScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final sent = _sentTo;
+    final digits = sent == null ? null : VerificationCode.smsDigits;
     final problem = _problem == null ? null : Text(_problem!, style: TextStyle(color: t.danger));
     return GlacierScope(
       attrs: const {'hue': 'green'},
@@ -440,6 +450,8 @@ class _NumberScreenState extends State<NumberScreen> {
                             _sentTo = null;
                             _askedAt = null;
                             _early = null;
+                            _checked = null;
+                            _code.clear();
                             _problem = null;
                           });
                         }
@@ -466,18 +478,22 @@ class _NumberScreenState extends State<NumberScreen> {
                   footer: problem,
                   children: [
                     SettingRowBox(
-                      child: GlacierInput(
-                        controller: _code,
-                        type: GlacierInputType.number,
-                        placeholder: '482913'.t,
-                        ariaLabel: 'The code from the text',
-                        autoCorrect: false,
-                        maxLength: 10,
-                        size: GlacierFieldSize.md,
-                        onSubmitted: (_) => _check(),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: VerificationCode(
+                          controller: _code,
+                          digits: digits,
+                          busy: _busy,
+                          invalid: _problem != null,
+                          onSubmit: _check,
+                          onChanged: () {
+                            if (_problem != null) setState(() => _problem = null);
+                          },
+                        ),
                       ),
                     ),
-                    SettingRow(icon: _icon(Lucide.check), label: _busy ? 'Checking…' : 'Check the code', disabled: _busy, onPress: _check),
+                    if (digits == null)
+                      SettingRow(icon: _icon(Lucide.check), label: _busy ? 'Checking…' : 'Check the code', disabled: _busy, onPress: _check),
                     SettingRow(icon: _icon(Lucide.refreshCw), label: 'Send it again', disabled: _busy, onPress: _send),
                   ],
                 ),

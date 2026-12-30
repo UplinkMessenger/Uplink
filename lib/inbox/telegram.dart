@@ -188,6 +188,9 @@ class Telegram extends LinkedAccount with LinkedPeople {
   /// The hint for the two-step password, where Telegram has one.
   String? get passwordHint => _view(news).hint;
 
+  /// Length of the current numeric code, or null for text and unknown formats.
+  int? get codeDigits => _view(news).codeDigits;
+
   /// Where the code was sent, once asked.
   String? get codeWhere => switch (_view(news).codeBy) {
     null => null,
