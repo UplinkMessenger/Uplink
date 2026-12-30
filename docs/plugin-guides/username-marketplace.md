@@ -74,6 +74,29 @@ Pass the saved listing object from the price the person saw. Show the canonical 
 
 The host adapter accepts separate grants for lookup, sharing selected names and reviewing a change. It serializes prompts and checks the grant again after awaits. Bind the grant to one account, wallet, network and plugin generation. In the native service, recheck that grant and the exact reviewed terms immediately before signing. Reject unsupported actions and stale quotes. Never accept transaction bytes, arbitrary wallet prompts or a network endpoint from a package.
 
+## Open the Stardust marketplace
+
+A reviewed Flutter integration can request an optional [`UsernameStardustMarket`](../../packages/uplink_plugin_sdk/lib/username_marketplace.dart). The [host](../../lib/plugins/username_stardust.dart) grants discovery and opening separately. For example, call the following function from a **View offer** button. The person reviews each action in Uplink Wallet.
+
+```dart
+Future<bool> viewOffer(UsernameStardustMarket market, String name) async {
+  final policy = await market.capabilities();
+  if (policy == null || !policy.deploymentConfigured) return false;
+  return market.open(name, selling: false);
+}
+```
+
+| Flutter SDK | Local API | Meaning |
+| --- | --- | --- |
+| `capabilities()` | `usernames.stardust` with `{}` | Reads this build’s policy. `deploymentConfigured` means it has a complete deployment pin. `requiresLiveCheck` is always true. |
+| `open('maya', selling: false)` | `usernames.market` with `{"name":"maya","selling":false}` | Asks Wallet to show the offer for @maya. Set `selling` to true for seller controls. |
+
+The local API requires the device’s master token on loopback. Agents, LAN clients and relay callers have no access. The host omits these methods from App Store builds and refuses them where Stardust spending is disabled. A portable package retains its separate `usernames.open` lookup handoff.
+
+Policy fields include `chainId` (143), `currency` (SDUST), `decimals` (18), `registrationUnits`, `minimumSaleUnits`, `saleFeeBps` (300) and `sponsoredGas` (true). JSON amounts are decimal strings in base units. Wallet checks the deployment, linked built-in wallet, available funds, listing and sponsor capacity separately. A configured build can still be offline or have no sponsor capacity.
+
+An SDK result of `true` or the API response `{"opened":true}` acknowledges the handoff only. No price, recipient, transaction data or signing instruction is accepted. The integration receives no wallet address, balance, signature, purchase result or listing outcome. Existing MON registration quotes and the MON/USDC listing feed remain separate. For an unregistered name, use the native registration flow and let the person select Stardust when eligible.
+
 ## Active listings and market activity
 
 Request a separate `UsernameMarketFeed` from the reviewed app integration. The [directory adapter](../../lib/plugins/username_market_directory.dart) reads the official Uplink relay's `premiumMarket` index. The [host](../../lib/plugins/username_feed.dart) checks permissions, page limits and event structure. These reads require a compatible relay with the index enabled. A disabled or unavailable source returns null. Portable packages retain their lookup handoff.
@@ -220,14 +243,18 @@ Target chain ID **143**. The [native network pins](../../lib/wallet/username_cha
 
 | Operation | Amount and fee |
 | --- | --- |
-| Mint | **1 MON plus gas**. USDC is for resale only. |
-| Uplink sale | The buyer pays the listed gross amount in MON or USDC. Uplink deducts **3%** and pays the seller the remainder. |
+| Direct mint | **1 MON plus gas**. USDC is for resale only. |
+| Sponsored Stardust mint | **5,000 SDUST** to the treasury for one name, when available. |
+| Sponsored Stardust sale | At least **5,000 SDUST**. The seller receives the gross less **3%** for Uplink, rounded down to base units. |
+| Direct Uplink sale | The buyer pays the listed gross amount in MON or USDC. Uplink deducts **3%** and pays the seller the remainder. |
 | External sale | ERC-2981 quotes a 3% royalty. An external marketplace decides whether to honor it. Never add a second royalty to an Uplink settlement. |
 | Gift | No sale price or Uplink fee. Network gas can apply. |
 
 For a **100 USDC** Uplink sale, display **3 USDC** in fees and **97 USDC** in seller proceeds. The buyer pays **100 USDC** plus applicable network gas. Use the host's confirmed quote. The collection contract rounds the fee down to whole base units and requires at least 34 base units per sale.
 
-Use `BigInt` for base units and revisions. One MON is `1000000000000000000` units and one USDC is `1000000` units. Encode large integers as decimal strings across JSON boundaries. Stardust is outside the supported payment set.
+Use `BigInt` for base units and revisions. One MON is `1000000000000000000` units and one USDC is `1000000` units. Encode large integers as decimal strings across JSON boundaries. One SDUST is `1000000000000000000` units. Keep `UsernamePrice` for direct MON or USDC offers. Stardust uses the separate native marketplace handoff.
+
+The sponsor covers contract submission and can fund the network fee shortfall on a reviewed approval. Uplink may request an exact SDUST allowance or an approval for a single username. Unused approvals can stay active. The person must separately approve a purchase, listing or cancellation in Wallet.
 
 ## Exercise the boundaries
 
@@ -236,6 +263,7 @@ Use `BigInt` for base units and revisions. One MON is `1000000000000000000` unit
 dart test test/username_tool_test.dart
 
 # From the app with matching core and kit
+flutter test --no-pub test/plugins/username_stardust_test.dart test/api/api_methods_test.dart
 flutter test --no-pub test/plugins/username_batches_test.dart test/plugins/username_feed_test.dart test/plugins/username_market_directory_test.dart
 flutter test --no-pub test/plugins/username_marketplace_test.dart test/plugins/username_tool_test.dart test/plugins/username_registrations_test.dart
 

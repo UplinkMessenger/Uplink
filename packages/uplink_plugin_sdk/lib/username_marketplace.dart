@@ -266,3 +266,37 @@ abstract interface class UsernameMarketFeed {
 abstract interface class UsernameTokenFeed implements UsernameMarketFeed {
   Future<UsernamePage<UsernameTokenEvent>?> tokenEvents({String? cursor, int limit = 20});
 }
+
+/// Local build policy only. Deployment configuration says nothing about the
+/// user's account, wallet balance, a listing or current sponsor availability.
+/// Both amounts are integer SDUST base units on Monad mainnet.
+final class UsernameStardustCapabilities {
+  const UsernameStardustCapabilities({
+    required this.deploymentConfigured,
+    required this.chainId,
+    required this.registrationUnits,
+    required this.minimumSaleUnits,
+    required this.saleFeeBps,
+  });
+  final bool deploymentConfigured;
+  final int chainId;
+  final BigInt registrationUnits;
+  final BigInt minimumSaleUnits;
+  final int saleFeeBps;
+  String get currency => 'SDUST';
+  int get decimals => 18;
+  bool get requiresLiveCheck => true;
+  bool get sponsoredGas => true;
+}
+
+/// Optional, separately granted handoff for a reviewed Flutter integration.
+/// Portable packages retain their existing username lookup permission.
+abstract interface class UsernameStardustMarket {
+  /// Null when unsupported or the discovery grant has been revoked.
+  Future<UsernameStardustCapabilities?> capabilities();
+
+  /// Show the offer or its seller controls in Uplink. True means the host
+  /// accepted the request. No signature, transaction or outcome is returned.
+  /// A malformed or protected name raises [ArgumentError].
+  Future<bool> open(String name, {required bool selling});
+}

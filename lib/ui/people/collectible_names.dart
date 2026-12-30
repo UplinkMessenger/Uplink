@@ -7,6 +7,10 @@ import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../account/account.dart';
 import '../../app_state.dart';
+import '../../stardust/stardust_v2.dart' show StardustSpendError;
+import '../../stardust/stardust_here.dart';
+import '../wallet/wallet_username_market.dart';
+import '../../wallet/chains.dart' show coinsWords;
 import '../../wallet/username_book.dart';
 import '../../store_build.dart';
 import '../../wallet/username_chain.dart';
@@ -128,6 +132,45 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
   InsufficientUsernameFunds? _funds;
   UsernameStage? _extraStep;
   bool _lockedPayer = false;
+  SponsoredUsername? _offer;
+  bool _stardust = false;
+  bool _checkingSponsor = false;
+
+  String? get _credit => _stardust && _offer != null ? coinsWords(BigInt.parse(_offer!.pin.linkGasCredit)) : null;
+
+  // Never ask a plugin, a hardware wallet, or a bulk order for a token
+  // signature. A missing, paused, or unverified sponsor leaves MON alone.
+  Future<void> _checkSponsor() async {
+    final held = _result;
+    if (!mounted || !_native || held == null || held.status != 'held' || held.expires == null ||
+        widget.ledger != null || widget.queueOwner != null || _payer != null || _checkingSponsor ||
+        !UsernameChain.validSponsor(UsernameChain.sponsoredPin)) {
+      return;
+    }
+    final purchase = UsernamePurchase.current(() => mounted && identical(_result, held) && _allowed);
+    if (purchase == null || purchase.external) return;
+    setState(() => _checkingSponsor = true);
+    var mismatch = false;
+    final offer = await SponsoredUsername.available(purchase, held.name, held.expires!, onDifferentAllowance: () => mismatch = true);
+    if (mounted && identical(_result, held)) {
+      setState(() {
+        _checkingSponsor = false;
+        if (_payer == null && !_stardust) {
+          _offer = offer;
+          if (mismatch) _error = 'This wallet already approved a different SDUST amount. Use or revoke that approval before setting a new one.'.t;
+        }
+      });
+    }
+  }
+
+  void _walletSelected() {
+    setState(() {
+      _offer = null;
+      _stardust = false;
+      _error = null;
+    });
+    unawaited(_checkSponsor());
+  }
 
   void _changeWallet() => setState(() {
     _payer = null;
@@ -153,6 +196,15 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
       _error = null;
     });
     try {
+      if (_stardust && !_hasToken) {
+        final offer = _offer;
+        if (offer == null || !offer.eligible || purchase.buyer != offer.buyer || purchase.external) {
+          setState(() => _error = 'Stardust registration is unavailable. Choose another payment method.'.t);
+          return;
+        }
+        setState(() => _payer = (address: offer.buyer, label: _wallet!.walletName));
+        return;
+      }
       final balance = await UsernameChain.mainnetBalance(purchase.buyer, chain: purchase.chain);
       if (!purchase.allowed()) throw const FormatException();
       setState(() {
@@ -179,6 +231,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
   Future<void> _wakeWallet() async {
     try {
       await _wallet?.wake();
+      if (mounted) unawaited(_checkSponsor());
     } catch (_) {
       if (mounted) setState(() => _error = 'Open Wallet in Settings to finish setup.'.t);
     }
@@ -214,6 +267,8 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     _funds = null;
     _extraStep = null;
     _lockedPayer = false;
+    _offer = null;
+    _stardust = _checkingSponsor = false;
     _showQr = false;
     _linked = _mineLinked = _submitted = false;
     _error = null;
@@ -271,6 +326,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
         });
       }
     });
+    if (_result?.status == 'held') unawaited(_checkSponsor());
     // A buyer can return later to finish linking a purchased or gifted alias.
     final seen = _result;
     if (_native && op == 'lookup' && seen != null && const {'taken', 'held', 'owned', 'available', 'priority', 'busy'}.contains(seen.status)) {
@@ -321,9 +377,98 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     });
   }
 
-  Future<void> _pay({required bool bind}) async {
+  Future<String?> _payStardust(UsernamePurchase purchase, core.CollectibleStatus result) async {
+    final offer = _offer;
+    if (offer == null || !offer.eligible || offer.name != result.name || offer.account != purchase.identity.id ||
+        offer.buyer != purchase.buyer || offer.expires != result.expires || purchase.external) {
+      throw WalletError('Stardust registration is unavailable. Choose another payment method.'.t);
+    }
+    setState(() => _lockedPayer = true);
+    final paid = await offer.pay(
+      allow: (approval, fees) async {
+        if (!mounted || !offer.eligible || !purchase.allowed()) return false;
+        final accepted = await approveUsernamePayment(
+          context,
+          (
+            name: approval.name, wallet: approval.owner, contract: approval.helper, token: 'SDUST',
+            amount: '5,000', network: 'Monad Mainnet', units: BigInt.parse(approval.amount), gas: fees,
+            allowance: true, expires: offer.expires,
+          ),
+          mainnet: true,
+          sponsoredAllowance: true,
+        );
+        if (!accepted || !mounted || !offer.eligible || !purchase.allowed()) return false;
+        setState(() => _progress = 'Waiting for confirmation…'.t);
+        return true;
+      },
+      allowanceSent: (hash) {
+        if (mounted && purchase.allowed()) setState(() => _transaction = hash);
+      },
+      approve: (review) async {
+        if (!mounted || !offer.eligible || !purchase.allowed()) return false;
+        final accepted = await approveUsernamePayment(
+          context,
+          (
+            name: review.name,
+            wallet: review.buyer,
+            contract: review.helper,
+            token: 'SDUST',
+            amount: '5,000',
+            network: 'Monad Mainnet',
+            units: UsernameChain.stardustUnits,
+            gas: BigInt.zero,
+            allowance: false,
+            expires: review.deadline * 1000,
+          ),
+          mainnet: true,
+          accountBound: review.mode != 'mint',
+          linkGasCredit: _credit,
+        );
+        return accepted && mounted && offer.eligible && purchase.allowed();
+      },
+      submitted: () {
+        if (!mounted || !purchase.allowed()) return;
+        if (AppState.maybeOf(context) case final app?) {
+          UsernameBook(app, purchase.identity.id, purchase.buyer).remember(result.name, confirmed: false);
+        }
+        setState(() {
+          _submitted = true;
+          _transaction = null;
+          _progress = null;
+          _report = 'Waiting for confirmation…'.t;
+        });
+      },
+    );
+    if (!paid || !purchase.allowed()) return null;
+    return _pollStardust(offer, purchase);
+  }
+
+  Future<String?> _pollStardust(SponsoredUsername offer, UsernamePurchase purchase, {int tries = 12}) async {
+    for (var i = 0; i < tries && purchase.allowed(); i++) {
+      if (i > 0) await Future<void>.delayed(const Duration(seconds: 2));
+      if (!purchase.allowed()) return null;
+      final success = await offer.confirmation();
+      if (!mounted || !purchase.allowed()) return null;
+      if (offer.hash != _transaction) setState(() => _transaction = offer.hash);
+      if (success == null) continue;
+      if (!success) {
+        setState(() {
+          _reset();
+          _error = StardustSpendError.of('failed').message;
+        });
+        return null;
+      }
+      Me.instance.askSouls();
+      return offer.hash;
+    }
+    return null;
+  }
+
+  Future<void> _pay({required bool bind, bool checkOnly = false}) async {
     final result = _result;
-    if (_busy || !_native || !_allowed || result == null || _submitted || (bind ? !_hasToken || _linked : _hasToken || result.status != 'held')) {
+    if (_busy || !_native || !_allowed || result == null || _submitted != checkOnly ||
+        checkOnly && (bind || !_stardust || _offer?.submitted != true) ||
+        (bind ? !_hasToken || _linked : _hasToken || result.status != 'held')) {
       return;
     }
     final purchase = UsernamePurchase.current(() => mounted && identical(_result, result) && _allowed, ledger: widget.ledger);
@@ -337,60 +482,15 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     setState(() {
       _busy = true;
       _error = null;
-      _progress = 'Checking balance and network fee…'.t;
+      _progress = checkOnly ? 'Waiting for confirmation…'.t : _stardust && !bind ? 'Checking Stardust…'.t : 'Checking balance and network fee…'.t;
     });
     try {
-      final balance = await UsernameChain.mainnetBalance(purchase.buyer, chain: purchase.chain);
-      if (InsufficientUsernameFunds.check(balance, binding: bind) case final short?) throw short;
-      if (!mounted || !purchase.allowed()) return;
-      // The issuer binds this hold to its buyer. Do not offer another
-      // payer once an authorization might have been issued.
-      if (!bind) setState(() => _lockedPayer = true);
-      final confirmed = await purchase.transact(
-        name: result.name,
-        expires: bind ? null : result.expires,
-        approve: (review, fee) async {
-          if (!mounted || !_allowed) return false;
-          final accepted = await approveUsernamePayment(
-            context,
-            (
-              name: review.name,
-              wallet: review.wallet,
-              contract: review.contract,
-              token: 'MON',
-              amount: bind ? '0' : '1',
-              network: 'Monad Mainnet',
-              units: BigInt.parse(review.value),
-              gas: fee,
-              allowance: false,
-              expires: review.deadline! * 1000,
-            ),
-            binding: bind,
-            mainnet: true,
-            accountBound: review.identity != null,
-            external: purchase.external,
-          );
-          if (!accepted || !mounted || !purchase.allowed()) return false;
-          setState(() => _progress = purchase.external ? 'Confirm in your connected wallet.'.t : 'Confirming payment…'.t);
-          return true;
-        },
-        submitted: (hash) {
-          if (mounted && purchase.allowed() && !bind) {
-            widget.onMint?.call(result.name, false);
-            if (AppState.maybeOf(context) case final app?) {
-              UsernameBook(app, purchase.identity.id, purchase.buyer).remember(result.name, confirmed: false);
-            }
-          }
-          if (mounted) {
-            setState(() {
-              _progress = null;
-              _transaction = hash;
-              _submitted = true;
-              _report = 'Waiting for confirmation…'.t;
-            });
-          }
-        },
-      );
+      final String? confirmed;
+      if (!bind && _stardust) {
+        confirmed = checkOnly ? await _pollStardust(_offer!, purchase, tries: 1) : await _payStardust(purchase, result);
+      } else {
+        confirmed = await _payMon(purchase, result, bind);
+      }
       if (!mounted || !purchase.allowed() || confirmed == null) return;
       _expiry?.cancel();
       if (!bind) widget.onMint?.call(result.name, true);
@@ -404,11 +504,21 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
         _report = bind ? 'Linked to your account.'.t : 'Your wallet owns this username.'.t;
       });
       if (bind) unawaited(_rememberLinked(result.name, purchase));
+    } on DifferentStardustAllowance {
+      if (mounted) setState(() => _error = 'This wallet already approved a different SDUST amount. Use or revoke that approval before setting a new one.'.t);
+    } on StardustSpendError catch (error) {
+      if (mounted) {
+        setState(() => _error = _submitted ? 'Check this transaction in your wallet before trying again.'.t : error.message);
+      }
     } on InsufficientUsernameFunds catch (short) {
       if (mounted) {
         setState(() {
-          _funds = short;
-          _extraStep ??= bind ? UsernameStage.link : UsernameStage.mint;
+          if (_stardust && bind) {
+            _error = 'The network fee exceeds the linking credit. Try again later.'.t;
+          } else {
+            _funds = short;
+            _extraStep ??= bind ? UsernameStage.link : UsernameStage.mint;
+          }
         });
       }
     } on WalletError catch (error) {
@@ -432,13 +542,70 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
         setState(() {
           _busy = false;
           _progress = null;
-          if (!_hasToken && !_submitted && (result.expires ?? 0) <= DateTime.now().millisecondsSinceEpoch) {
+          if (identical(result, _result) && !_hasToken && !_submitted && (result.expires ?? 0) <= DateTime.now().millisecondsSinceEpoch) {
             _reset();
             _error = 'The hold expired. Check availability again.'.t;
           }
         });
       }
     }
+  }
+
+  Future<String?> _payMon(UsernamePurchase purchase, core.CollectibleStatus result, bool bind) async {
+    final balance = await UsernameChain.mainnetBalance(purchase.buyer, chain: purchase.chain);
+    if (InsufficientUsernameFunds.check(balance, binding: bind) case final short?) throw short;
+    if (!mounted || !purchase.allowed()) return null;
+    // The issuer binds this hold to its buyer. Do not offer another
+    // payer once an authorization might have been issued.
+    if (!bind) setState(() => _lockedPayer = true);
+    return purchase.transact(
+      name: result.name,
+      expires: bind ? null : result.expires,
+      approve: (review, fee) async {
+        if (!mounted || !_allowed) return false;
+        if (_stardust && bind && fee > BigInt.parse(_offer!.pin.linkGasCredit)) {
+          throw WalletError('The network fee exceeds the linking credit. Try again later.'.t);
+        }
+        final accepted = await approveUsernamePayment(
+          context,
+          (
+            name: review.name,
+            wallet: review.wallet,
+            contract: review.contract,
+            token: 'MON',
+            amount: bind ? '0' : '1',
+            network: 'Monad Mainnet',
+            units: BigInt.parse(review.value),
+            gas: fee,
+            allowance: false,
+            expires: review.deadline! * 1000,
+          ),
+          binding: bind,
+          mainnet: true,
+          accountBound: review.identity != null,
+          external: purchase.external,
+        );
+        if (!accepted || !mounted || !purchase.allowed()) return false;
+        setState(() => _progress = purchase.external ? 'Confirm in your connected wallet.'.t : 'Confirming payment…'.t);
+        return true;
+      },
+      submitted: (hash) {
+        if (mounted && purchase.allowed() && !bind) {
+          widget.onMint?.call(result.name, false);
+          if (AppState.maybeOf(context) case final app?) {
+            UsernameBook(app, purchase.identity.id, purchase.buyer).remember(result.name, confirmed: false);
+          }
+        }
+        if (mounted) {
+          setState(() {
+            _progress = null;
+            _transaction = hash;
+            _submitted = true;
+            _report = 'Waiting for confirmation…'.t;
+          });
+        }
+      },
+    );
   }
 
   Future<void> _local(LocalNameCheckout local, String text, String op) async {
@@ -608,8 +775,26 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                 ),
                 const SizedBox(height: 16),
                 if (_native) ...[
+                  if (_hasToken && _payer == null && name != null && widget.ledger == null && widget.queueOwner == null &&
+                      _wallet?.usingOwn == true && StardustHere.spends && UsernameChain.validSponsor(UsernameChain.sponsoredPin)) ...[
+                    PaneSection(children: [
+                      SettingRow(
+                        key: const ValueKey('username-buy-stardust'),
+                        label: 'Check Stardust listing'.t,
+                        icon: const AppIcon(Lucide.tag, size: 20),
+                        disabled: _busy,
+                        onPress: () async {
+                          await showStardustMarket(context, name: name, selling: false);
+                          if (mounted && core.collectibleName(_field.text)?.name == name && _allowed) await _ask('lookup');
+                        },
+                      ),
+                    ]),
+                    const SizedBox(height: 16),
+                  ],
                   Text(
-                    '1 MON plus gas on Monad Mainnet. Checking and reserving are free.'.t,
+                    UsernameChain.validSponsor(UsernameChain.sponsoredPin) && widget.ledger == null && widget.queueOwner == null
+                        ? '1 MON or 5,000 SDUST on Monad Mainnet. Checking and reserving are free.'.t
+                        : '1 MON plus gas on Monad Mainnet. Checking and reserving are free.'.t,
                     style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.45),
                   ),
                   const SizedBox(height: 18),
@@ -690,6 +875,12 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                   UsernamePayer(
                     wallet: _wallet!,
                     binding: false,
+                    stardust: _stardust,
+                    selectStardust: _offer == null ? null : (use) => setState(() {
+                      _stardust = use;
+                      _error = null;
+                    }),
+                    useWallet: _walletSelected,
                     allowed: () => mounted && !_busy && _allowed && (_result?.expires ?? 0) > DateTime.now().millisecondsSinceEpoch,
                   ),
                 const SizedBox(height: 16),
@@ -699,9 +890,9 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                 ],
                 PairButton(
                   key: const ValueKey('username-review-step'),
-                  label: _busy ? 'Checking…'.t : 'Continue to payment'.t,
+                  label: _busy || _checkingSponsor ? 'Checking…'.t : 'Continue to payment'.t,
                   icon: Lucide.arrowRight,
-                  onPressed: _busy ? null : _choosePayer,
+                  onPressed: _busy || _checkingSponsor ? null : _choosePayer,
                 ),
                 const SizedBox(height: 12),
                 if (widget.ledger == null)
@@ -710,7 +901,11 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
               if (_submitted) ...[
                 Semantics(liveRegion: true, child: Text(_message, style: pageText(t, 15, height: 1.45))),
                 const SizedBox(height: 16),
-                if (!_busy) PairButton(label: 'Check status'.t, icon: Lucide.search, onPressed: () => _ask('lookup')),
+                if (!_busy) PairButton(
+                  label: 'Check status'.t,
+                  icon: Lucide.search,
+                  onPressed: () => _stardust && !_hasToken ? _pay(bind: false, checkOnly: true) : _ask('lookup'),
+                ),
               ] else if (!search && _funds != null && payer != null)
                 UsernameFunding(
                   address: payer.address,
@@ -726,6 +921,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                   wallet: payer.label,
                   binding: _hasToken,
                   feedback: _error ?? _progress,
+                  linkGasCredit: _credit,
                   change: _busy || _hasToken || _lockedPayer || widget.ledger != null ? null : _changeWallet,
                   review: _busy ? null : () => _pay(bind: _hasToken),
                 ),

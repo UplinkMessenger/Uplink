@@ -8,6 +8,7 @@ import '../../wallet/chains.dart';
 import '../../wallet/username_chain.dart';
 import '../../wallet/wallet.dart';
 import 'username_approval_qr.dart';
+import '../wallet/coin_icon.dart';
 import '../common/common.dart';
 
 /// A single exact operation. A token approval and the later mint are
@@ -33,7 +34,18 @@ Future<bool> approveUsernamePayment(
   bool mainnet = false,
   bool accountBound = false,
   bool external = false,
+  String? linkGasCredit,
+  bool sponsoredAllowance = false,
 }) async {
+  final sponsored = linkGasCredit != null;
+  if (sponsored && (!mainnet || binding || external || q.allowance ||
+      q.token != 'SDUST' || q.units != UsernameChain.stardustUnits || q.gas != BigInt.zero)) {
+    return false;
+  }
+  if (sponsoredAllowance && (!mainnet || binding || external || !q.allowance ||
+      q.token != 'SDUST' || q.units != UsernameChain.stardustUnits || q.gas <= BigInt.zero)) {
+    return false;
+  }
   if (DateTime.now().millisecondsSinceEpoch >= q.expires) return false;
   final t = context.tokens;
   final price = '${q.amount} ${q.token}';
@@ -73,7 +85,16 @@ Future<bool> approveUsernamePayment(
           row('From wallet'.t, q.wallet, address: true),
           row('Username contract'.t, q.contract, address: true),
           row(q.allowance ? 'Spending limit'.t : 'Registration fee'.t, price),
-          row(mainnet ? 'Maximum network fee'.t : 'Network fee'.t, '${coinsWords(q.gas)} MON'),
+          if (sponsored) ...[
+            row('Network fee'.t, 'Paid by Uplink'.t),
+            row('Linking credit'.t, '$linkGasCredit MON'),
+            Text('Uplink receives 5,000 SDUST only if your wallet receives the username. You’ll approve linking separately.'.t,
+                style: pageText(t, 13, height: 1.4)),
+          ] else
+            row(mainnet ? 'Maximum network fee'.t : 'Network fee'.t, '${coinsWords(q.gas)} MON'),
+          if (sponsoredAllowance)
+            Text('Uplink adds any missing MON for this fee. Approval lets the contract use up to 5,000 SDUST and stays active until used or revoked.'.t,
+                style: pageText(t, 13, height: 1.4)),
           if (q.token == 'MON') row('Total'.t, total),
         ],
       ),
@@ -101,7 +122,18 @@ Future<bool> approveUsernamePayment(
 
 /// Choose the payer before the issuer assigns the hold to a wallet.
 class UsernamePayer extends StatelessWidget {
-  const UsernamePayer({super.key, required this.wallet, required this.allowed, required this.binding});
+  const UsernamePayer({
+    super.key,
+    required this.wallet,
+    required this.allowed,
+    required this.binding,
+    this.selectStardust,
+    this.stardust = false,
+    this.useWallet,
+  });
+  final ValueChanged<bool>? selectStardust;
+  final bool stardust;
+  final VoidCallback? useWallet;
   final Wallet wallet;
   final bool Function() allowed;
   final bool binding;
@@ -111,13 +143,19 @@ class UsernamePayer extends StatelessWidget {
     listenable: wallet,
     builder: (context, _) {
       final own = wallet.usingOwn;
+      final choice = own && !binding ? selectStardust : null;
+      void choose(bool local) {
+        if (!allowed() || own == local) return;
+        wallet.useOwn(local);
+        useWallet?.call();
+      }
       final address = own ? wallet.own?.address : wallet.addressOn(WalletChain.monad);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PaneSection(
             title: 'Monad Mainnet'.t,
-            description: Text(
+            description: choice != null ? null : Text(
               binding
                   ? 'Use the wallet that owns this name. Linking only costs gas.'.t
                   : 'Minting costs 1 MON plus gas. Linking costs a second network fee. Choose the wallet that will own this name before reviewing.'.t,
@@ -127,26 +165,55 @@ class UsernamePayer extends StatelessWidget {
                 SettingRow(
                   label: 'Your Uplink wallet',
                   icon: own ? const AppIcon(Lucide.check, size: 18) : null,
-                  onPress: () {
-                    if (allowed() && !own) wallet.useOwn(true);
-                  },
+                  onPress: () => choose(true),
                 ),
               if (wallet.session case final peer?)
                 SettingRow(
                   label: peer.name,
                   icon: !own ? const AppIcon(Lucide.check, size: 18) : null,
-                  onPress: () {
-                    if (allowed() && own) wallet.useOwn(false);
-                  },
+                  onPress: () => choose(false),
                 ),
               if (address == null) SettingRow(label: wallet.loaded ? 'Choose a wallet that supports Monad Mainnet'.t : 'Loading wallet…'.t),
             ],
           ),
-          if (address != null) ...[const SizedBox(height: 12), MainnetFunds(key: ValueKey(address), address: address)],
-          if (wallet.session == null && !binding) ...[const SizedBox(height: 12), UsernameWalletConnect(wallet: wallet, allowed: allowed)],
+          if (choice != null) ...[
+            const SizedBox(height: 12),
+            UsernameCurrency(stardust: stardust, select: (value) {
+              if (allowed()) choice(value);
+            }),
+          ],
+          if (address != null && !stardust) ...[const SizedBox(height: 12), MainnetFunds(key: ValueKey(address), address: address)],
+          if (wallet.session == null && !binding && !stardust) ...[const SizedBox(height: 12), UsernameWalletConnect(wallet: wallet, allowed: allowed)],
         ],
       );
     },
+  );
+}
+
+/// The payment method never switches automatically when an offer expires.
+class UsernameCurrency extends StatelessWidget {
+  const UsernameCurrency({super.key, required this.stardust, required this.select});
+  final bool stardust;
+  final ValueChanged<bool> select;
+
+  @override
+  Widget build(BuildContext context) => PaneSection(
+    title: 'Pay with'.t,
+    children: [
+      SettingRow(
+        key: const ValueKey('username-pay-mon'),
+        icon: CoinIcon(WalletAsset.mon, size: 22),
+        label: '1 MON plus gas'.t,
+        control: Pick(checked: !stardust, label: '1 MON plus gas'.t, onPress: () => select(false)),
+      ),
+      SettingRow(
+        key: const ValueKey('username-pay-stardust'),
+        icon: CoinIcon(WalletAsset.stardust, size: 22),
+        label: '5,000 SDUST',
+        hint: Text('Uplink pays the network fee.'.t),
+        control: Pick(checked: stardust, label: '5,000 SDUST', onPress: () => select(true)),
+      ),
+    ],
   );
 }
 

@@ -2,15 +2,24 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:math' as math;
 import 'package:uplink_core/uplink_core.dart' as core;
+import '../stardust/stardust_chain.dart';
 import 'chains.dart' show WalletAsset;
 import 'rpc.dart';
 
 /// Both values come from a reviewed host build. There is no network fallback.
 typedef UsernameBatchPin = ({String helper, String codeHash});
+typedef SponsoredPin = ({String helper, String codeHash, String linkGasCredit});
+typedef SponsoredState = ({NameState state, String spendNonce, String allowance});
+typedef StardustMarketState = ({NameState state, int finalizedAt, String nonce, String listingNonce, String? approved, String allowance, String balance});
 typedef BatchConfirmation = ({bool reverted, core.BatchSettlement? settlement});
 typedef NameBlock = ({String hash, int height, int time});
 typedef NameState = ({core.CollectibleContext context, String nonce, int priorityEnd, String holder, int accountNonce});
 typedef NameFees = ({int gas, int tip, int maxFee, int nonce});
+
+/// A nonzero allowance must never be replaced with a different amount.
+class DifferentStardustAllowance implements Exception {
+  const DifferentStardustAllowance();
+}
 
 /// Targets come from this build, never from the directory, a plugin or a deep link.
 class UsernameChain {
@@ -36,6 +45,24 @@ class UsernameChain {
     final lower = address.toLowerCase();
     return lower == deployedBatch.helper || lower == batchPin.helper;
   }
+
+  // No generic token checkout or network-supplied fallback. These three
+  // values ship together only after the router and spender have been verified.
+  static const SponsoredPin sponsoredPin = (
+    helper: String.fromEnvironment('UPLINK_STARDUST_REGISTRAR'),
+    codeHash: String.fromEnvironment('UPLINK_STARDUST_REGISTRAR_CODEHASH'),
+    linkGasCredit: String.fromEnvironment('UPLINK_STARDUST_LINK_CREDIT'),
+  );
+  static const sponsor = '0xe960525a3073300df4918dc6883efff60ae99b0d';
+  static const stardustCost = 5000;
+  static final stardustUnits = BigInt.from(stardustCost) * BigInt.from(10).pow(18);
+
+  static bool validSponsor(SponsoredPin pin) =>
+      validPin((helper: pin.helper, codeHash: pin.codeHash)) &&
+      !isBatchHelper(pin.helper) &&
+      ![sponsor, StardustChain.token.toLowerCase(), StardustChain.bridge.toLowerCase()].contains(pin.helper) &&
+      RegExp(r'^[1-9][0-9]{0,16}$').hasMatch(pin.linkGasCredit) &&
+      BigInt.parse(pin.linkGasCredit) <= BigInt.parse('50000000000000000');
 
   static const batchLimit = 3;
   static bool validPin(UsernameBatchPin pin) =>
@@ -116,11 +143,11 @@ class UsernameChain {
     _require(age >= -3 && age <= maximumAge);
   }
 
-  Future<String> _read(NameBlock head, String data, {String target = collection}) async {
+  Future<String> _read(NameBlock head, String data, {String target = collection, bool relay = false}) async {
     final rows = await _both('eth_call', [
       {'to': target, 'data': data},
       {'blockHash': head.hash, 'requireCanonical': true},
-    ]);
+    ], relay: relay);
     final answer = rows.cast<String>().toSet().single;
     _require(answer.startsWith('0x') && answer.length >= 66 && answer.length <= 1026);
     return answer;
@@ -134,20 +161,155 @@ class UsernameChain {
   Future<List<NameState>> batchStates(UsernameBatchPin pin, List<String> names) async {
     _require(validPin(pin) && names.isNotEmpty && names.length <= batchLimit && names.toSet().length == names.length);
     final head = await _finalized();
+    await _checkHelper(head, pin.helper, pin.codeHash);
+    final reads = <String, Future<String>>{};
+    final states = await Future.wait([for (final name in names) _snapshot(head, name, pin.helper, reads: reads)]);
+    _fresh(head);
+    return states;
+  }
+
+  Future<void> _checkHelper(NameBlock head, String helper, String codeHash) async {
     final bytes = (await _both('eth_getCode', [
-      pin.helper,
+      helper,
       {'blockHash': head.hash, 'requireCanonical': true},
     ])).cast<String>().toSet().single;
     _require(bytes.length > 2 && bytes.length <= 49154 && bytes.length.isEven && RegExp(r'^0x[0-9a-f]+$').hasMatch(bytes));
     final code = Uint8List.fromList([for (var i = 2; i < bytes.length; i += 2) int.parse(bytes.substring(i, i + 2), radix: 16)]);
     final hash = core.keccak256(code).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    _require('0x$hash' == pin.codeHash);
-    final meta = await Future.wait([_read(head, '0x7de1e536', target: pin.helper), _read(head, '0x8d859f3e', target: pin.helper)]);
+    _require('0x$hash' == codeHash);
+    final meta = await Future.wait([_read(head, '0x7de1e536', target: helper), _read(head, '0x8d859f3e', target: helper)]);
     _require(meta.first == _word(collection) && meta.last == _word('0xde0b6b3a7640000'));
-    final reads = <String, Future<String>>{};
-    final states = await Future.wait([for (final name in names) _snapshot(head, name, pin.helper, reads: reads)]);
-    _fresh(head);
-    return states;
+  }
+
+  /// Both providers read the deployment at one finalized block. Keep the
+  /// wallet address and all funding questions behind the privacy proxy.
+  Future<({NameBlock head, String allowance, String balance, String nonce})> _stardustState(
+    SponsoredPin pin, String name, String wallet, {required bool mint, bool buying = false}
+  ) async {
+    _require(validSponsor(pin) && RegExp(r'^0x[0-9a-f]{40}$').hasMatch(wallet) && core.collectibleName(name)?.name == name);
+    final head = await _finalized();
+    await _checkHelper(head, pin.helper, pin.codeHash);
+    final token = StardustChain.token.toLowerCase();
+    final ownerWord = _word(wallet).substring(2);
+    Future<String> router(String selector) => _read(head, selector, target: pin.helper);
+    final r = await Future.wait([
+      router('0xfc0c546a'), // token
+      router('0x123119cd'), // payer
+      router('0xbf8fbbd2'), // COST
+      router('0xe2c38330'), // linkGasCredit
+      router('0x61d027b3'), // treasury
+      router('0x80124120'), // SALE_FEE_BPS
+      router('0x4e0e62cc'), // MIN_SALE_PRICE
+      _read(head, '0x70a08231$ownerWord', target: token, relay: true), // balanceOf
+      _read(head, '0xdd62ed3e$ownerWord${_word(pin.helper).substring(2)}', target: token, relay: true), // allowance
+      _read(head, '0x7ecebe00$ownerWord', target: pin.helper, relay: true), // nonces
+      if (mint || buying) ...[
+        router('0x5c975abb'), // paused
+        router('0xfc3c5515'), // remainingToday
+        _read(head, '0x5c975abb', target: token), // paused
+      ],
+    ]);
+    final credit = BigInt.parse(pin.linkGasCredit);
+    _require(
+      r.every(_hash.hasMatch) &&
+          r[0] == _word(token) &&
+          r[1] == _word(sponsor) &&
+          BigInt.parse(r[2]) == stardustUnits &&
+          BigInt.parse(r[3]) == credit &&
+          r[4] == _word(treasury) &&
+          r[5] == _word(_hex(300)) &&
+          BigInt.parse(r[6]) == stardustUnits,
+    );
+    final balance = BigInt.parse(r[7]), allowance = BigInt.parse(r[8]);
+    if (mint || buying) {
+      _require(r[10] == _word('0x0') && BigInt.parse(r[11]) > BigInt.zero && r[12] == _word('0x0') && balance >= stardustUnits);
+      if (mint && allowance != BigInt.zero && allowance != stardustUnits) throw const DifferentStardustAllowance();
+      final reserve = (await _both('eth_getBalance', [
+        pin.helper,
+        {'blockHash': head.hash, 'requireCanonical': true},
+      ])).cast<String>().toSet().single;
+      _require(RegExp(r'^0x[1-9a-f][0-9a-f]{0,63}$').hasMatch(reserve) && BigInt.parse(reserve) >= credit + (mint ? BigInt.from(10).pow(18) : BigInt.zero));
+      final price = await _sponsoredPrice();
+      _require(BigInt.from(price) * BigInt.from(410000) <= credit);
+    }
+    return (head: head, allowance: allowance.toString(), balance: balance.toString(), nonce: BigInt.parse(r[9]).toString());
+  }
+
+  Future<int> _sponsoredPrice() async {
+    final prices = (await _both('eth_gasPrice', [], relay: true)).map(_int);
+    final price = (prices.reduce(math.max) * 11 + 9) ~/ 10;
+    _require(prices.every((p) => p > 0) && price >= 2000000000 && price <= 250000000000);
+    return price;
+  }
+
+  Future<SponsoredState> sponsoredState(SponsoredPin pin, String name, String wallet, {String? nonceCall}) async {
+    final r = await _stardustState(pin, name, wallet, mint: true);
+    final state = await _snapshot(r.head, name, pin.helper, nonceCall: nonceCall);
+    _fresh(r.head);
+    return (state: state, spendNonce: r.nonce, allowance: r.allowance);
+  }
+
+  /// Cancellation must remain possible when sponsorship is exhausted.
+  Future<StardustMarketState> stardustMarketState(SponsoredPin pin, String name, String wallet, {bool buying = false}) async {
+    final r = await _stardustState(pin, name, wallet, mint: false, buying: buying);
+    final tokenId = core.collectibleRead(name, 'lookup')!.substring(10);
+    final item = await Future.wait([
+      _read(r.head, '0x3fc01890$tokenId', target: pin.helper), // listingNonces
+      _read(r.head, '0x081812fc$tokenId'), // getApproved
+    ]);
+    _require(_hash.hasMatch(item.first) && RegExp(r'^0x0{24}[0-9a-f]{40}$').hasMatch(item.last));
+    final state = await _snapshot(r.head, name, wallet);
+    _fresh(r.head);
+    return (
+      state: state,
+      nonce: r.nonce,
+      finalizedAt: r.head.time,
+      listingNonce: BigInt.parse(item.first).toString(),
+      approved: item.last == _word('0x0') ? null : '0x${item.last.substring(26)}',
+      allowance: r.allowance,
+      balance: r.balance,
+    );
+  }
+
+  Future<BigInt> approvalBalance(String owner) => mainnetBalance(owner, chain: this);
+
+  /// Only a fixed-size approval, since a wallet at zero MON cannot estimate
+  /// gas before Uplink deposits the shortfall. No arbitrary transaction.
+  Future<core.BatchFees> stardustApprovalFees(String owner) async {
+    final nonce = (await _both('eth_getTransactionCount', [owner, 'pending'], relay: true)).map(_int).toSet().single;
+    final price = await _sponsoredPrice();
+    _require(price <= 200000000000);
+    return (gas: '90000', nonce: '$nonce', most: '$price', tip: '2000000000');
+  }
+
+  /// The caller must validate status and the operation-specific events.
+  Future<List<Map>?> confirmedTransaction(String hash, String sender, String to) => _confirmed(hash, sender, to, null);
+
+  /// A dropped submission without a transaction hash is safe to abandon
+  /// when both providers agree on a finalized block past the deadline
+  /// and the name and its mint nonce remain untouched.
+  Future<bool> sponsoredExpired(String name, String buyer, int deadline, String nonce) async {
+    _require(core.collectibleName(name)?.name == name && deadline > 0 && _hash.hasMatch(nonce));
+    final head = await _finalized();
+    if (head.time < deadline) return false;
+    final state = await _snapshot(head, name, buyer);
+    final c = state.context;
+    final view = core.collectibleView(network: c.network, alias: c.alias, now: c.now);
+    return state.nonce == nonce && view != null && view.owner == null;
+  }
+
+  /// Null is unconfirmed, false is a finalized revert. A bare success
+  /// status without matching payment, mint and delivery logs is not proof.
+  Future<bool?> sponsoredReceipt(SponsoredPin pin, core.SponsoredReview review, String hash) async {
+    _require(validSponsor(pin) && review.helper.toLowerCase() == pin.helper);
+    final receipts = await _confirmed(hash, sponsor, pin.helper, null);
+    if (receipts == null) return null;
+    final status = receipts.map((r) => r['status']).toSet().single;
+    if (status == '0x0') return false;
+    _require(status == '0x1' && receipts.every((r) => core.collectibleSponsoredSettled(
+      review: review, hash: hash, receipt: jsonEncode(r), sponsor: sponsor,
+    )));
+    return true;
   }
 
   Future<NameState> _snapshot(NameBlock head, String name, String wallet, {bool bind = false, String? nonceCall, Map<String, Future<String>>? reads}) async {

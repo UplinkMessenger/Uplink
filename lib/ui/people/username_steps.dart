@@ -165,7 +165,17 @@ class _HoldTimeState extends State<_HoldTime> {
 
 /// Show which wallet is paying before requesting the account-bound approval.
 class UsernameOrder extends StatelessWidget {
-  const UsernameOrder({super.key, required this.address, required this.wallet, required this.binding, required this.review, this.change, this.feedback});
+  const UsernameOrder({
+    super.key,
+    required this.address,
+    required this.wallet,
+    required this.binding,
+    required this.review,
+    this.change,
+    this.feedback,
+    this.linkGasCredit,
+  });
+  final String? linkGasCredit;
   final String address;
   final String wallet;
   final bool binding;
@@ -188,14 +198,17 @@ class UsernameOrder extends StatelessWidget {
               value: change == null ? null : Text('Change'.t),
               onPress: change,
             ),
-            if (!binding) SettingRow(label: 'Registration fee', value: const Text('1 MON')),
-            SettingRow(label: 'Network fee', value: Text('Shown before signing'.t)),
+            if (!binding) SettingRow(label: 'Registration fee', value: Text(linkGasCredit != null ? '5,000 SDUST' : '1 MON')),
+            SettingRow(label: 'Network fee', value: Text(linkGasCredit != null && !binding ? 'Paid by Uplink'.t : 'Shown before signing'.t)),
+            if (linkGasCredit != null) SettingRow(label: 'Linking credit', value: Text('$linkGasCredit MON')),
           ],
         ),
         SizedBox(height: t.space(3)),
         Text(
           binding
               ? 'Linking makes your Uplink ID and wallet public together. Your original username will still work.'.t
+              : linkGasCredit != null
+              ? 'Uplink receives 5,000 SDUST only if your wallet receives the username. You’ll approve linking separately.'.t
               : 'You’ll review the maximum network fee next. Linking your new username is a separate transaction.'.t,
           style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.45),
         ),

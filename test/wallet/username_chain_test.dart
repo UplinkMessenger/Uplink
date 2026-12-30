@@ -3,12 +3,17 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/wallet/username_chain.dart';
+import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 const _wallet = '0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf';
 const _helper = '0x5555555555555555555555555555555555555555';
 String _digest(List<int> input) => '0x${core.keccak256(Uint8List.fromList(input)).map((v) => v.toRadixString(16).padLeft(2, '0')).join()}';
 final _pin = (helper: _helper, codeHash: _digest([0x60, 0]));
+final _sponsor = (helper: _helper, codeHash: _pin.codeHash, linkGasCredit: '50000000000000000');
+final _cost = _word('0x${UsernameChain.stardustUnits.toRadixString(16)}');
+final _credit = _word('0x${BigInt.parse(_sponsor.linkGasCredit).toRadixString(16)}');
+final _accountWord = _word(_wallet.toLowerCase()).substring(2);
 const _time = 1800000000;
 const _seconds = 90 * 86400;
 const _mon = '1000000000000000000';
@@ -72,6 +77,24 @@ class _Nodes {
     _bindingNonce: _word('0x7'),
     _held: _holder,
     _accountNonce: _word('0x9'),
+  };
+  final registrar = {
+    '0xfc0c546a': _word(StardustChain.token.toLowerCase()),
+    '0x123119cd': _word(UsernameChain.sponsor),
+    '0xbf8fbbd2': _cost,
+    '0xe2c38330': _credit,
+    '0x61d027b3': _word(_treasury),
+    '0x80124120': _word('0x12c'),
+    '0x4e0e62cc': _cost,
+    '0x7ecebe00$_accountWord': _word('0xb'),
+    '0x5c975abb': _word('0x0'),
+    '0xfc3c5515': _word('0x4'),
+    '0x3fc01890${_lookup.substring(10)}': _word('0xc'),
+  };
+  final stardust = {
+    '0x70a08231$_accountWord': _cost,
+    '0xdd62ed3e$_accountWord${_word(_helper).substring(2)}': _word('0x0'),
+    '0x5c975abb': _word('0x0'),
   };
   final receipt = <String, String>{
     'transactionHash': _transaction,
@@ -140,9 +163,13 @@ class _Nodes {
             return _word('0x1');
           }
           expect(args.last, {'blockHash': _head, 'requireCanonical': true});
-          return {'0x7de1e536': _word(_network.contract), '0x8d859f3e': _word('0xde0b6b3a7640000')}[call['data']]!;
+          return {'0x7de1e536': _word(_network.contract), '0x8d859f3e': _word('0xde0b6b3a7640000'), ...registrar}[call['data']]!;
         }
         final data = call['data'] as String;
+        if (call['to'] == StardustChain.token.toLowerCase()) {
+          expect(args.last, {'blockHash': _head, 'requireCanonical': true});
+          return stardust[data]!;
+        }
         expect(call['to'], {_held, _accountNonce, '0x2b20e397'}.contains(data) ? _directory : _network.contract);
         expect(args.last, {'blockHash': _head, 'requireCanonical': true});
         return fields[data]!;
@@ -154,6 +181,10 @@ class _Nodes {
       case 'eth_gasPrice':
         return _hex(request.second ? 3000000000 : 4000000001);
       case 'eth_getBalance':
+        if (args.first == _helper) {
+          expect(args.last, {'blockHash': _head, 'requireCanonical': true});
+          return '0x200000000000000000';
+        }
         expect(args, [_wallet, 'latest']);
         return '0x200000000000000000';
       case 'eth_sendRawTransaction':
@@ -171,6 +202,63 @@ class _Nodes {
 }
 
 void main() {
+  test('sponsorship requires explicit code and credit pins and a fresh spendable balance', () async {
+    expect(UsernameChain.validSponsor((helper: _helper, codeHash: '', linkGasCredit: _sponsor.linkGasCredit)), isFalse);
+    expect(UsernameChain.validSponsor((helper: _helper, codeHash: _pin.codeHash, linkGasCredit: '50000000000000001')), isFalse);
+    final nodes = _Nodes();
+    final read = await nodes.chain.sponsoredState(_sponsor, 'alice', _wallet.toLowerCase(), nonceCall: _accountNonce);
+    expect(read.spendNonce, '11');
+    expect(read.allowance, '0');
+    expect(read.state.context.wallet, _helper);
+    expect(read.state.accountNonce, 9);
+    final private = nodes.log.where((r) => jsonEncode(r.params).contains(_accountWord));
+    expect(private.length, 6); // Two providers each for balance, allowance and buyer nonce.
+    expect(private.every((r) => r.relay), isTrue);
+  });
+
+  test('wrong treasury, price, reserve, spender, pause state or excessive allowance disables Stardust', () async {
+    final allowance = _Nodes();
+    allowance.stardust['0xdd62ed3e$_accountWord${_word(_helper).substring(2)}'] = '0x${'f' * 64}';
+    await expectLater(allowance.chain.sponsoredState(_sponsor, 'alice', _wallet.toLowerCase()), throwsA(isA<DifferentStardustAllowance>()));
+    for (final alter in <void Function(_Nodes)>[
+      (n) => n.registrar['0x61d027b3'] = _word(_wallet),
+      (n) => n.registrar['0xbf8fbbd2'] = _word('0x1'),
+      (n) => n.registrar['0xe2c38330'] = _word('0x1'),
+      (n) => n.registrar['0x123119cd'] = _word(_wallet),
+      (n) => n.registrar['0x5c975abb'] = _word('0x1'),
+      (n) => n.registrar['0xfc3c5515'] = _word('0x0'),
+      (n) => n.stardust['0x5c975abb'] = _word('0x1'),
+      (n) => n.stardust['0x70a08231$_accountWord'] = _word('0x1'),
+      (n) => n.alter = (r, v) => r.method == 'eth_getBalance' ? '0x1' : v,
+      (n) => n.alter = (r, v) => r.method == 'eth_gasPrice' ? _hex(130000000000) : v,
+    ]) {
+      final nodes = _Nodes();
+      alter(nodes);
+      await expectLater(nodes.chain.sponsoredState(_sponsor, 'alice', _wallet.toLowerCase()), throwsA(isA<FormatException>()));
+    }
+  });
+
+  test('a dropped sponsored signature expires only after its finalized deadline with the original unminted nonce', () async {
+    final n = _Nodes();
+    expect(await n.chain.sponsoredExpired('alice', _wallet, _time + 1, _word('0x5')), isFalse);
+    expect(await n.chain.sponsoredExpired('alice', _wallet, _time, _word('0x5')), isTrue);
+    expect(await n.chain.sponsoredExpired('alice', _wallet, _time, _word('0x6')), isFalse);
+    final address = _wallet.substring(2).toLowerCase().padLeft(64, '0');
+    final rev = '1'.padLeft(64, '0');
+    n.fields[_lookup] = '0x$address${'0' * 64}$rev$rev${'0' * 256}';
+    expect(await n.chain.sponsoredExpired('alice', _wallet, _time, _word('0x5')), isFalse);
+  });
+
+  test('a paused registrar can still verify cancellation but cannot start a purchase', () async {
+    final n = _Nodes();
+    n.registrar['0x5c975abb'] = _word('0x1');
+    n.fields['0x081812fc${_lookup.substring(10)}'] = _word(_helper);
+    final state = await n.chain.stardustMarketState(_sponsor, 'alice', _wallet.toLowerCase());
+    expect(state.approved, _helper);
+    expect((state.listingNonce, state.nonce), ('12', '11'));
+    await expectLater(n.chain.stardustMarketState(_sponsor, 'alice', _wallet.toLowerCase(), buying: true), throwsA(isA<FormatException>()));
+  });
+
   test('use the reviewed companion by default and never fill in a partial override', () {
     const address = bool.hasEnvironment('UPLINK_COLLECTIBLE_BATCH');
     const hash = bool.hasEnvironment('UPLINK_COLLECTIBLE_BATCH_CODEHASH');

@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/stardust/stardust_chain.dart';
+import 'package:ghost_messaging/stardust/stardust_here.dart';
 import 'package:ghost_messaging/plugins/username_checkout.dart';
 import 'package:ghost_messaging/plugins/username_batches.dart';
 import 'package:uplink_plugin_sdk/username_marketplace.dart';
@@ -162,7 +165,12 @@ class _Checkout implements UsernameChain {
 
   @override
   Future<void> submit(core.CollectibleSent signed) async {
-    expectSync(submitted.single, signed.hash);
+    if (approvalHash != null) {
+      expectSync(approvalHash, signed.hash);
+      expectSync(nativeBalance, greaterThan(BigInt.zero));
+    } else {
+      expectSync(submitted.single, signed.hash);
+    }
     sent.add(signed);
     if (failSubmit) throw TimeoutException('Broadcast outcome unknown');
   }
@@ -209,8 +217,122 @@ class _Checkout implements UsernameChain {
     return (reverted: false, settlement: (outcomes: ['minted', 'gifted', 'skipped'], refunded: '1000000000000000000'));
   }
 
+  int sponsorReads = 0;
+  String sdustNonce = '7';
+  String allowance = '0';
+  bool granted = false;
+  String? approvalHash;
+  bool finalizeApproval = true;
+  BigInt nativeBalance = BigInt.zero;
+
+  @override
+  Future<StardustMarketState> stardustMarketState(SponsoredPin pin, String name, String wallet, {bool buying = false}) => throw StateError('Not a sale');
+
+  @override
+  Future<core.BatchFees> stardustApprovalFees(String owner) async {
+    expectSync(owner, buyer);
+    return (gas: '90000', most: '112200000000', tip: '2000000000', nonce: '3');
+  }
+
+  @override
+  Future<BigInt> approvalBalance(String owner) async {
+    expectSync(owner, buyer);
+    return nativeBalance;
+  }
+
+  @override
+  Future<List<Map>?> confirmedTransaction(String hash, String sender, String to) async {
+    if (hash == _fundingTx) {
+      expectSync((sender, to), (UsernameChain.sponsor, buyer));
+      granted = true;
+      nativeBalance = BigInt.from(90000) * BigInt.from(112200000000);
+    } else {
+      expectSync((hash, sender, to), (approvalHash, buyer, StardustChain.token.toLowerCase()));
+      if (!finalizeApproval) throw TimeoutException('Finality unknown');
+      allowance = UsernameChain.stardustUnits.toString();
+    }
+    return [{'status': '0x1'}, {'status': '0x1'}];
+  }
+  bool? settled;
+  bool expired = false;
+
+  @override
+  Future<bool> sponsoredExpired(String name, String wallet, int deadline, String mintNonce) async {
+    expectSync((name, wallet, deadline, mintNonce), (_name, buyer, expires ~/ 1000, nonce));
+    return expired;
+  }
+
+  @override
+  Future<SponsoredState> sponsoredState(SponsoredPin pin, String name, String wallet, {String? nonceCall}) async {
+    expectSync((pin, name, wallet), (_sponsor, _name, buyer));
+    sponsorReads++;
+    return (state: _batchState(name), spendNonce: sdustNonce, allowance: allowance);
+  }
+
+  @override
+  Future<bool?> sponsoredReceipt(SponsoredPin pin, core.SponsoredReview review, String hash) async {
+    expectSync((pin, review.name, review.buyer.toLowerCase(), hash), (_sponsor, _name, buyer, _sponsoredTx));
+    receipts++;
+    return settled;
+  }
+
+  Future<SponsoredUsername?> offer({Map<String, Object> changes = const {}, bool timeout = false, bool disabled = false, bool dropped = false}) {
+    final purchase = UsernamePurchase(
+      chain: this,
+      identity: identity,
+      wallet: wallet,
+      allowed: () => allowed,
+      request: (frame, reply) async {
+        expectSync(reply, 'premiumStardust');
+        final input = jsonDecode(frame) as Map;
+        requests.add(input);
+        final action = input['action'];
+        expectSync(input['dir'], reply);
+        if (action != 'status') {
+          expectSync(input['expectedHelper'], _pin.helper);
+          expectSync(input['expires'], expires);
+          expectSync(input['name'], _name);
+          expectSync(input['buyer'], buyer);
+        }
+        final payload = {'dir': reply, 'action': action, 'ok': !disabled};
+        if (action == 'fundApproval') {
+          expectSync(input['ask'], 'b' * 32);
+          expectSync(input['signature'], matches(RegExp(r'^0x[0-9a-f]{130}$')));
+          expectSync((input['nonce'], input['gas'], input['tip'], input['maxFee']), (3, 90000, '2000000000', '112200000000'));
+          expectSync(input.containsKey('raw'), isFalse);
+          return jsonEncode({...payload, 'ask': input['ask'], 'tx': _fundingTx});
+        }
+        if (action == 'submit' || action == 'status') {
+          expectSync(input['ask'], 'b' * 32);
+          if (action == 'submit') {
+            expectSync(input['signature'], matches(RegExp(r'^0x[0-9a-f]{130}$')));
+            expectSync(input['proof'], '0x');
+            if (timeout) throw TimeoutException('Outcome unknown');
+          }
+          if (dropped) return jsonEncode({...payload, 'ask': input['ask'], 'state': 'failed'});
+          return jsonEncode({...payload, 'ask': input['ask'], 'tx': _sponsoredTx, 'state': 'done'});
+        }
+        return jsonEncode({
+          ...payload,
+          'buyer': buyer,
+          'name': _name,
+          'helper': _pin.helper,
+          'amount': '5000000000000000000000',
+          'linkGasCredit': _sponsor.linkGasCredit,
+          if (action == 'quote') ...{
+            ..._proof({'name': _name}, sponsor: true),
+            'ask': 'b' * 32,
+            'spendNonce': '7',
+            ...changes,
+          },
+        });
+      },
+    );
+    return SponsoredUsername.available(purchase, _name, expires, pin: _sponsor);
+  }
+
   // Build delivery authorizations independently of the Rust decoder.
-  Map _proof(Map row) {
+  Map _proof(Map row, {bool sponsor = false}) {
     final state = _batchState(row['name'] as String);
     final checkout = (
       context: state.context,
@@ -227,7 +349,7 @@ class _Checkout implements UsernameChain {
     Uint8List word(String hex) => NetCrypto.unhex(hex.substring(2).padLeft(64, '0'));
     final domain = hash([
       ...hash(utf8.encode('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)')),
-      ...hash(utf8.encode('Uplink Batch Registrar')),
+      ...hash(utf8.encode(sponsor ? 'Uplink Stardust Registrar' : 'Uplink Batch Registrar')),
       ...hash(utf8.encode('1')),
       ...word('0x8f'),
       ...word(_pin.helper),
@@ -237,14 +359,32 @@ class _Checkout implements UsernameChain {
       0x01,
       ...domain,
       ...hash([
-        ...hash(utf8.encode('Delivery(bytes32 checkout,address payer,address recipient)')),
+        ...hash(utf8.encode(sponsor
+            ? 'Registration(bytes32 checkout,uint8 mode,address buyer,uint256 nonce)'
+            : 'Delivery(bytes32 checkout,address payer,address recipient)')),
         ...digest,
+        if (sponsor) ...word('0x0'),
         ...word(buyer),
-        ...word(row['recipient'] as String),
+        ...word(sponsor ? '0x7' : row['recipient'] as String),
       ]),
     ]);
     return {
       ...row,
+      if (sponsor) 'purchase': '0x${NetCrypto.hex(hash([
+        0x19,
+        0x01,
+        ...domain,
+        ...hash([
+          ...hash(utf8.encode('Purchase(bytes32 registration,address token,address treasury,uint256 amount,address buyer,uint256 nonce,uint64 deadline)')),
+          ...delivery,
+          ...word(StardustChain.token),
+          ...word(UsernameChain.treasury),
+          ...word('0x${UsernameChain.stardustUnits.toRadixString(16)}'),
+          ...word(buyer),
+          ...word('0x7'),
+          ...word('0x${checkout.deadline.toRadixString(16)}'),
+        ]),
+      ]))}',
       'nonce': nonce,
       'deadline': checkout.deadline,
       'mode': 'mint',
@@ -331,6 +471,9 @@ class _Hardware extends LedgerDevice {
 }
 
 const _pin = (helper: '0x5555555555555555555555555555555555555555', codeHash: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+final _sponsor = (helper: _pin.helper, codeHash: _pin.codeHash, linkGasCredit: '50000000000000000');
+final _fundingTx = '0x${'d' * 64}';
+final _sponsoredTx = '0x${'c' * 64}';
 const _inputs = [
   UsernameBatchItem('maya'),
   UsernameBatchItem('ava'),
@@ -339,6 +482,139 @@ const _inputs = [
   UsernameBatchItem('sunrise'),
 ];
 void main() {
+  group('sponsored username', () {
+    late _Checkout checkout;
+    Future<void> link(int spendable, [String? wallet]) async {
+      final me = Me.instance;
+      me.seedChain(null);
+      await me.seedSouls(spendable);
+      me.seedChain({'chain': 143, 'token': StardustChain.token, 'wallet': wallet ?? checkout.buyer, 'balance': 10000});
+    }
+    Future<bool> pay(SponsoredUsername order, {bool allow = true, Future<bool> Function(core.SponsoredReview)? review}) async =>
+        order.pay(
+          allow: (a, cost) async {
+            expect((a.owner, a.helper, a.name, a.purpose, a.amount), (checkout.buyer, _pin.helper, _name, 'mint', '5000000000000000000000'));
+            expect(cost, BigInt.from(90000) * BigInt.from(112200000000));
+            return allow;
+          },
+          approve: (q) async {
+            expect((q.name, q.count, q.buyer.toLowerCase()), (_name, 5000, checkout.buyer));
+            expect(checkout.allowance, UsernameChain.stardustUnits.toString());
+            return review == null || await review(q);
+          },
+          allowanceSent: (tx) => checkout.approvalHash = tx,
+          submitted: () => checkout.confirmations++,
+        );
+    setUp(() async {
+      checkout = _Checkout();
+      await link(5000);
+    });
+    tearDown(() async {
+      StardustHere.testAsIPhone(null);
+      Me.instance.seedChain(null);
+      await Me.instance.seedSouls(0);
+      checkout.wallet.forget();
+    });
+
+    test('zero MON funds one exact approval before a separate signed purchase and verified delivery', () async {
+      final order = (await checkout.offer())!;
+      expect(checkout.wallet.signatures, 0);
+      expect(await pay(order), isTrue);
+      expect(checkout.granted, isTrue);
+      expect(checkout.confirmations, 1);
+      expect(checkout.wallet.signatures, 2);
+      expect(checkout.quotes, 0);
+      expect(checkout.sent.single.hash, checkout.approvalHash);
+      expect(checkout.sponsorReads, 4);
+      expect(await order.confirmation(), isNull, reason: 'A relay saying done is not finality.');
+      checkout.settled = true;
+      await expectLater(order.confirmation(), throwsFormatException, reason: 'Finality without ownership is insufficient.');
+      checkout.owned = true;
+      expect(await order.confirmation(), isTrue);
+      expect(checkout.requests.map((r) => r['action']), ['available', 'quote', 'fundApproval', 'submit']);
+    });
+
+    test('a lost reply is reconciled by ask, never by submitting twice', () async {
+      checkout.allowance = UsernameChain.stardustUnits.toString();
+      final order = (await checkout.offer(timeout: true))!;
+      await expectLater(pay(order), throwsA(isA<TimeoutException>()));
+      expect(order.submitted, isTrue);
+      await expectLater(pay(order), throwsFormatException);
+      checkout.settled = false;
+      expect(await order.confirmation(), isFalse);
+      expect(checkout.requests.map((r) => r['action']), ['available', 'quote', 'submit', 'status']);
+      expect(checkout.wallet.signatures, 1);
+    });
+
+    test('a relay refusal with no hash stays pending until finalized expiry and unchanged mint state', () async {
+      checkout.allowance = UsernameChain.stardustUnits.toString();
+      final order = (await checkout.offer(dropped: true))!;
+      expect(await pay(order), isTrue);
+      expect(await order.confirmation(), isNull);
+      await expectLater(pay(order), throwsFormatException);
+      checkout.expired = true;
+      expect(await order.confirmation(), isFalse);
+      expect(checkout.wallet.signatures, 1);
+      expect(checkout.requests.map((r) => r['action']), ['available', 'quote', 'submit', 'status', 'status']);
+    });
+
+    test('requires the same linked wallet and unlocked spendable balance, never the display count', () async {
+      await link(4999);
+      expect(await checkout.offer(), isNull);
+      await link(5000, '0x1111111111111111111111111111111111111111');
+      expect(await checkout.offer(), isNull);
+      await link(5000);
+      StardustHere.testAsIPhone(true);
+      expect(await checkout.offer(), isNull);
+      expect(checkout.requests, isEmpty);
+      StardustHere.testAsIPhone(false);
+      expect(await checkout.offer(disabled: true), isNull);
+      expect(checkout.wallet.signatures, 0);
+    });
+
+    test('declining approval or payment never submits a purchase', () async {
+      final order = (await checkout.offer())!;
+      expect(await pay(order, allow: false), isFalse);
+      expect(checkout.wallet.signatures, 0);
+      expect(await pay(order, review: (_) async => false), isFalse);
+      expect(checkout.wallet.signatures, 1);
+      expect(checkout.confirmations, 0);
+      expect(order.submitted, isFalse);
+    });
+
+    test('a stale nonce or an allowance greater than the quoted cost never reaches the wallet', () async {
+      final order = (await checkout.offer())!;
+      checkout.allowance = (UsernameChain.stardustUnits + BigInt.one).toString();
+      await expectLater(pay(order), throwsFormatException);
+      checkout.allowance = UsernameChain.stardustUnits.toString();
+      await expectLater(pay(order, review: (_) async {
+        checkout.sdustNonce = '8';
+        return true;
+      }), throwsFormatException);
+      expect(checkout.wallet.signatures, 0);
+    });
+
+    test('a pending approval is never sent twice and an already funded wallet skips the gas grant', () async {
+      final order = (await checkout.offer())!;
+      checkout.nativeBalance = BigInt.from(10).pow(18);
+      checkout.finalizeApproval = false;
+      await expectLater(pay(order), throwsA(isA<TimeoutException>()));
+      await expectLater(pay(order), throwsA(isA<TimeoutException>()));
+      expect(checkout.sent, hasLength(1));
+      expect(checkout.granted, isFalse);
+      expect(checkout.wallet.signatures, 1);
+      expect(order.submitted, isFalse);
+    });
+
+    for (final key in ['delivery', 'signature', 'purchase', 'spendNonce', 'helper', 'amount', 'linkGasCredit', 'buyer', 'name']) {
+      test('reject altered $key before review', () async {
+        final order = (await checkout.offer(changes: {key: '0'}))!;
+        await expectLater(pay(order), throwsFormatException);
+        expect(checkout.wallet.signatures, 0);
+      });
+    }
+  });
+
   // Day-one test response captured from services/relay/test/premium_checkout_test.dart.
   // Synthetic issuer and account both use public fixtures. No production keys.
   test('Rust accepts the relay holder-mint and delivery pair with the signed recipients', () {

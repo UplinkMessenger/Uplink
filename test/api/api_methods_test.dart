@@ -77,6 +77,51 @@ void main() {
     expect(errorCode(await call('usernames.register', {'names': ['maya']})), 'failed');
   });
 
+  test('Stardust discovery exposes policy only and market handoff cannot accept payment instructions', () async {
+    final local = AppState()
+      ..set('api_local', 'on')
+      ..set('api_token', 'a' * 48);
+    final methods = {for (final method in appMethods(local)) method.name: method};
+    final discovery = methods['usernames.stardust']!;
+    final market = methods['usernames.market']!;
+    expect(discovery.danger, isFalse);
+    expect(market.danger, isTrue);
+    expect(await discovery.run({}), {
+      'chainId': 143,
+      'currency': 'SDUST',
+      'decimals': 18,
+      'registrationUnits': '5000000000000000000000',
+      'minimumSaleUnits': '5000000000000000000000',
+      'saleFeeBps': 300,
+      'sponsoredGas': true,
+      'requiresLiveCheck': true,
+      'deploymentConfigured': isA<bool>(),
+    });
+    final intent = {'name': 'maya', 'selling': false};
+    final refused = throwsA(isA<ApiError>().having((e) => e.code, 'code', 'bad_params'));
+    await expectLater(discovery.run(intent), refused);
+    for (final params in [
+      {'name': 'maya'},
+      {'name': 'maya', 'selling': 1},
+      {'name': 'maya,luna', 'selling': true},
+      {...intent, 'price': '5000'},
+      {...intent, 'autoSign': true},
+      {...intent, 'buyer': '0x123'},
+    ]) {
+      await expectLater(market.run(params), refused);
+    }
+    final denied = throwsA(isA<ApiError>().having((e) => e.code, 'code', 'failed'));
+    await expectLater(market.run(intent), denied);
+    local.set('api_local', 'off');
+    await expectLater(discovery.run({}), denied);
+    for (final via in ['lan', 'relay']) {
+      for (final method in [market, discovery]) {
+        final request = {'method': method.name, 'params': method == market ? intent : <String, Object>{}};
+        expect(errorCode(await Api.instance.answer(request, via: via)), 'unauthorized');
+      }
+    }
+  });
+
   final maya = {'address': '+15555550100', 'name': 'Maya'};
   final at = DateTime.utc(2026, 12, 11, 9, 30);
 

@@ -55,6 +55,33 @@ void main() {
     }
   });
 
+  testWidgets('checkout offers exact Stardust or MON and shows the separate link credit without a funding step', (tester) async {
+    ListPhone([]).install();
+    final sheet = await loadSheet(tester);
+    var selected = false;
+    await pumpScreen(tester, sheet, ListView(children: [
+      UsernameCurrency(stardust: false, select: (choice) { selected = choice; }),
+    ]), AppState()..setTheme('dark'), theme: 'dark', size: const Size(350, 720), platform: 'mobile');
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('username-pay-stardust')));
+    await settle(tester);
+    expect(selected, isTrue);
+    await tester.tap(find.byKey(const ValueKey('username-pay-mon')));
+    await settle(tester);
+    expect(selected, isFalse);
+    for (final binding in [false, true]) {
+      await pumpScreen(tester, sheet, ListView(children: [
+        UsernameOrder(address: '0x${'a' * 40}', wallet: 'Your Uplink wallet', binding: binding, linkGasCredit: '0.05', review: () {}),
+      ]), AppState()..setTheme('dark'), theme: 'dark', size: const Size(350, 720), platform: 'mobile');
+      await settle(tester);
+      expect(find.text('0.05 MON'), findsOneWidget);
+      expect(find.text('1 MON'), findsNothing);
+      expect(find.text('5,000 SDUST'), binding ? findsNothing : findsOneWidget);
+      expect(find.text('Paid by Uplink'), binding ? findsNothing : findsOneWidget);
+      expect(find.text(binding ? 'Link username' : 'Review payment'), findsOneWidget);
+    }
+  });
+
   testWidgets('each payment step has one action, with a separate gas-only link after minting', (tester) async {
     ListPhone([]).install();
     final sheet = await loadSheet(tester);
