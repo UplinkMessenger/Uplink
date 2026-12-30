@@ -171,6 +171,20 @@ class _Nodes {
 }
 
 void main() {
+  test('use the reviewed companion by default and never fill in a partial override', () {
+    const address = bool.hasEnvironment('UPLINK_COLLECTIBLE_BATCH');
+    const hash = bool.hasEnvironment('UPLINK_COLLECTIBLE_BATCH_CODEHASH');
+    if (!address && !hash) {
+      expect(UsernameChain.batchPin, UsernameChain.deployedBatch);
+      expect(UsernameChain.validPin(UsernameChain.batchPin), isTrue);
+    } else if (address != hash) {
+      expect(UsernameChain.validPin(UsernameChain.batchPin), isFalse);
+    } else {
+      expect(UsernameChain.batchPin.helper, const String.fromEnvironment('UPLINK_COLLECTIBLE_BATCH'));
+      expect(UsernameChain.batchPin.codeHash, const String.fromEnvironment('UPLINK_COLLECTIBLE_BATCH_CODEHASH'));
+    }
+  });
+
   final core.BatchOrder batch = (
     collection: core.walletAddress(_network.contract)!,
     helper: _helper,

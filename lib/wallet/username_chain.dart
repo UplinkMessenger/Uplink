@@ -21,10 +21,22 @@ class UsernameChain {
   final RpcPost _direct, _via;
   final int Function() _now;
   static int _clock() => DateTime.now().millisecondsSinceEpoch;
-  static const UsernameBatchPin batchPin = (
-    helper: String.fromEnvironment('UPLINK_COLLECTIBLE_BATCH'),
-    codeHash: String.fromEnvironment('UPLINK_COLLECTIBLE_BATCH_CODEHASH'),
+  // A partial override must disable batching. Never pair a custom address
+  // with the production hash, or a custom hash with the production address.
+  static const UsernameBatchPin deployedBatch = (
+    helper: '0x3706ba2996fb2e59e2c2c86136d9a6d2d3a525e1',
+    codeHash: '0x4ca104fa289d69a7f6d0000f8a049f644daf2a6bb6093e57c01cb69eee915d79',
   );
+  static const UsernameBatchPin batchPin =
+      bool.hasEnvironment('UPLINK_COLLECTIBLE_BATCH') || bool.hasEnvironment('UPLINK_COLLECTIBLE_BATCH_CODEHASH')
+      ? (helper: String.fromEnvironment('UPLINK_COLLECTIBLE_BATCH'), codeHash: String.fromEnvironment('UPLINK_COLLECTIBLE_BATCH_CODEHASH'))
+      : deployedBatch;
+
+  static bool isBatchHelper(String address) {
+    final lower = address.toLowerCase();
+    return lower == deployedBatch.helper || lower == batchPin.helper;
+  }
+
   static const batchLimit = 3;
   static bool validPin(UsernameBatchPin pin) =>
       RegExp(r'^0x[0-9a-f]{40}$').hasMatch(pin.helper) &&

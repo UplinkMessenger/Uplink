@@ -177,11 +177,14 @@ final UsernameBatches batches = usernameBatchCheckout(
 
 Use the same generation object for both grants within the active session. Invalidate it on a grant change. Save the submitted hash in the native wallet for reconciliation even if the plugin closes. The adapter uses `premiumBatchLookup` for the list and `premiumBatch` for the approved chunk. The issuer can lower the chunk limit or return a preview with payments disabled.
 
-The wallet build reads `UPLINK_COLLECTIBLE_BATCH` and `UPLINK_COLLECTIBLE_BATCH_CODEHASH`.
+The wallet pins the [chain 143 deployment](https://github.com/UplinkMessenger/contracts/blob/main/deployments/username-batch-mainnet.json)
+at `0x3706ba2996fb2e59e2c2c86136d9a6d2d3a525e1` with runtime Keccak-256
+`0x4ca104fa289d69a7f6d0000f8a049f644daf2a6bb6093e57c01cb69eee915d79`.
+Build overrides use `UPLINK_COLLECTIBLE_BATCH` and `UPLINK_COLLECTIBLE_BATCH_CODEHASH`.
 Uplink's issuer uses the matching `GHOST_COLLECTIBLE_BATCH` and
 `GHOST_COLLECTIBLE_BATCH_CODEHASH`. Keep those settings out of plugin configuration.
 Each pair identifies the reviewed chain 143 companion and the Keccak-256 hash of its deployed
-runtime, both in lowercase 0x hex. Leave them unset until deployment review is complete.
+runtime, both in lowercase 0x hex. The issuer keeps batch payments disabled until rollout approval.
 A missing wallet pin makes checkout unavailable. A relay limit of zero allows preview only.
 The hold endpoint requires the same helper and exact reviewed recipients on every retry.
 A skipped row can keep a hold open until expiry, so wait for a fresh eligible quote before
@@ -202,6 +205,14 @@ For other reviewed distributions, create one [UsernameBatchHost](../../lib/plugi
 - A signed-in user can start in Uplink. After public registration opens, a portal visitor can prove control of a wallet for an eligible reservation. A wallet-only reservation gives no access to an existing Uplink account.
 - One wallet can hold several premium aliases. A person can choose one bound alias as primary. A transfer clears the old binding. The recipient must prove control and bind the name to their own identity. The original account keeps its messages, verification, contacts, keys and permissions.
 - Wallet ownership and sales can be public on-chain. The [existing username record](../payments/onchain-usernames.md) has a different privacy model. Its identity key rotation must never be used for a sale.
+
+### Verify the live connection
+
+From the Uplink app checkout, run the opt-in production check with
+`UPLINK_LIVE=1 flutter test --no-pub test/live/username_market_live_test.dart`.
+It creates a temporary installation key, reads all three feed types through the signed account
+hub, checks the issuer limit and verifies the deployed helper against both Monad endpoints.
+It creates no hold and sends no transaction. Use the offline demo for local development.
 
 ## Monad mainnet terms
 

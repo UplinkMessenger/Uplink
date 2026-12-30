@@ -37,6 +37,7 @@ A test that found a bug asserts what should happen and fails until the bug is fi
 | `market_live_test.dart` | The Marketplace from every relay, its rules against the plugin kit, the catalog, a dry run and reports |
 | `notes_live_test.dart` | One note on two devices: edits, merges, the same line, offline and back |
 | `chain_live_test.dart` | ChainRpc direct and through `/chain` on all 20; Stardust v2, its bridge and their EIP-712 domains; premium username registration, checkout and sale fees; CirclePass; the built-in wallet's signatures; the VPN's leases. Writes are simulated with `eth_call` as the payer, so nothing is spent |
+| `username_market_live_test.dart` | Official account hub, listings, public events, opt-in spellings, preview limit and deployed batch helper. Read-only with a temporary install. |
 
 ## Last run
 

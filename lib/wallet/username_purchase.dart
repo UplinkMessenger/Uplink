@@ -133,7 +133,7 @@ class UsernamePurchase {
     required void Function(String hash) submitted,
   }) async {
     final bind = expires == null;
-    _check(buyer != UsernameChain.batchPin.helper);
+    _check(!UsernameChain.isBatchHelper(buyer));
     _check(allowed() && core.collectibleName(name)?.name == name && _paying.add(buyer));
     try {
       final key = identity.publicKey;
@@ -233,7 +233,7 @@ class UsernamePurchase {
   }) async {
     _check(allowed() && core.collectibleName(name)?.name == name && _paying.add(buyer));
     try {
-      _check(recipient.toLowerCase() != UsernameChain.batchPin.helper);
+      _check(!UsernameChain.isBatchHelper(recipient));
       final first = await chain.snapshot(name, buyer, bind: true);
       _check(allowed());
       final review = core.collectibleGift(first.context, recipient);

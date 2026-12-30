@@ -645,6 +645,16 @@ void main() {
          allowed:()=>checkout.allowed,request:(_,_) async=>throw StateError('No mint voucher for a gift'))
         .gift(name:_name,recipient:to,approve:approval,submitted:checkout.submitted.add);
 
+  test('the deployed helper cannot receive a gift even when batch checkout is disabled', () async {
+    checkout.owned = true;
+    await expectLater(
+      gift((_, _) async => fail('Never ask for approval'), to: UsernameChain.deployedBatch.helper.toUpperCase()),
+      throwsFormatException,
+    );
+    expect(checkout.wallet.signatures, 0);
+    expect(checkout.sent, isEmpty);
+  });
+
   test('gift refuses a different owner, self, changed fees, a stale approval and cancellation', () async {
     Future<bool> yes(core.CollectibleReview review,BigInt gas) async=>true;
     await expectLater(gift(yes),throwsFormatException);
