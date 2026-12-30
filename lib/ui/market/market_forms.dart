@@ -7,7 +7,7 @@ library;
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter, TextCapitalization, TextEditingValue, TextInputFormatter, TextInputType, TextSelection;
+import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter, SmartDashesType, SmartQuotesType, TextCapitalization, TextEditingValue, TextInputFormatter, TextInputType, TextSelection;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -199,11 +199,11 @@ class MarketUnreachable extends StatelessWidget {
 
 /// Words over several lines, as Share feedback's "What happened?": a box pressed to type in, its words kept to [most].
 class MarketTextArea extends StatefulWidget {
-  const MarketTextArea({super.key, required this.controller, required this.label, required this.placeholder, this.most = 1000, this.minLines = 4, this.maxLines = 12, this.readOnly = false, this.onChanged});
+  const MarketTextArea({super.key, required this.controller, required this.label, required this.placeholder, this.most = 1000, this.minLines = 4, this.maxLines = 12, this.readOnly = false, this.verbatim = false, this.onChanged});
   final TextEditingController controller;
   final String label, placeholder;
   final int most, minLines, maxLines;
-  final bool readOnly;
+  final bool readOnly, verbatim;
   final ValueChanged<String>? onChanged;
 
   @override
@@ -244,7 +244,11 @@ class _MarketTextAreaState extends State<MarketTextArea> {
               minLines: widget.minLines,
               maxLines: widget.maxLines,
               keyboardType: TextInputType.multiline,
-              textCapitalization: TextCapitalization.sentences,
+              textCapitalization: widget.verbatim ? TextCapitalization.none : TextCapitalization.sentences,
+              autocorrect: !widget.verbatim,
+              enableSuggestions: !widget.verbatim,
+              smartDashesType: widget.verbatim ? SmartDashesType.disabled : null,
+              smartQuotesType: widget.verbatim ? SmartQuotesType.disabled : null,
               inputFormatters: [LengthLimitingTextInputFormatter(widget.most), MarketLengthLimit(widget.most)],
               readOnly: widget.readOnly,
               onChanged: widget.onChanged,

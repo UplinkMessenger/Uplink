@@ -20,6 +20,7 @@ import '../common/common.dart';
 import 'profile.dart' show ProfileModal;
 import 'username_payment.dart';
 import 'username_steps.dart';
+import '../wallet/wallet_usernames.dart';
 import '../../art/app_icon.dart';
 import '../account/computers.dart' show PairButton;
 import 'premium_mark.dart';
@@ -627,6 +628,18 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                             _ask(reserve ? 'reserve' : 'lookup');
                           },
                   ),
+                  if (_native && widget.queueOwner == null && widget.ledger == null && !held) ...[
+                    SizedBox(height: t.space(3)),
+                    PaneSection(children: [
+                      SettingRow(
+                        key: const ValueKey('profile-batch-usernames'),
+                        icon: const AppIcon(Lucide.listChecks, size: 20),
+                        label: 'Register multiple usernames',
+                        disabled: _busy,
+                        onPress: () => push<void>(context, (_) => const WalletUsernames(bulk: true)),
+                      ),
+                    ]),
+                  ],
                 ] else
                   PaneSection(
                     children: [

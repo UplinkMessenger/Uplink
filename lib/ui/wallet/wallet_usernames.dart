@@ -23,6 +23,7 @@ import '../account/computers.dart' show PairButton;
 import '../common/common.dart';
 import '../people/collectible_names.dart';
 import '../people/premium_mark.dart';
+import 'username_registration.dart';
 
 /// Entries are scoped to the wallet that opened the page, including a hardware
 /// account. A payer switch closes access to any checkout already in progress.
@@ -397,7 +398,7 @@ class _WalletUsernamesState extends State<WalletUsernames> {
           key: const ValueKey('username-bulk'),
           label: 'Register multiple usernames',
           icon: const AppIcon(Lucide.plus, size: 20),
-          hint: book.queue.isEmpty ? null : Text('{count} queued'.tf({'count': '${book.queue.length}'})),
+          hint: book.batchPending ? Text('Waiting for confirmation…'.t) : book.queue.isEmpty ? null : Text('{count} queued'.tf({'count': '${book.queue.length}'})),
           onPress: _busy
               ? null
               : () => setState(() {
@@ -415,9 +416,24 @@ class _WalletUsernamesState extends State<WalletUsernames> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final book = _book, source = _source;
+    final batches = _bulk && source != null && !source.external && _requested == null;
     final rows=<Widget>[
               if (source == null || !_valid || !source.allowed())
                 Text('Connect to Uplink and choose a wallet on Monad Mainnet.'.t, style: pageText(t, 15))
+              else if (book != null && batches)
+                UsernameBatchRegistration(
+                  purchase: source,
+                  book: book,
+                  open: _open,
+                  library: () {
+                    setState(() {
+                      _bulk = false;
+                      _feedback = null;
+                    });
+                    _reload();
+                    unawaited(_refresh());
+                  },
+                )
               else if (book != null) ...[
                 Text('Monad Mainnet'.t, style: pageText(t, 14, weight: 'semibold')),
                 const SizedBox(height: 4),
@@ -429,6 +445,10 @@ class _WalletUsernamesState extends State<WalletUsernames> {
                 const SizedBox(height: 18),
                 if (_feedback case final text?) ...[
                   Semantics(liveRegion: true, child: Text(text, style: pageText(t, 14, height: 1.4))),
+                  const SizedBox(height: 12),
+                ],
+                if (_bulk && source.external && _requested == null) ...[
+                  Text('This wallet reviews each name separately. Use your Uplink wallet to pay for multiple names together.'.t, style: pageText(t, 14, height: 1.4)),
                   const SizedBox(height: 12),
                 ],
                 if (_bulk) ..._queue(t) else ..._library(t, book),

@@ -180,7 +180,8 @@ class LocalChain implements LocalNameCheckout {
     final status = await ask(typed, 'lookup');
     if (status.status != 'held') throw StateError('Reservation required.');
     final name = core.collectibleName(typed)!;
-    final price = core.collectibleMintPrice(symbol)!;
+    final price = core.collectibleMintQuote(_network.chain, symbol);
+    if (price == null) throw StateError('This local checkout requires a test build of the core.');
     final token = symbol == 'MON' ? _zero : _network.usdc!;
     final nonce = await _read(name, 'mintNonce');
     final lookup = await _read(name, 'lookup');

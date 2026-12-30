@@ -41,39 +41,10 @@ class UsernameProgress extends StatelessWidget {
     final t = context.tokens;
     final count = UsernameStage.values.length + (extraStep == null ? 0 : 1);
     final current = stage.index + (extraStep != null && stage.index >= extraStep!.index && !funding ? 1 : 0);
-    final step = 'Step {current} of {count}'.tf({'current': '${current + 1}', 'count': '$count'});
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                step,
-                style: pageText(t, 13, weight: 'semibold', color: t.color('app-ink-2')),
-              ),
-            ),
-            if (expires case final end?) _HoldTime(end: end),
-          ],
-        ),
-        SizedBox(height: t.space(2)),
-        Row(
-          children: [
-            for (var s = 0; s < count; s++) ...[
-              if (s > 0) SizedBox(width: t.space(1)),
-              Expanded(
-                child: Container(
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: s <= current ? t.color('app-accent') : t.color('app-rule'),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-        SizedBox(height: t.space(5)),
+        UsernameStepBar(current: current, count: count, expires: expires),
         Text(funding ? 'Fund your wallet'.t : stage.title.t, style: pageText(t, t.fontSize('2xl'), weight: 'bold', height: 1.22)),
         if (name != null) ...[
           SizedBox(height: t.space(1)),
@@ -109,6 +80,50 @@ class UsernameProgress extends StatelessWidget {
           ),
         ],
         SizedBox(height: t.space(4)),
+      ],
+    );
+  }
+}
+
+/// Shared by individual and batch registration. The index is zero based.
+class UsernameStepBar extends StatelessWidget {
+  const UsernameStepBar({super.key, required this.current, required this.count, this.expires});
+  final int current, count;
+  final int? expires;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final step = 'Step {current} of {count}'.tf({'current': '${current + 1}', 'count': '$count'});
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                step,
+                style: pageText(t, 13, weight: 'semibold', color: t.color('app-ink-2')),
+              ),
+            ),
+            if (expires case final end?) _HoldTime(end: end),
+          ],
+        ),
+        SizedBox(height: t.space(2)),
+        Row(
+          children: [
+            for (var s = 0; s < count; s++) ...[
+              if (s > 0) SizedBox(width: t.space(1)),
+              Expanded(
+                child: Container(
+                  height: 4,
+                  decoration: BoxDecoration(color: s <= current ? t.color('app-accent') : t.color('app-rule'), borderRadius: BorderRadius.circular(2)),
+                ),
+              ),
+            ],
+          ],
+        ),
+        SizedBox(height: t.space(5)),
       ],
     );
   }
@@ -150,15 +165,7 @@ class _HoldTimeState extends State<_HoldTime> {
 
 /// Show which wallet is paying before requesting the account-bound approval.
 class UsernameOrder extends StatelessWidget {
-  const UsernameOrder({
-    super.key,
-    required this.address,
-    required this.wallet,
-    required this.binding,
-    required this.review,
-    this.change,
-    this.feedback,
-  });
+  const UsernameOrder({super.key, required this.address, required this.wallet, required this.binding, required this.review, this.change, this.feedback});
   final String address;
   final String wallet;
   final bool binding;
@@ -192,10 +199,7 @@ class UsernameOrder extends StatelessWidget {
               : 'You’ll review the maximum network fee next. Linking your new username is a separate transaction.'.t,
           style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.45),
         ),
-        if (feedback != null) ...[
-          SizedBox(height: t.space(3)),
-          Semantics(liveRegion: true, child: Text(feedback!, style: pageText(t, 14, height: 1.45))),
-        ],
+        if (feedback != null) ...[SizedBox(height: t.space(3)), Semantics(liveRegion: true, child: Text(feedback!, style: pageText(t, 14, height: 1.45)))],
         SizedBox(height: t.space(5)),
         PairButton(
           key: const ValueKey('mainnet-username-action'),
@@ -219,6 +223,7 @@ class UsernameFunding extends StatelessWidget {
     required this.refresh,
     this.change,
     this.error,
+    this.batchPrice,
   });
 
   final String address;
@@ -227,17 +232,23 @@ class UsernameFunding extends StatelessWidget {
   final VoidCallback? refresh;
   final VoidCallback? change;
   final String? error;
+  final BigInt? batchPrice;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final exact = funds.total != null;
-    final need = exact || !binding ? '${coinsWords(funds.missing)} MON' : null;
+    final missing = !exact && batchPrice != null ? (batchPrice! > funds.balance ? batchPrice! - funds.balance : BigInt.zero) : funds.missing;
+    final need = exact || !binding ? '${coinsWords(missing)} MON' : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          binding ? 'This wallet needs MON for the network fee.'.t : 'Minting costs 1 MON plus gas. Linking costs a second network fee.'.t,
+          batchPrice != null
+              ? 'This batch costs {price} MON plus gas.'.tf({'price': coinsWords(batchPrice!)})
+              : binding
+              ? 'This wallet needs MON for the network fee.'.t
+              : 'Minting costs 1 MON plus gas. Linking costs a second network fee.'.t,
           style: pageText(t, 15, height: 1.4),
         ),
         SizedBox(height: t.space(3)),
@@ -246,7 +257,7 @@ class UsernameFunding extends StatelessWidget {
           children: [
             SettingRow(label: 'Network', value: Text('Monad Mainnet'.t)),
             SettingRow(label: 'Mainnet balance', value: Text('${coinsWords(funds.balance)} MON')),
-            if (need != null && (exact || funds.missing > BigInt.zero))
+            if (need != null && (exact || missing > BigInt.zero))
               SettingRow(label: exact ? 'Needed for this step'.t : 'Still needed, plus gas'.t, value: Text(need)),
             SettingRowBox(
               child: Center(

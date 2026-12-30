@@ -138,6 +138,16 @@ void main() {
       theme: 'dark', size: const Size(350, 660), platform: 'mobile');
   }
 
+  testWidgets('the native username page offers batch checkout, plugin previews do not', (tester) async {
+    const shortcut = ValueKey('profile-batch-usernames');
+    await open(tester, const CollectibleNamesPage());
+    expect(find.byKey(shortcut), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, CollectibleNamesPage(initialName: 'maya', stillAllowed: () => true));
+    expect(find.byKey(shortcut), findsNothing);
+    expect(find.byKey(const ValueKey('reserve-name-field')), findsOneWidget);
+  });
+
   testWidgets('Display as selects a linked name or restores the original without renaming it', (tester) async {
     await open(tester, const CollectibleNamesPage(initialName: 'maya'));
     final saved = <String>[];

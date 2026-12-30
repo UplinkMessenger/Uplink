@@ -22,6 +22,7 @@ UsernameBatches usernameBatchCheckout({
   required BatchHoldReview hold,
   required BatchPaymentReview pay,
   required void Function(String hash) submitted,
+  void Function(int limit)? onLimit,
   UsernameBatchPin pin = UsernameChain.batchPin,
 }) {
   UsernameBatchSession? session(UsernameBatchScope scope) {
@@ -53,6 +54,7 @@ UsernameBatches usernameBatchCheckout({
       final answers = (lookup['rows'] as List).cast<Map>();
       final limit = lookup['limit'] as int;
       if (answers.length != items.length || limit < 0 || limit > UsernameChain.batchLimit) return null;
+      onLimit?.call(limit);
       final rows = <UsernameBatchRow>[];
       var available = 0;
       for (var i = 0; i < items.length; i++) {
