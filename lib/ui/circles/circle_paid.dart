@@ -269,8 +269,10 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
       _said = null;
     });
     try {
-      // On the chain first, from the owner's wallet: payments go by what it says there.
-      await Circles.instance.paid.setTerms(pay, free: free, (q) => _approveCircleCall(mounted ? context : null, q, c.name, unchanged));
+      // Clearing archived prices only updates the signed manifest. Never turn that into a mainnet transaction.
+      if (!free || pay.here) {
+        await Circles.instance.paid.setTerms(pay, free: free, (q) => _approveCircleCall(mounted ? context : null, q, c.name, unchanged));
+      }
       final ok = await Circles.instance.setPay(c, free ? null : pay);
       if (mounted) {
         setState(() {
@@ -411,7 +413,10 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (pay != null) ...[
-          SettingsCallout(child: Text('Now: {terms}'.tf({'terms': payWords(pay)}))),
+          if (!pay.here)
+            SettingsCallout(child: const Tr('These prices are archived. Review and save them on Monad mainnet before accepting payments.'))
+          else
+            SettingsCallout(child: Text('Now: {terms}'.tf({'terms': payWords(pay)}))),
           SizedBox(height: t.space(4)),
         ] else if (c.manifest.asksPay) ...[
           SettingsCallout(child: const Tr('Access terms could not be verified.')),
@@ -582,6 +587,7 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
     final pay = widget.circle.manifest.pay;
     final me = Circles.instance.signer?.id;
     if (pay == null || me == null) return const SizedBox.shrink();
+    if (!pay.here) return const SettingsCallout(child: Tr('Ask the owner to update the access terms.'));
     final plan = core.passOptions(pay.text, widget.reading)!;
     final buy = plan.buy;
     if (StoreBuild.on) {

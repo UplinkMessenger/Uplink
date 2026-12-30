@@ -998,7 +998,7 @@ void main() {
       await pumpScreen(tester, await loadSheet(tester), CircleSettingsPage(seed: circle.seed, section: CircleSettingsSection.paid), AppState(), size: const Size(1180, 2200), platform: 'desktop');
       expect(find.text('Nothing to collect yet.'), findsOneWidget);
       // As a post of someone who has written here before comes in, its receipt taken first.
-      expect(await Circles.instance.paid.pays(circle.seed, member.id, 'story-1', receiptOf(terms, member.id, payer, unit)), isTrue);
+      expect(await Circles.instance.paid.pays(circle.seed, member.id, 'story-1', receiptOf(terms, member.id, payer, unit, post: 'story-1')), isTrue);
       await _does(tester, () => kai.send('A story'), heard: () => general.messages.length == 2);
       await _drawn(tester);
       expect(general.messages, hasLength(2));

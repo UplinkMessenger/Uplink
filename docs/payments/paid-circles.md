@@ -6,8 +6,7 @@ per days) so that traders and such can share trades with users that pay to view 
 
 His choices, the same day:
 
-- **Pay with tokens, through a contract**: Stardust tokens from the member's Uplink wallet, on Monad's testnet, where
-  Stardust is ([stardust_token.md](stardust-token.md)).
+- **Pay with tokens, through a contract**: Stardust tokens from the member's Uplink wallet, on Monad mainnet ([stardust_token.md](stardust-token.md)).
 - **Three ways to charge**: once for life, a price per number of days, and by the post: "deposit a disposable balance
   and each post a member makes takes a fraction of stardust (for announcement based channels don't bill people for
   replies)".
@@ -16,8 +15,24 @@ His choices, the same day:
 - **Not on iOS for now** ("skip iOS features for now"): the App Store wants content bought in an app paid through
   Apple. A member who paid elsewhere still reads on an iPhone.
 
-**Where it stands:** reviewed (below) and deployed on Monad's testnet on 2026-12-09 at `0xA42dd249d9744c80C6354B27045BBae2b0662Cb5` (block 86751123, Sourcify Since Stardust v2 (the same day) it is 0x0756914Af1A02F5bfaC391eAEDeCE4d1C57EFF05, taking v2's token 0xaeeA…D7ab; the first, on v1's token, is left unused.
-exact match; admin and treasury the Stardust owner wallet, fee 5%), which `OwnChain.circlePass` names. Testnet only.
+## Mainnet handover
+
+The app accepts new CirclePass payments only on chain 143, using
+`0x3E0F20D250c43A0A513795D0E64e6d2a53060fBA` and the Stardust token
+`0x6Dea2DbD05C2d5d535C861dEcc7d3C13263f93FD`. The owner is the Uplink Safe.
+The treasury receives 5% of payments from the proceeds. A member pays the price shown in Stardust
+and network gas in MON for the approval and purchase. Reading a circle or joining it does not charge the wallet.
+
+The frozen Stardust block is 92,496,743. Both prior CirclePass contracts were checked from first deployment
+through that block. Only the four initial ownership and fee events were present. Neither had a token balance.
+There were no on-chain prices, lifetime or timed passes, posting credits, withdrawals or unpaid receipts to import.
+The contracts repository's `tool/pass_history.py` verifies this history and checks for later activity.
+Run it with `--since-cutoff` again before enabling payments. Any later activity requires reconciliation.
+
+Signed circle records, free access, roles and chat history stay in place. An owner with archived terms
+can sign new prices for the same tag and wallet in **Circle settings › Pricing** or clear archived terms
+without a transaction. Old prices never trigger a mainnet payment. The app leaves historical receipt ledgers
+untouched and starts separate counters for the new contract.
 
 ## Managing access
 
@@ -71,8 +86,7 @@ though a wallet that pays is tied to that tag for anyone who reads the chain.
 A receipt is EIP-712: `Spend(address circleOwner, bytes32 tag, bytes32 member, uint32 epoch, uint256 total, bytes32
 post)` under the domain `("Uplink Circle Pass", "2", chain, contract)`, where `post` is `keccak256("uplink-post v1\n" ‖
 the room's name ‖ "/" ‖ the post's id)`, so a receipt copied from one post is none for another (the contracts' audit of
-2026-12-11, L8). **The CirclePasses deployed so far** (`OwnChain.circlePassesBefore`) were made before that: for those two
-addresses alone the app signs and reads the receipt without `post`, version `"1"`, digest of the vector below
+2026-12-11, L8). The archived contracts used version `"1"` without a post. Their historical digest was
 `0x5f090263a54e351a76cb6fa771174c3d93c124c9bd1dfee8d2c9959022204037`. The app and the contract's tests share a vector: chain 10143,
 contract `0x5FbDB2315678afecb367f032d93F642f64180aa3`, owner `0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf`, tag
 `0x0101…01`, member `0x0202…02`, epoch 2, total 1.5 Stardust, post `0x0303…03`:
@@ -102,37 +116,36 @@ read through a relay, though, as the app reads every chain, and a relay that lie
 - The manifest is sealed under the seed's key, so someone who joins by the link and hasn't paid reads the circle's
   name and its terms (`pay`), sees the price, and pays. The terms are acted on only where the **owner's own identity
   signed them** (`g`, over the terms; an admin can sign the manifest but not name where payments go) and they name the
-  CirclePass this build knows (`OwnChain.circlePass`) on its chain. Terms that are neither leave the circle paid with
+  CirclePass this build knows (`native/core/src/circles/pay.rs`) on its chain. Terms that are neither leave the circle paid with
   no way to pay: only those who read it free do, until the owner sets them again. Only the owner's device offers
   Circle settings › Pricing.
 
 ### Posts that cost
 
 Where a circle bills posts, each post a member makes in one of its chat spaces carries a receipt (`pr`: `n` the total,
-`e` the epoch, `w` the wallet, `s` the signature) that the built-in wallet signs as it goes; the total goes up by the
-post's price each time and is kept across restarts (`circles_paid_spent`). The wallet signs only while the post price
+`e` the epoch, `w` the wallet, `s` the signature, `p` the post hash) that the built-in wallet signs as it goes; the total goes up by the
+post's price each time and is kept across restarts (`circles_paid_spent_143`). The wallet signs only while the post price
 in the manifest is the one on the chain (`termsOf`), so a price raised in the manifest alone is never signed for.
-Every reader checks a receipt before showing the post: signed by the wallet it names, for this very post (where the
-contract's receipts name one, as `p`), in that account's current epoch, within what is deposited, while it isn't
+Every reader checks a receipt before showing the post: signed by the wallet it names, for this very post, in that account's current epoch, within what is deposited, while it isn't
 leaving, with `v` 27 or 28 as the contract takes it, and for a post's price nobody has spent yet: the stretch from the
 total less the price up to the total may not overlap another post's. Which totals paid for which posts is kept across
-restarts (`circles_paid_seen`, the newest 300 an account). A post without a good receipt isn't shown.
+restarts (`circles_paid_seen_143`, the newest 300 an account). A post without a good receipt isn't shown.
 
 Never billed: the owner, admins, those let in free, and anything in a read-only space (announcements), replies there
 included. Where the balance doesn't hold one more post, the chat indicator opens **My access** to put aside 10, 50
 or 200 posts' worth.
 
-Every device keeps the newest good receipt of each poster's account (`circles_paid_receipts`). On the owner's device
+Every device keeps the newest good receipt of each poster's account (`circles_paid_receipts_143`). On the owner's device
 Circle settings › Pricing lists them under **Collect for posts**. The owner's wallet submits each receipt to `collect`.
 
 A member takes back what is left on Settings › Wallet, under **Put aside for posts** (`PostBalancesSection`): Take back
 asks (`leave`, and their posting there stops at once), the row then says how many days are left, and after the week Take
 it withdraws. Putting more aside in the meantime calls it off, as the contract does.
 
-## Not yet, and what to know
+## Operational limits
 
-- **Mainnet**: the contract is reviewed once (below) and on the testnet only; before it holds real money it wants a
-  human audit, and its admin should be a Safe, as for the token.
+- The prior review below does not establish an independent audit of the mainnet deployment. Verify the
+  deployment and obtain human review before relying on it for funds.
 - **Builds from before this** hand a paid circle's key to anyone who asks, as for any circle. A circle should be made
   paid once most members have a build with this.
 - **Collecting** happens only from the owner's device, and only for receipts it saw: posts made while it was away and

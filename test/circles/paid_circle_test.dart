@@ -25,6 +25,10 @@ void main() {
   test('terms go round the record, and nonsense is no terms', () {
     final p = pay(price: one * BigInt.from(100), days: 30, post: tenth), said = jsonDecode(p.text) as Map;
     expect(CirclePay.read(p.text), p);
+    expect((p.here, said['c'], (said['a'] as String).toLowerCase()), (true, 143, '0x3e0f20d250c43a0a513795d0e64e6d2a53060fba'));
+    final retired = CirclePay.read(jsonEncode({...said, 'c': 10143, 'a': '0x0756914Af1A02F5bfaC391eAEDeCE4d1C57EFF05'}))!;
+    expect((retired.here, retired.price), (false, p.price));
+    expect(CirclePay.read(jsonEncode({...said, 'c': 10143}))!.here, isFalse);
     expect((p.sellsAccess, p.forever, p.billsPosts), (true, false, true));
     expect(CirclePay.read(jsonEncode({...said, 'p': '-1'})), isNull);
     expect(CirclePay.read(jsonEncode({...said, 'o': 'nobody'})), isNull);
@@ -112,21 +116,22 @@ void main() {
       await paid.refresh(hers.circle.manifest.pay!, member.id, wallet.address);
 
       final receipts = [await paid.stamp(seed, 'm1'), await paid.stamp(seed, 'm2')];
-      expect(receipts, [receiptOf(terms, member.id, wallet, tenth), receiptOf(terms, member.id, wallet, tenth * BigInt.two)], reason: 'as the contract checks it');
+      expect(receipts, [receiptOf(terms, member.id, wallet, tenth, post: 'm1'), receiptOf(terms, member.id, wallet, tenth * BigInt.two, post: 'm2')], reason: 'as the contract checks it');
       expect(await paid.stamp(seed, 'm3'), isNull, reason: '0.25 holds two posts at 0.1');
       expect(paid.mayPost(hers.circle.manifest.pay!, member.id, wallet.address), isFalse);
 
       final checks = reader.circles.paid;
+      expect(await checks.pays(seed, member.id, 'm3', receipts[1]), isFalse, reason: 'a copy arriving first is still invalid');
       expect(await checks.pays(seed, member.id, 'm2', receipts[1]), isTrue, reason: 'the later first');
       expect(await checks.pays(seed, member.id, 'm1', receipts[0]), isTrue);
       expect(await checks.pays(seed, member.id, 'm1', receipts[0]), isTrue, reason: 'the same post again');
       expect(await checks.pays(seed, member.id, 'm3', receipts[0]), isFalse, reason: 'copied onto another');
       expect(await checks.pays(seed, member.id, 'm3', null), isFalse);
       expect(await checks.pays(seed, member.id, 'm3', {...receipts[1]!, 'n': '${tenth ~/ BigInt.two}'}), isFalse, reason: 'not a whole post');
-      expect(await checks.pays(seed, member.id, 'm3', receiptOf(terms, member.id, wallet, one)), isFalse, reason: 'above what was put in');
-      expect(await checks.pays(seed, member.id, 'm3', receiptOf(terms, member.id, wallet, tenth, epoch: 2)), isFalse, reason: 'another epoch');
-      expect(await checks.pays(seed, 'bob', 'm3', receiptOf(terms, member.id, wallet, tenth)), isFalse, reason: 'another member\'s');
-      expect(await checks.pays(seed, member.id, 'm3', {...receiptOf(terms, member.id, reader.wallet.own!, tenth), 'w': wallet.address}), isFalse, reason: 'not the wallet it names');
+      expect(await checks.pays(seed, member.id, 'm3', receiptOf(terms, member.id, wallet, one, post: 'm3')), isFalse, reason: 'above what was put in');
+      expect(await checks.pays(seed, member.id, 'm3', receiptOf(terms, member.id, wallet, tenth, epoch: 2, post: 'm3')), isFalse, reason: 'another epoch');
+      expect(await checks.pays(seed, 'bob', 'm3', receiptOf(terms, member.id, wallet, tenth, post: 'm3')), isFalse, reason: 'another member\'s');
+      expect(await checks.pays(seed, member.id, 'm3', {...receiptOf(terms, member.id, reader.wallet.own!, tenth, post: 'm3'), 'w': wallet.address}), isFalse, reason: 'not the wallet it names');
       final newest = checks.toCollect(reader.circle.manifest.pay!).single;
       expect((newest.id, newest.wallet, newest.total), (member.id, wallet.address, '${tenth * BigInt.two}'), reason: 'for the payee');
     });

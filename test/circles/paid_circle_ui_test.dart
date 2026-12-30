@@ -775,7 +775,7 @@ void main() {
       addTearDown(payer.forget);
       chain.putIn(terms, member.id, payer.address, unit * BigInt.from(10));
       Future<void> receive(int n) async =>
-          expect(await circles.paid.pays(circle.seed, member.id, 'story-$n', receiptOf(terms, member.id, payer, unit * BigInt.from(n))), isTrue);
+          expect(await circles.paid.pays(circle.seed, member.id, 'story-$n', receiptOf(terms, member.id, payer, unit * BigInt.from(n), post: 'story-$n')), isTrue);
 
       await receive(2);
       circles.noteSeen(circle, {member.id: 'Kai'});

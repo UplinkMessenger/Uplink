@@ -609,7 +609,7 @@ void main() {
     late ListPhone phone;
 
     /// Post [n]'s receipt, each a post's price over the one before it.
-    Map<String, Object> receipt(int n) => receiptOf(terms, member.id, purse.own!, terms.postPrice * BigInt.from(n));
+    Map<String, Object> receipt(int n) => receiptOf(terms, member.id, purse.own!, terms.postPrice * BigInt.from(n), post: 'post-$n');
 
     setUp(() async {
       phone = ListPhone(const [])..install();
@@ -661,7 +661,7 @@ void main() {
         }
         _perf('faces3', 'times the whole app was told to draw itself for 10 posts that cost, $whose', told, 'notices', most: 0);
       }
-      final keys = ['circles_paid_receipts', 'circles_paid_seen', 'circles_paid_spent'];
+      final keys = ['circles_paid_receipts_143', 'circles_paid_seen_143', 'circles_paid_spent_143'];
       for (final key in keys) {
         expect(app.choice(key, ''), isNotEmpty, reason: key);
         expect(phone.prefs[key], app.choice(key, ''));

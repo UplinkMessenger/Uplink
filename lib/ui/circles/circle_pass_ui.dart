@@ -507,7 +507,7 @@ class MemberPassPage extends StatelessWidget {
                   ),
                 ],
               ),
-              if (p != null && !status.exempt) ...[
+              if (p != null && p.here && !status.exempt) ...[
                 _TermsBox(
                   title: payWords(p),
                   detail: [
@@ -527,8 +527,8 @@ class MemberPassPage extends StatelessWidget {
                 if (buttons.deposit)
                   PaidCircleCard(key: ValueKey(('post', p, me)), circle: c, reading: true, add: buttons.add, leaving: status.leaving),
               ],
-              if (p == null && c.manifest.asksPay) const SettingsCallout(child: Tr('Ask the owner to update the access terms.')),
-              if (p != null && p.billsPosts) PostBalancesSection(seed: seed),
+              if (p?.here != true && c.manifest.asksPay) const SettingsCallout(child: Tr('Ask the owner to update the access terms.')),
+              if (p != null && p.here && p.billsPosts) PostBalancesSection(seed: seed),
               if (owner && paidCirclesHere)
                 SettingRow(
                   key: const ValueKey('member-pass-owner'),

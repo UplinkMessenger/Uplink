@@ -38,6 +38,8 @@ class CirclePay {
   int get periodDays => _it.days;
   final BigInt postPrice;
 
+  /// Whether these exact signed terms can be paid on the current network.
+  bool get here => _it.here;
   bool get sellsAccess => _it.sellsAccess;
   bool get forever => _it.forever;
   bool get billsPosts => _it.billsPosts;
@@ -71,7 +73,7 @@ class PaidAccess extends ChangeNotifier {
     _seat = seat;
     seat.running.add(
       _part = core.CorePart(
-        kept: {for (final name in const ['circles_paid_spent', 'circles_paid_seen', 'circles_paid_receipts']) name: app?.choice(name, '') ?? ''},
+        kept: {for (final name in const ['circles_paid_spent_143', 'circles_paid_seen_143', 'circles_paid_receipts_143']) name: app?.choice(name, '') ?? ''},
         keep: (name, value) => app?.keep(name, value),
         begin: (it) => it.passViewsBegin().ignore(),
       ),
@@ -109,6 +111,7 @@ class PaidAccess extends ChangeNotifier {
 
   /// The core coalesces repeated reads as the page is redrawn.
   void _ask(CirclePay pay, String id, [String? wallet]) {
+    if (!pay.here) return;
     unawaited(_core().running.passLook(number: 0, pay: pay.text, id: id, wallet: wallet, fresh: false));
   }
 
@@ -151,7 +154,7 @@ class PaidAccess extends ChangeNotifier {
   core.PassBack? takeBack(core.PassAccount account) => core.passBack(account, now * 1000);
 
   /// The newest receipt of each who posts, which the circle's owner may collect.
-  List<core.PassReceipt> toCollect(CirclePay pay) => _receipts[pay.tag] ?? const [];
+  List<core.PassReceipt> toCollect(CirclePay pay) => pay.here ? _receipts[pay.tag] ?? const [] : const [];
 
   // What the person does, each once [approve] says yes to what the wallet signs for it. Throws a [WalletError].
 
