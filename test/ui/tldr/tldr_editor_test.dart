@@ -11,6 +11,9 @@ import 'package:ghost_messaging/chat/scheduled.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/tldr/tldr_layout.dart';
 import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart' show AppShell;
+import 'package:ghost_messaging/ui/wallet/wallet_entry.dart';
+import 'package:ghost_messaging/ui/wallet/wallet_home.dart' show WalletPlace;
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import '../../support/wallet_harness.dart' show MemoryVault;
@@ -27,13 +30,24 @@ Future<void> press(WidgetTester tester, String name) async {
   await settle(tester);
 }
 
+class _PairedCalls implements SmsCalls {
+  final phone = Sms.calls;
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) => phone.invokeMethod<T>(method, arguments);
+}
+
 class _TestPortfolio extends Wallet {
   _TestPortfolio() : super(vault: MemoryVault());
   int queries = 0;
   @override
   bool get ready => true;
   @override
-  String addressOn(WalletChain chain) => '0x1111111111111111111111111111111111111111';
+  String? addressOn(WalletChain chain) => address;
+  String? address = '0x1111111111111111111111111111111111111111';
+  void changeAddress(String? next) {
+    address = next;
+    notifyListeners();
+  }
   @override
   Future<BigInt?> balance(WalletChain chain, {WalletAsset? asset}) async {
     queries++;
@@ -89,6 +103,54 @@ void main() {
     expect(state.choice(TldrLayout.preference, ''), layout.encode());
     await press(tester, 'wallet-eye');
     expect(find.text('42,000'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('wallet tiles hide on background, clear on disconnect and route to the picker', (tester) async {
+    final old = Wallet.instance;
+    final wallet = _TestPortfolio();
+    Wallet.instance = wallet;
+    addTearDown(() => Wallet.instance = old);
+    final state = AppState()..set(TldrLayout.preference, '[["walletBalances",0,0,6,5]]');
+    await open(tester, app: state);
+    await press(tester, 'wallet-eye');
+    expect(find.text('42,000'), findsNWidgets(4));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect(find.text('42,000'), findsNothing);
+    await press(tester, 'wallet-eye');
+    expect(find.text('42,000'), findsNWidgets(4));
+    wallet.changeAddress('0x2222222222222222222222222222222222222222');
+    await settle(tester);
+    expect(find.text('42,000'), findsNothing);
+    // The wallet can become unavailable between laying out the eye and pressing it.
+    wallet.changeAddress(null);
+    await tester.tap(by('wallet-eye'));
+    await settle(tester);
+    expect(tester.widget<WalletEntry>(find.byType(WalletEntry)).place, WalletPlace.overview);
+    expect(find.text('42,000', skipOffstage: false), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a paired client cannot operate wallet shortcuts restored from a saved layout', (tester) async {
+    final calls = _PairedCalls();
+    Sms.calls = calls;
+    addTearDown(() => Sms.calls = calls.phone);
+    await open(tester, app: AppState()..set(TldrLayout.preference, '[["walletActions",0,0,6,5]]'));
+    expect(find.text('Wallet unavailable'), findsOneWidget);
+    expect(by('wallet-send'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the dashboard Send shortcut passes its destination to the shell', (tester) async {
+    final state = AppState()
+      ..setFlag(tldrChoice, true)
+      ..set(TldrLayout.preference, '[["walletActions",0,0,6,5]]');
+    await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, size: const Size(1440, 980), platform: 'desktop');
+    await settle(tester);
+    await press(tester, 'wallet-send');
+    expect(tester.widget<WalletEntry>(find.byType(WalletEntry)).place, WalletPlace.send);
     await tester.pumpWidget(const SizedBox());
   });
 
