@@ -11,6 +11,7 @@ import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/account/account_screens.dart';
 import 'package:ghost_messaging/ui/people/profile.dart';
+import 'package:ghost_messaging/ui/people/username_editor.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart';
@@ -61,6 +62,40 @@ void main() {
     await tester.enterText(input, text);
     await tester.pump();
   }
+
+  testWidgets('Display as identifies the original handle without claiming or renaming it', (tester) async {
+    final store = MemoryMeStore()..set('me_username', 'maya');
+    await me.start(store, ValueNotifier(0), () => null);
+    me.asking = change;
+    await pumpScreen(tester, await loadSheet(tester), Builder(builder: displayUsernameRow), AppState());
+    expect(find.text('@maya'), findsOneWidget);
+    await tester.tap(key('display-username'));
+    await settle(tester);
+    expect(find.text('Your original username still works.'), findsOneWidget);
+    await tester.tap(find.text('@maya').last);
+    await settle(tester);
+    expect(me.username, 'maya');
+    expect(requests, isEmpty);
+  });
+
+  testWidgets('a rejected display change leaves the original selection available for retry', (tester) async {
+    final attempts = <String>[];
+    await pumpScreen(tester, await loadSheet(tester), RegisteredUsernames(
+      original: 'maya',
+      selected: null,
+      names: const ['luna'],
+      save: (name) async {
+        attempts.add(name);
+        return false;
+      },
+    ), AppState());
+    await tester.tap(key('display-as-luna'));
+    await settle(tester);
+    expect(attempts, ['luna']);
+    expect(find.textContaining('Couldn’t verify this username'), findsOneWidget);
+    expect(find.descendant(of: key('display-as-'), matching: find.text('Currently displayed')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+  });
 
   testWidgets('Account keeps the old username until a valid change is explicitly saved', (tester) async {
     await open(tester);

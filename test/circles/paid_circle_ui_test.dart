@@ -55,6 +55,12 @@ class _NoContract extends CircleDevice {
   bool get paidCircles => false;
 }
 
+/// A device that loses its original wallet once the terms have been published.
+class _LostAfterPublication extends NewCirclePricing {
+  @override
+  String? get wallet => Circles.instance.all.any((c) => c.name == 'Night Owls' && c.manifest.pay != null) ? null : super.wallet;
+}
+
 void main() {
   final owner = NetKeys.generate(), member = NetKeys.generate();
   final public = NetCrypto.hex(owner.public);
@@ -167,6 +173,37 @@ void main() {
     await show(tester, PaidCircleCard(circle: circle, reading: false));
     expect(key('paid-circle-card'), findsNothing);
     expect(chain.sent, isEmpty);
+  });
+
+  testPaid('a post-only circle returns from wallet setup and refuses a lost address before creation', (tester) async {
+    wallet.connected = false;
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      NewCircleScreen(buddies: Buddies(ListedFriends()), contacts: () async => const []),
+      AppState(),
+      size: const Size(1080, 1100),
+    );
+    await tester.enterText(find.byType(EditableText).first, 'Poetry');
+    await settle(tester);
+    await tap(tester, 'circle-make');
+    await tap(tester, 'new-circle-posting');
+    await tester.enterText(find.descendant(of: key('new-circle-post'), matching: find.byType(EditableText)), '1');
+    await settle(tester);
+    await tap(tester, 'new-circle-wallet');
+    expect(find.byType(WalletScreen), findsOneWidget);
+    wallet.connected = true;
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(key('new-circle-wallet'), findsNothing);
+    await tap(tester, 'circle-make');
+    await tap(tester, 'circle-make');
+    expect(find.textContaining('Free to read'), findsWidgets);
+    wallet.connected = false;
+    await tap(tester, 'circle-make');
+    expect(find.text('Check the wallet address.'), findsOneWidget);
+    expect(chain.sent, isEmpty);
+    expect(circles.all.where((c) => c.name == 'Poetry'), isEmpty);
   });
 
   testPaid('a device that restricts payments offers neither purchase nor pricing controls', (tester) async {
@@ -693,71 +730,109 @@ void main() {
       expect(chain.sent, isEmpty);
     });
 
-    testPaid('new paid circle waits for approval and sends one signed invite on retry', (tester) async {
-      final friends = Buddies(ListedFriends())..all = const [Buddy(id: 'maya', username: 'maya', name: 'Maya', key: 'key')];
-      final shared = <Circle>[];
-      await pumpScreen(
-        tester,
-        await loadSheet(tester),
-        NewCircleScreen(
-          buddies: friends,
-          contacts: () async => const [],
-          share: (circle, people) async {
-            shared.add(circle);
-            expect(people.single.id, 'maya');
-            return [];
-          },
-        ),
-        AppState(),
-        size: const Size(1080, 900),
-      );
-      await tester.enterText(find.byType(EditableText).first, 'Night Owls');
-      await settle(tester);
-      await tap(tester, 'circle-make');
-      await press(tester, 'Paid');
-      Future<void> fill(String id, String words) async {
-        await tester.enterText(find.descendant(of: key('new-circle-$id'), matching: find.byType(EditableText)), words);
-        await settle(tester);
-      }
-      await fill('price', '25');
-      await fill('days', '3651');
-      expect(find.text('Say how many days a payment buys, 1 to 3650.'), findsOneWidget);
-      await tap(tester, 'new-circle-lifetime');
-      expect(key('new-circle-days'), findsNothing);
-      await tap(tester, 'new-circle-period');
-      await fill('days', '30');
-      await tap(tester, 'new-circle-posting');
-      await fill('post', '0.25');
-      await tap(tester, 'circle-make');
-      await tap(tester, 'new-circle-friend-maya');
-      await tap(tester, 'circle-make');
-      expect(shared, isEmpty);
+    testPaid('archived testnet terms are visible but cannot be accepted on mainnet', (tester) async {
+      final prior = CirclePay.read(jsonEncode({
+        'o': terms.owner,
+        't': terms.tag,
+        'c': 10143,
+        'a': '0x0756914Af1A02F5bfaC391eAEDeCE4d1C57EFF05',
+        'p': '${terms.price}',
+        'd': 30,
+        'pp': '0',
+      }))!.signedBy(owner);
+      final manifest = CircleManifest(owner: public, name: 'Studio', version: 2, extra: {'pay': jsonDecode(prior.text)});
+      circle = circle.copyWith(manifest: await manifest.signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b)));
+      circles.all = [circle];
+      expect(circle.manifest.payBroken, isFalse);
+      expect(circle.manifest.pay?.here, isFalse);
+      await show(tester, CirclePaidSection(circle: circle));
+      expect(find.textContaining('These prices are archived.', findRichText: true), findsOneWidget);
       expect(chain.sent, isEmpty);
-      await tap(tester, 'circle-make');
-      Future<void> until(bool Function() ready) async {
-        for (var i = 0; i < 180 && !ready(); i++) {
-          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
-          await tester.pump(const Duration(milliseconds: 25));
-        }
-        await settle(tester);
-        expect(ready(), isTrue);
-      }
-      await until(() => find.text('Approve').evaluate().isNotEmpty);
-      expect(shared, isEmpty);
-      expect(circles.all.where((c) => c.name == 'Night Owls'), hasLength(1));
-      await decline(tester);
-      expect(chain.sent, isEmpty);
-      expect(shared, isEmpty);
-      await tap(tester, 'circle-make');
-      await until(() => find.text('Approve').evaluate().isNotEmpty);
-      await press(tester, 'Approve');
-      await until(() => shared.isNotEmpty);
-      expect(circles.all.where((c) => c.name == 'Night Owls'), hasLength(1));
-      final signed = shared.single.manifest;
-      expect(signed.isSigned, isTrue);
-      expect((signed.pay?.price, signed.pay?.periodDays, signed.pay?.postPrice), (unit * BigInt.from(25), 30, unit ~/ BigInt.from(4)));
-      expect(chain.sentNames, ['setTerms']);
     });
+
+    testPaid('a stale paid circle cannot be priced a second time', (tester) async {
+      await show(tester, const Text('Studio'));
+      await expectLater(
+        NewCirclePricing().confirm(tester.element(find.text('Studio')), circle, terms, terms.owner),
+        throwsA(isA<WalletError>().having((e) => e.message, 'reason', 'Access changed. Review the current terms.')),
+      );
+      expect(chain.sent, isEmpty);
+    });
+
+    for (final lost in [false, true]) {
+      testPaid(lost ? 'a wallet change after publication stops all invitations' : 'new paid circle waits for approval and sends one signed invite on retry', (tester) async {
+        final friends = Buddies(ListedFriends())..all = const [Buddy(id: 'maya', username: 'maya', name: 'Maya', key: 'key')];
+        final shared = <Circle>[];
+        await pumpScreen(
+          tester,
+          await loadSheet(tester),
+          NewCircleScreen(
+            pricing: lost ? _LostAfterPublication() : null,
+            buddies: friends,
+            contacts: () async => const [],
+            share: (circle, people) async {
+              shared.add(circle);
+              expect(people.single.id, 'maya');
+              return [];
+            },
+          ),
+          AppState(),
+          size: const Size(1080, 900),
+        );
+        await tester.enterText(find.byType(EditableText).first, 'Night Owls');
+        await settle(tester);
+        await tap(tester, 'circle-make');
+        await press(tester, 'Paid');
+        Future<void> fill(String id, String words) async {
+          await tester.enterText(find.descendant(of: key('new-circle-$id'), matching: find.byType(EditableText)), words);
+          await settle(tester);
+        }
+        await fill('price', '25');
+        await fill('days', '3651');
+        expect(find.text('Say how many days a payment buys, 1 to 3650.'), findsOneWidget);
+        await tap(tester, 'new-circle-lifetime');
+        expect(key('new-circle-days'), findsNothing);
+        await tap(tester, 'new-circle-period');
+        await fill('days', '30');
+        await tap(tester, 'new-circle-posting');
+        await fill('post', '0.25');
+        await tap(tester, 'circle-make');
+        await tap(tester, 'new-circle-friend-maya');
+        await tap(tester, 'circle-make');
+        expect(shared, isEmpty);
+        expect(chain.sent, isEmpty);
+        await tap(tester, 'circle-make');
+        Future<void> until(bool Function() ready) async {
+          for (var i = 0; i < 180 && !ready(); i++) {
+            await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+            await tester.pump(const Duration(milliseconds: 25));
+          }
+          await settle(tester);
+          expect(ready(), isTrue);
+        }
+        await until(() => find.text('Approve').evaluate().isNotEmpty);
+        expect(shared, isEmpty);
+        expect(circles.all.where((c) => c.name == 'Night Owls'), hasLength(1));
+        await decline(tester);
+        expect(chain.sent, isEmpty);
+        expect(shared, isEmpty);
+        await tap(tester, 'circle-make');
+        await until(() => find.text('Approve').evaluate().isNotEmpty);
+        await press(tester, 'Approve');
+        if (lost) {
+          await until(() => find.text('Access changed. Review the current terms.').evaluate().isNotEmpty);
+          expect(shared, isEmpty);
+          expect(chain.sentNames, ['setTerms']);
+          return;
+        }
+        await until(() => shared.isNotEmpty);
+        expect(circles.all.where((c) => c.name == 'Night Owls'), hasLength(1));
+        final signed = shared.single.manifest;
+        expect(signed.isSigned, isTrue);
+        expect((signed.pay?.price, signed.pay?.periodDays, signed.pay?.postPrice), (unit * BigInt.from(25), 30, unit ~/ BigInt.from(4)));
+        expect(chain.sentNames, ['setTerms']);
+      });
+    }
 
     testPaid('owner reviews a price change, publishes the updated terms and can return to free access', (tester) async {
       await pumpScreen(

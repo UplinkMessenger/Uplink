@@ -117,6 +117,12 @@ void main() {
         AppState(),
         size: const Size(540, 1150),
       );
+      if (action == 'chain') {
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await settle(t);
+        expect(Me.instance.chain?.balance, 42);
+      }
       await t.tap(find.byKey(const ValueKey('souls')));
       await settle(t);
       final sheet = find.byType(SoulsSheet);

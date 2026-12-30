@@ -43,6 +43,7 @@ class _Sale implements StardustPurchase {
   @override
   Future<StardustQuote> quote(String usdc) async {
     quotes.add(usdc);
+    if (offline) throw const StardustPurchaseError('Unable to read the network fee.');
     return StardustQuote(
       usdc: usdc,
       sdust: priceChanged ? '4,000' : '5,000',
@@ -136,6 +137,38 @@ Future<void> _enter(WidgetTester tester, String amount) async {
 }
 
 void main() {
+  testWidgets('submitting a custom amount by keyboard reviews a changed price without signing', (tester) async {
+    final sale = _Sale();
+    await _open(tester, sale);
+    await _enter(tester, '5');
+    sale.priceChanged = true;
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(sale.quotes, ['5']);
+    expect(find.text('5,000 SDUST → 4,000 SDUST'), findsOneWidget);
+    expect(_key('pay'), findsNothing);
+    expect(sale.signed, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a failed fee lookup after approval retries only the review', (tester) async {
+    final sale = _Sale()..approval = true;
+    await _open(tester, sale);
+    await _enter(tester, '5');
+    await _tap(tester, 'review');
+    sale.offline = true;
+    await _tap(tester, 'approve');
+    expect(find.text('Unable to read the network fee.'), findsOneWidget);
+    expect(_key('pay'), findsNothing);
+    expect(_key('edit'), findsOneWidget);
+    sale.offline = false;
+    await _tap(tester, 'review');
+    expect(sale.quotes, ['5', '5', '5']);
+    expect(_key('pay'), findsOneWidget);
+    expect(sale.signed, ['approve']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('pack prices use the live Rust preview and only the selected amount goes to review', (tester) async {
     final sale = _Sale()..price = 2000;
     await _open(tester, sale);

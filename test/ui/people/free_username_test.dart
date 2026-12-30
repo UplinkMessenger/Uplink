@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/people/free_username.dart';
+import 'package:ghost_messaging/ui/people/premium_username_badge.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../support/list_harness.dart';
@@ -40,6 +41,37 @@ void main() {
     expect(find.text('@maya#0003'), findsOneWidget);
     expect(actions, ['mine', 'claim']);
     expect(me.freeUsername, 'maya#0003');
+    expect(originalShownUsername(me), 'maya#0003');
+    expect(me.username, 'holder');
+  });
+
+  testWidgets('a failed directory lookup keeps the suggestion and a rejected claim can be edited', (tester) async {
+    await start();
+    final attempts = <String>[];
+    me.asking = (request) async {
+      if (request['dir'] != 'tagged') return {};
+      if (request['op'] == 'mine') throw MeError('Offline');
+      attempts.add(request['name'] as String);
+      return {...request, 'ok': false, 'err': 'busy'};
+    };
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      Builder(builder: (context) => freeUsernameSection(context, initial: 'Maya', disabled: false)),
+      AppState(),
+    );
+    await tester.tap(find.byKey(const ValueKey('open-free-username')));
+    await settle(tester);
+    expect(find.textContaining('Couldn’t reach the username directory'), findsOneWidget);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, 'maya');
+    await tester.tap(find.text('Save free username'));
+    await settle(tester);
+    expect(attempts, ['maya']);
+    expect(find.textContaining('Couldn’t assign this name'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), 'other');
+    await settle(tester);
+    expect(find.textContaining('Couldn’t assign this name'), findsNothing);
+    expect(me.freeUsername, isNull);
     expect(me.username, 'holder');
   });
 

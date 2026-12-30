@@ -98,33 +98,40 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('Twitch setup shows the exact callback when no client ID ships with the app', (tester) async {
-    final h = await SpaceHarness.load(tester);
-    ListPhone([]).install();
-    final job = Fixture().runtime(
-      liveProviders.singleWhere((p) => p.access == LiveAccess.post),
-      oauth: const LiveOAuth(
-        loginUrl: 'https://example.org/auth',
-        tokenUrl: 'https://example.org/token',
-        port: 42857,
-        loopback: 'localhost',
-        scope: '',
-        clientId: '',
-      ),
-    );
-    addTearDown(job.dispose);
-    await job.restore();
-    await pumpScreen(
-      tester,
-      h.sheet,
-      LivePage(runtime: job, offline: const SizedBox(), active: () => true),
-      AppState(),
-      size: const Size(520, 1000),
-    );
-    await settle(tester);
-    expect(find.textContaining('http://localhost:42857/'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  for (final port in [42857, 0]) {
+    testWidgets('Twitch setup explains sign-in when no client ID ships with the app (port $port)', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      ListPhone([]).install();
+      final job = Fixture().runtime(
+        liveProviders.singleWhere((p) => p.access == LiveAccess.post),
+        oauth: LiveOAuth(
+          loginUrl: 'https://example.org/auth',
+          tokenUrl: 'https://example.org/token',
+          port: port,
+          loopback: 'localhost',
+          scope: '',
+          clientId: '',
+        ),
+      );
+      addTearDown(job.dispose);
+      await job.restore();
+      await pumpScreen(
+        tester,
+        h.sheet,
+        LivePage(runtime: job, offline: const SizedBox(), active: () => true),
+        AppState(),
+        size: const Size(520, 1000),
+      );
+      await settle(tester);
+      if (port == 0) {
+        expect(find.text('Use a desktop OAuth client for browser sign-in.'), findsOneWidget);
+        expect(find.textContaining('localhost:0'), findsNothing);
+      } else {
+        expect(find.textContaining('http://localhost:42857/'), findsOneWidget);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   for (final provider in liveProviders) {
     for (final width in [360.0, 520.0]) {

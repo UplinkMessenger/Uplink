@@ -6,6 +6,7 @@ import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../account/account.dart';
+import '../../app_core.dart';
 import '../../app_state.dart';
 import '../../stardust/stardust_v2.dart' show StardustSpendError;
 import '../../stardust/stardust_here.dart';
@@ -56,10 +57,32 @@ abstract interface class LocalNameCheckout {
   Future<String?> receiptFor(String typed);
 }
 
+/// Resolve the active wallet afresh at each step. Sponsor availability is a
+/// property of the native build, never of a directory reply or plugin.
+class NativeNameCheckout {
+  const NativeNameCheckout({this.current = UsernamePurchase.current, this.offer = SponsoredUsername.available});
+
+  final UsernamePurchase? Function(bool Function() allowed, {LedgerSession? ledger}) current;
+  final Future<SponsoredUsername?> Function(UsernamePurchase, String, int, {void Function()? onDifferentAllowance}) offer;
+
+  Me get profile => Me.instance;
+  bool get sponsored => UsernameChain.validSponsor(UsernameChain.sponsoredPin);
+}
+
 /// A portal or plugin can prefill this field. Only a person pressing the row
 /// can send the name, and the plugin gets no result or account data back.
 class CollectibleNamesPage extends StatefulWidget {
-  const CollectibleNamesPage({super.key, this.initialName = '', this.stillAllowed, this.local, this.ledger, this.queueOwner, this.onMint});
+  const CollectibleNamesPage({
+    super.key,
+    this.initialName = '',
+    this.stillAllowed,
+    this.local,
+    this.ledger,
+    this.queueOwner,
+    this.onMint,
+    this.checkout = const NativeNameCheckout(),
+  });
+  final NativeNameCheckout checkout;
   final void Function(String name, bool confirmed)? onMint;
   /// Only the signed-in Wallet queue may fix a spelling and payer.
   final UsernamePurchase? queueOwner;
@@ -144,14 +167,14 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     final held = _result;
     if (!mounted || !_native || held == null || held.status != 'held' || held.expires == null ||
         widget.ledger != null || widget.queueOwner != null || _payer != null || _checkingSponsor ||
-        !UsernameChain.validSponsor(UsernameChain.sponsoredPin)) {
+        !widget.checkout.sponsored) {
       return;
     }
-    final purchase = UsernamePurchase.current(() => mounted && identical(_result, held) && _allowed);
+    final purchase = widget.checkout.current(() => mounted && identical(_result, held) && _allowed);
     if (purchase == null || purchase.external) return;
     setState(() => _checkingSponsor = true);
     var mismatch = false;
-    final offer = await SponsoredUsername.available(purchase, held.name, held.expires!, onDifferentAllowance: () => mismatch = true);
+    final offer = await widget.checkout.offer(purchase, held.name, held.expires!, onDifferentAllowance: () => mismatch = true);
     if (mounted && identical(_result, held)) {
       setState(() {
         _checkingSponsor = false;
@@ -182,7 +205,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
   Future<void> _choosePayer() async {
     final result = _result;
     if (_busy || result == null || !_allowed || (!_hasToken && result.status != 'held')) return;
-    final purchase = UsernamePurchase.current(() => mounted && identical(_result, result) && _allowed, ledger: widget.ledger);
+    final purchase = widget.checkout.current(() => mounted && identical(_result, result) && _allowed, ledger: widget.ledger);
     if (purchase == null) {
       setState(() => _error = 'Connect to Uplink and choose a wallet on Monad Mainnet.'.t);
       return;
@@ -218,7 +241,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
       if (mounted) {
         setState(() {
           _busy = false;
-          if (!_hasToken && (result.expires ?? 0) <= DateTime.now().millisecondsSinceEpoch) {
+          if (!_hasToken && (result.expires ?? 0) <= AppCore.clock().millisecondsSinceEpoch) {
             _reset();
             _error = 'The hold expired. Check availability again.'.t;
           }
@@ -302,12 +325,12 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     final account = Account.instance.address;
     String reply = '';
     try {
-      if (frame != null) reply = await Me.instance.moneyDirectory(frame, 'collectible');
+      if (frame != null) reply = await widget.checkout.profile.moneyDirectory(frame, 'collectible');
     } catch (_) {
       // The core maps incomplete replies and directory failures to 'down'.
     }
     if (!mounted) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
+    final now = AppCore.clock().millisecondsSinceEpoch;
     setState(() {
       _busy = false;
       _reset();
@@ -330,7 +353,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     // A buyer can return later to finish linking a purchased or gifted alias.
     final seen = _result;
     if (_native && op == 'lookup' && seen != null && const {'taken', 'held', 'owned', 'available', 'priority', 'busy'}.contains(seen.status)) {
-      final purchase = UsernamePurchase.current(() => mounted && identical(_result, seen) && _allowed, ledger: widget.ledger);
+      final purchase = widget.checkout.current(() => mounted && identical(_result, seen) && _allowed, ledger: widget.ledger);
       if (purchase == null) return;
       try {
         final owned = await purchase.ownership(seen.name);
@@ -361,14 +384,14 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     for (final seconds in [0, 3, 8, 12]) {
       if (seconds != 0) await Future<void>.delayed(Duration(seconds: seconds));
       if (!mounted || !purchase.allowed() || !_mineLinked || _registered != name) return;
-      if (await Me.instance.displayUsername(name: name)) return;
+      if (await widget.checkout.profile.displayUsername(name: name)) return;
     }
   }
 
   Future<void> _display(String name) async {
     if (_busy || !_mineLinked || !_native || _registered != name) return;
     setState(() => _busy = true);
-    final saved = await Me.instance.displayUsername(name: name, select: true);
+    final saved = await widget.checkout.profile.displayUsername(name: name, select: true);
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -458,7 +481,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
         });
         return null;
       }
-      Me.instance.askSouls();
+      widget.checkout.profile.askSouls();
       return offer.hash;
     }
     return null;
@@ -471,7 +494,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
         (bind ? !_hasToken || _linked : _hasToken || result.status != 'held')) {
       return;
     }
-    final purchase = UsernamePurchase.current(() => mounted && identical(_result, result) && _allowed, ledger: widget.ledger);
+    final purchase = widget.checkout.current(() => mounted && identical(_result, result) && _allowed, ledger: widget.ledger);
     if (purchase == null || purchase.buyer != _payer?.address || widget.queueOwner != null && widget.queueOwner!.buyer != purchase.buyer) {
       setState(() {
         if (!bind && !_lockedPayer) _payer = null;
@@ -542,7 +565,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
         setState(() {
           _busy = false;
           _progress = null;
-          if (identical(result, _result) && !_hasToken && !_submitted && (result.expires ?? 0) <= DateTime.now().millisecondsSinceEpoch) {
+          if (identical(result, _result) && !_hasToken && !_submitted && (result.expires ?? 0) <= AppCore.clock().millisecondsSinceEpoch) {
             _reset();
             _error = 'The hold expired. Check availability again.'.t;
           }
@@ -633,7 +656,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
       setState(() {
         _result = result;
         if (result.expires case final expires?) {
-          _expiry = Timer(Duration(milliseconds: expires - DateTime.now().millisecondsSinceEpoch), () {
+          _expiry = Timer(Duration(milliseconds: expires - AppCore.clock().millisecondsSinceEpoch), () {
             if (mounted) _ask('lookup');
           });
         }
@@ -776,7 +799,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                 const SizedBox(height: 16),
                 if (_native) ...[
                   if (_hasToken && _payer == null && name != null && widget.ledger == null && widget.queueOwner == null &&
-                      _wallet?.usingOwn == true && StardustHere.spends && UsernameChain.validSponsor(UsernameChain.sponsoredPin)) ...[
+                      _wallet?.usingOwn == true && StardustHere.spends && widget.checkout.sponsored) ...[
                     PaneSection(children: [
                       SettingRow(
                         key: const ValueKey('username-buy-stardust'),
@@ -792,7 +815,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                     const SizedBox(height: 16),
                   ],
                   Text(
-                    UsernameChain.validSponsor(UsernameChain.sponsoredPin) && widget.ledger == null && widget.queueOwner == null
+                    widget.checkout.sponsored && widget.ledger == null && widget.queueOwner == null
                         ? '1 MON or 5,000 SDUST on Monad Mainnet. Checking and reserving are free.'.t
                         : '1 MON plus gas on Monad Mainnet. Checking and reserving are free.'.t,
                     style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.45),
@@ -881,7 +904,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                       _error = null;
                     }),
                     useWallet: _walletSelected,
-                    allowed: () => mounted && !_busy && _allowed && (_result?.expires ?? 0) > DateTime.now().millisecondsSinceEpoch,
+                    allowed: () => mounted && !_busy && _allowed && (_result?.expires ?? 0) > AppCore.clock().millisecondsSinceEpoch,
                   ),
                 const SizedBox(height: 16),
                 if (_error != null) ...[
@@ -933,7 +956,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                 const SizedBox(height: 16),
                 Semantics(liveRegion: true, child: Text(_message, style: pageText(t, 14, height: 1.45))),
                 const SizedBox(height: 16),
-                if (Me.instance.displayAs != name)
+                if (widget.checkout.profile.displayAs != name)
                   PairButton(
                     key: const ValueKey('display-linked-name'),
                     label: 'Display as @{name}'.tf({'name': name!}),
@@ -942,8 +965,8 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                   ),
                 const SizedBox(height: 12),
                 PairButton(
-                  quiet: Me.instance.displayAs != name,
-                  label: Me.instance.displayAs == name ? 'Done'.t : 'Keep current username'.t,
+                  quiet: widget.checkout.profile.displayAs != name,
+                  label: widget.checkout.profile.displayAs == name ? 'Done'.t : 'Keep current username'.t,
                   icon: Lucide.check,
                   onPressed: _busy ? null : () => Navigator.of(context).maybePop(),
                 ),

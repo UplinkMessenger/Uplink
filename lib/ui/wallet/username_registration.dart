@@ -6,11 +6,11 @@ import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/username_marketplace.dart';
 
+import '../../app_core.dart';
 import '../../art/app_icon.dart';
 import '../../files/file_platform.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
-import '../../plugins/username_batches.dart';
 import '../../plugins/username_checkout.dart';
 import '../../sms.dart';
 import '../../wallet/chains.dart';
@@ -150,15 +150,12 @@ class _UsernameBatchRegistrationState extends State<UsernameBatchRegistration> {
     try {
       final items = UsernameList.parse(_input.text);
       _limit = 0;
-      final reader = usernameBatchCheckout(
+      final quote = await previewUsernameBatch(
         purchase: _purchase,
-        generation: (scope) => scope == UsernameBatchScope.quote && _current ? this : null,
+        items: items,
+        current: () => _current,
         onLimit: (limit) => _limit = limit,
-        hold: (_, _, _) async => false,
-        pay: (_, _, _) async => false,
-        submitted: (_) => throw StateError('Read only'),
       );
-      final quote = await reader.quote(items);
       if (!_current) return;
       if (quote == null) {
         _error = 'Couldn’t check these names. Try again.'.t;
@@ -215,7 +212,7 @@ class _UsernameBatchRegistrationState extends State<UsernameBatchRegistration> {
       if (!current()) return;
       _prepared = prepared;
       _move(_Step.payment);
-      final ms = prepared.approval.order.deadline * 1000 - DateTime.now().millisecondsSinceEpoch - 4000;
+      final ms = prepared.approval.order.deadline * 1000 - AppCore.clock().millisecondsSinceEpoch - 4000;
       _timer = Timer(Duration(milliseconds: ms), () {
         if (mounted && !_busy && _prepared == prepared) setState(() {});
       });
@@ -233,7 +230,7 @@ class _UsernameBatchRegistrationState extends State<UsernameBatchRegistration> {
     }
   }
 
-  bool get _expired => _prepared!.approval.order.deadline * 1000 <= DateTime.now().millisecondsSinceEpoch + 4000;
+  bool get _expired => _prepared!.approval.order.deadline * 1000 <= AppCore.clock().millisecondsSinceEpoch + 4000;
 
   Future<void> _pay() async {
     final prepared = _prepared;

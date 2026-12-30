@@ -69,6 +69,33 @@ void main() {
     source.dispose();
   });
 
+  testWidgets('the check sits between the exact handle and presence until ownership changes', (tester) async {
+    ListPhone([]).install();
+    final source = _Faces();
+    const key = ValueKey('profile-label');
+    const line = '@maya · Online';
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      ProfileHandleText(
+        line,
+        labelKey: key,
+        mark: PremiumUsernameBadge(id: _id, username: 'maya', numbers: source),
+        style: const TextStyle(),
+      ),
+      AppState(),
+    );
+    final text = tester.widget<Text>(find.byKey(key));
+    expect(text.textSpan!.toPlainText(), '@maya\ufffc · Online');
+    expect(find.byType(PremiumMark), findsOneWidget);
+    source.transfer();
+    await tester.pump();
+    expect(tester.widget<Text>(find.byKey(key)).data, line);
+    expect(find.byType(PremiumMark), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    source.dispose();
+  });
+
   testWidgets('a registered name follows the accent, explains its meaning and disappears on transfer', (tester) async {
     ListPhone([]).install();
     final source = _Faces();

@@ -7,6 +7,7 @@ import '../../sms.dart';
 import '../../chat/typing.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
+import '../calls/watched.dart' show Told;
 
 /// The composer's quill, without displacing the last message or unread badge.
 class SidebarTyping extends StatelessWidget {
@@ -44,10 +45,10 @@ class SidebarTyping extends StatelessWidget {
   static Widget workspace(InboxNetwork network, String chat) => inbox(network, chat);
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) => Told<String>(
     listenable: changes,
-    builder: (context, _) {
-      final words = typingWords(names());
+    of: () => typingWords(names()),
+    builder: (context, words) {
       if (words.isEmpty) return const SizedBox.shrink();
       return Semantics(
         label: words,

@@ -891,8 +891,12 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   }
 
   List<Widget> _overview(Tokens t) {
-    final native = _mainnet ? WalletAsset.mon : WalletAsset.nativeOf(_chains.first);
-    final assets = _mainnet ? WalletAsset.portfolio : [for (final c in _chains) ..._coinsOn(c)];
+    // The loading skeleton mirrors the built-in wallet, including the wrapping
+    // Stardust hint. It must not change which network can send or read balances.
+    final builtInLayout = _mainnet || (!wallet.loaded && !StoreBuild.on);
+    final unlinked = widget.ledger == null && builtInLayout && Me.instance.chain?.wallet == null;
+    final native = builtInLayout ? WalletAsset.mon : WalletAsset.nativeOf(_chains.first);
+    final assets = builtInLayout ? WalletAsset.portfolio : [for (final c in _chains) ..._coinsOn(c)];
     final sent = _outSent;
     return [
       WalletPortfolio(
@@ -908,7 +912,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         withdraw: () => choose(WalletPlace.withdraw),
         activity: () => choose(WalletPlace.activity),
         banner: widget.ledger == null && !_private ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (_unlinked && StardustHere.spends && StardustChain.current(Me.instance.chain) != null)
+          if (unlinked && StardustHere.spends && StardustChain.current(Me.instance.chain) != null)
             StardustBanner(
               key: const ValueKey('wallet-link-stardust'),
               title: 'Link your Uplink wallet'.t,
@@ -926,7 +930,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                 key: const ValueKey('wallet-home-stardust'),
                 icon: SoulFlame(size: 28, twinkleOn: _stardustAmount),
                 label: 'Stardust',
-                hint: _private ? null : _trend(t,WalletAsset.stardust,history,_unlinked ? Text('No wallet is linked to your account yet.'.t)
+                hint: _private ? null : _trend(t,WalletAsset.stardust,history,unlinked ? Text('No wallet is linked to your account yet.'.t)
                     : _locked == 0 ? null : Text('{n} stardust locked'.tf({'n': soulsCount(_locked)}))),
                 value: _private
                     ? const Text('••••')
@@ -1599,17 +1603,25 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
             key: const ValueKey('wallet-home-out-sent'),
             padding: EdgeInsets.all(t.space(3)),
             decoration: BoxDecoration(color: WalletHues.deposit.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(_r(t, 'md'))),
-            child: Row(children: [
-              DrawnSeal(key: ValueKey(sent.tx), size: 32, color: WalletHues.deposit),
-              SizedBox(width: t.space(3)),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Sent {amount}'.tf({'amount': sent.asset.amount(sent.value)}), style: pageText(t, t.fontSize('sm'), weight: 'semibold')),
-                  _short(t, sent.to),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: t.space(2),
+              runSpacing: t.space(2),
+              children: [
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  DrawnSeal(key: ValueKey(sent.tx), size: 32, color: WalletHues.deposit),
+                  SizedBox(width: t.space(3)),
+                  Flexible(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Sent {amount}'.tf({'amount': sent.asset.amount(sent.value)}), style: pageText(t, t.fontSize('sm'), weight: 'semibold')),
+                      _short(t, sent.to),
+                    ]),
+                  ),
                 ]),
-              ),
-              _pill(t, key: const ValueKey('wallet-home-out-tx'), icon: Lucide.externalLink, label: 'View on {explorer}'.tf({'explorer': sent.asset.chain.explorerName}), onPressed: () => _go(sent.asset.chain.txPage(sent.tx))),
-            ]),
+                _pill(t, key: const ValueKey('wallet-home-out-tx'), icon: Lucide.externalLink, label: 'View on {explorer}'.tf({'explorer': sent.asset.chain.explorerName}), onPressed: () => _go(sent.asset.chain.txPage(sent.tx))),
+              ],
+            ),
           ),
         )),
       ]),

@@ -118,7 +118,7 @@ class TldrAsset {
 /// All there is of a chat's row and of a space, to hold one against another. A card opens it, so a field that either is
 /// given one day belongs here too.
 Object _rowOf(InboxChat c) =>
-    (c.network, c.id, c.title, c.date, c.snippet, c.unread, c.group, c.avatar, c.lastFromMe, c.pinned, c.service, c.stranger, c.cold, c.flag, c.muted, c.listed);
+    (c.network, c.id, c.title, c.date, c.snippet, c.unread, c.group, c.avatar, c.lastFromMe, c.pinned, c.service, c.stranger, c.cold, c.flag, c.muted, c.listed, c.channel, c.canSend, c.adminsWrite);
 Object _spaceOf(VoiceChannel v) => (v.seed, v.name, v.group, v.mine, v.owner, v.kind, v.circle, v.blend, v.adminsOnlyBy, v.web);
 
 /// Whether two cards open the same one, with nothing in it changed.

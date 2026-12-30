@@ -338,6 +338,23 @@ void main() {
     expect(taps, [0, 1, 2]);
   });
 
+  testWidgets('navigation badges preserve the order of the unread count', (tester) async {
+    await drawSettings(
+      tester,
+      SettingsSectionRow(
+        label: 'Profile',
+        icon: const AppIcon(Lucide.plus, size: 16),
+        hue: 'blue',
+        summary: null,
+        index: 0,
+        flat: true,
+        badge: '12',
+        onPress: () {},
+      ),
+    );
+    expect(tester.widget<Text>(find.text('12')).textDirection, TextDirection.ltr);
+  });
+
   testWidgets('a narrow account preview keeps the edit action in bounds', (tester) async {
     var edits = 0;
     await drawSettings(

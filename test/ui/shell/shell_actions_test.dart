@@ -26,6 +26,10 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/plugins/pack/pack.dart' show InstalledPlugins, PackNotice;
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/account/account.dart';
+import 'package:ghost_messaging/me/me.dart' show MemoryMeStore;
+import 'package:ghost_messaging/stardust/stardust_v2.dart';
+import '../../support/stardust_relay.dart';
 import 'package:ghost_messaging/ui/calls/call_mini.dart' show MiniWords;
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart' show NewCircleSpaceScreen;
@@ -91,6 +95,16 @@ class _Plugins extends InstalledPlugins {
   Stream<PackNotice> get notices => feed.stream;
 }
 
+class _LaunchOffer extends StardustV2 {
+  _LaunchOffer() : super(api: StardustRelay().api());
+  final requests = <bool>[];
+  @override
+  Future<Map<String, dynamic>> launchBonus(bool claim) async {
+    requests.add(claim);
+    return {'ok': true, 'amount': 5000, 'days': 90, 'state': 'eligible'};
+  }
+}
+
 void main() {
   late AppState state;
   late ListPhone phone;
@@ -149,6 +163,34 @@ void main() {
     await settle(tester);
     return AppShellState.live!;
   }
+
+  testWidgets('a launch reminder waits for three foreground minutes and never claims automatically', (tester) async {
+    final account = Account.instance;
+    final previous = StardustV2.instance;
+    final offer = _LaunchOffer();
+    addTearDown(() {
+      Account.instance = account;
+      StardustV2.instance = previous;
+      offer.dispose();
+    });
+    Account.instance = Account(
+      relay: HubAccountRelay(), port: SmsAccountPort(), profiles: AppAccountProfiles(),
+      store: MemoryMeStore()..set('acct_address', '0x52908400098527886E0F7030069857D2E4169EE7'),
+    );
+    StardustV2.instance = offer;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await open(tester);
+    for (var i = 0; i < 11; i++) {
+      await tester.pump(const Duration(seconds: 15));
+    }
+    expect(offer.requests, isEmpty);
+    await tester.pump(const Duration(seconds: 15));
+    await settle(tester);
+    expect(offer.requests, isNotEmpty);
+    expect(offer.requests, everyElement(isFalse));
+    expect(find.text('5,000 Stardust launch bonus'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('transfer notifications belong to the active shell and go away on dismissal', (tester) async {
     await open(tester);
