@@ -13,11 +13,12 @@ import { checkReleaseSecurity } from '../lib/release_security.mjs';
 import { verifyReleaseSource } from '../lib/release_source.mjs';
 import { requireNotes } from '../lib/notes.mjs';
 import { claimRelease, feeds, readFeed, verifyFeed } from '../lib/release_record.mjs';
-import { UPLINK } from '../lib/runners.mjs';
+import { GLYPH, UPLINK } from '../lib/runners.mjs';
 
 const { values } = parseArgs({ options: {
   'skip-tests': { type: 'boolean' },
   status: { type: 'boolean' }, 'relay-first': { type: 'boolean' }, 'rebuild-native': { type: 'boolean' },
+  'windows-signer-sha': { type: 'string' },
   'windows-run': { type: 'string' }, 'linux-run': { type: 'string' },
 } });
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -35,7 +36,7 @@ const live = Object.fromEntries(await Promise.all(names.map(async name => [name,
 if (values.status) {
   for (const name of names) {
     const id = record.runs[name];
-    const result = id ? read('gh', 'run', 'view', id, '--repo', UPLINK, '--json', 'status,conclusion', '--jq', 'if .status == "completed" then .conclusion else .status end') : '';
+    const result = id ? read('gh', 'run', 'view', id, '--repo', name === 'windows' && record.windowsSigner ? GLYPH : UPLINK, '--json', 'status,conclusion', '--jq', 'if .status == "completed" then .conclusion else .status end') : '';
     const lag = result === 'success' && live[name].version !== version;
     const stage = record.stages[name]?.step;
     console.log([name, 'live', live[name].version, stage !== 'live' && stage, id, result,
@@ -53,6 +54,16 @@ for (const n of ['windows', 'linux']) {
   if (id && !/^\d+$/.test(id)) throw new Error('Invalid run number');
   if (id) record.runs[n] = id;
 }
+// A run on the dedicated Windows signer has its own commit. Bind it to
+// this exact app tree and keep both commit IDs through retries.
+const signer = values['windows-signer-sha'] ?? record.windowsSigner;
+if (signer !== undefined) {
+  if (!/^[0-9a-f]{40}$/.test(signer) || !record.runs.windows) throw new Error('Expected a Windows signer commit and run number');
+  if (record.windowsSigner && signer !== record.windowsSigner) throw new Error('Windows signer changed during the release');
+  const tree = read('gh', 'api', 'repos/' + GLYPH + '/git/trees/' + signer, '--jq', '.tree[] | select(.path == "messaging" and .type == "tree") | .sha');
+  if (tree !== read('git', 'rev-parse', 'HEAD^{tree}')) throw new Error('Windows signing tree differs from the release');
+  record.windowsSigner = signer;
+}
 const save = () => {
   writeFileSync(file + '.new', JSON.stringify(record, null, 2) + '\n');
   renameSync(file + '.new', file);
@@ -63,8 +74,9 @@ const step = (name, text) => {
   (record.timeline ??= []).push({ name, ...event });
   save();
 };
-// Two `flutter test`s at once in one folder lose each other's native assets, so each platform's guard tests wait for the
-// last one's.
+// Local Flutter builds and tests share a native hook lock. A cold Rust build
+// can hold it longer than Flutter's timeout. Keep the slot through the build,
+// then let signing and uploads overlap with the next platform.
 let guards = Promise.resolve();
 function script(name, tool, args = [], guarded = () => {}) {
   step(name, tool);
@@ -73,7 +85,7 @@ function script(name, tool, args = [], guarded = () => {}) {
   output.on('line', line => {
     console.log('[' + name + ']', line);
     if (line.startsWith('> ')) step(name, line.slice(2));
-    if (line.includes('the guard tests pass')) guarded();
+    if (line === 'ok Flutter build complete') guarded();
     const run = line.match(/^  run (\d+) at ([a-f0-9]{40})$/);
     if (run && ['windows', 'linux'].includes(name)) {
       record.runs[name] = run[1];
@@ -119,7 +131,8 @@ async function release(name) {
     else if (name === 'web') await script(name, 'release-web', ['--keep-connection', ...tests]);
     else {
       const id = record.runs[name];
-      await script(name, 'release-' + name, [...common, '--on', 'uplink', '--sha', record.public,
+      const signed = name === 'windows' && record.windowsSigner;
+      await script(name, 'release-' + name, [...common, '--on', signed ? 'glyph' : 'uplink', '--sha', signed || record.public,
         ...(id ? ['--run', id] : []), ...(values['rebuild-native'] ? ['--rebuild-native'] : [])]);
     }
     live[name] = await readFeed(name);
