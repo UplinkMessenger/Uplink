@@ -19,6 +19,26 @@ plugins {
 val signingFile = file(System.getenv("GHOSTMESSAGING_SIGNING") ?: "${System.getProperty("user.home")}/.config/ghostmessaging/signing.properties")
 val signing = Properties().apply { if (signingFile.exists()) signingFile.inputStream().use { load(it) } }
 
+// Read the Rust core's ABI contract hash so Core.kt verifies the loaded library without a manual constant.
+val coreContractFile = layout.projectDirectory.file("../../native/core/src/contract.rs")
+val coreContractHex =
+    providers
+        .fileContents(coreContractFile)
+        .asText
+        .map { text ->
+            val raw =
+                Regex("""pub const CONTRACT:\s*u32\s*=\s*0x([0-9a-fA-F_]+);""")
+                    .find(text)
+                    ?.groupValues
+                    ?.get(1)
+                    ?.replace("_", "")
+                    ?: error("Could not read CONTRACT from ${coreContractFile.asFile.path}")
+            val parsed = raw.toLong(16)
+            require(parsed in 0L..0xffff_ffffL) { "Invalid CONTRACT value 0x$raw in ${coreContractFile.asFile.path}" }
+            parsed.toString(16).padStart(8, '0')
+        }
+        .get()
+
 android {
     namespace = "com.infamousvague.ghostmessaging"
     compileSdk = flutter.compileSdkVersion
@@ -27,6 +47,10 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     defaultConfig {
@@ -42,6 +66,7 @@ android {
         versionName = flutter.versionName
         // arm64 only: the phones this is for.
         ndk { abiFilters += listOf("arm64-v8a") }
+        buildConfigField("long", "CORE_CONTRACT", "0x${coreContractHex}L")
     }
 
     // The Google Messages sidecar (libgmsidecar.so, an executable): unpacked on install, so the app may run it from
@@ -98,13 +123,18 @@ flutter {
 }
 
 // The tests run on this computer's Java, so they need the core (native/core, Core.kt) built for it.
+val coreTargetDir = file("../../native/core/target")
 val coreForTests = tasks.register<Exec>("coreForTests") {
     workingDir = file("../../native/core")
-    commandLine("cargo", "build", "--quiet", "--profile", "quick", "--locked", "--features", "jni")
+    commandLine(
+        "cargo", "build", "--quiet", "--profile", "quick", "--locked",
+        "--no-default-features", "--features", "jni",
+        "--target-dir", coreTargetDir.path,
+    )
 }
 tasks.withType<Test>().configureEach {
     dependsOn(coreForTests)
-    val built = file("../../native/core/target/quick").path
+    val built = coreTargetDir.resolve("quick").path
     // A new Rust library can change test results even when the Kotlin classes are identical.
     inputs.file(file(built).resolve(System.mapLibraryName("uplink_core")))
     inputs.property("testHub", providers.environmentVariable("GHOST_TEST_HUB").orElse(""))

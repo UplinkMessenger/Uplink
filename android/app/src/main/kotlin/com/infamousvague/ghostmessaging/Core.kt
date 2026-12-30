@@ -11,9 +11,19 @@ import java.nio.ByteOrder
  * since Flutter put it there; what goes in and comes out is written as native/core/src/wire.rs has it.
  */
 object Core {
+    // Derived at build time from native/core/src/contract.rs so ABI drift fails fast without a manual constant.
+    private val CONTRACT: UInt = BuildConfig.CORE_CONTRACT.toUInt()
+
     init {
         System.loadLibrary("uplink_core")
+        val got = contract().toUInt()
+        check(got == CONTRACT) {
+            "The core library contract mismatch: expected 0x${CONTRACT.toString(16).padStart(8, '0')}, got 0x${got.toString(16).padStart(8, '0')}"
+        }
     }
+
+    /** The ABI contract hash of the loaded native core library. */
+    external fun contract(): Int
 
     /** What the core's call [name] answers to [request]; null where it has none of that name. */
     private external fun call(name: String, request: ByteArray): ByteArray?
