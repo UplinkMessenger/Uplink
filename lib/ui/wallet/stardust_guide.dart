@@ -29,7 +29,6 @@ import '../common/common.dart';
 import '../network/network.dart' show dayWords;
 import '../people/referral_page.dart';
 import 'stardust_links.dart' show OpenUrl;
-import 'stardust_move.dart';
 import 'wallet_screen.dart';
 
 /// Whether this device can show the wallet tab: one that withdraws Stardust.
@@ -194,14 +193,11 @@ class _StardustGuideState extends State<StardustGuide> {
     ];
   }
 
-  /// Whether the chain is the only ledger at the relay (Stardust v2).
-  bool get _v2 => StardustChain.mainnet || _stardust.on;
-
   void _openUrl(String url) => unawaited((widget.openUrl ?? Sms.instance.openLink)(url));
 
   List<Widget> _walletTab(Tokens t) {
     final address = _address;
-    final guide = core.stardustGuide(address: address != null, read: _walletRead, linked: _stardust.linkedHere, onChain: _v2);
+    final guide = core.stardustGuide(address: address != null, read: _walletRead, linked: _stardust.linkedHere, onChain: true);
     final short = address == null ? '' : '${address.substring(0, 6)}…${address.substring(address.length - 4)}';
     final linkWords = !_walletRead
         ? 'Link your Uplink wallet {address} to your account. Stardust is only ever withdrawn to the wallet linked to it.'.tf({'address': '0x0000…0000'})
@@ -211,15 +207,9 @@ class _StardustGuideState extends State<StardustGuide> {
         ? 'Your Uplink wallet {address} is linked.'.tf({'address': short})
         : 'Link your Uplink wallet {address} to your account. Stardust is only ever withdrawn to the wallet linked to it.'.tf({'address': short});
     return [
-      _step(t, 1, 'You already have a wallet'.t, StardustChain.mainnet ? 'Your Uplink wallet holds Stardust on Monad Mainnet.'.t : 'Uplink made one from your account, on Monad\'s test network. Nothing to install, no extra words to keep.'.t),
+      _step(t, 1, 'You already have a wallet'.t, 'Your Uplink wallet holds Stardust on Monad Mainnet.'.t),
       _boned(!_walletRead && _said == null, _step(t, 2, 'Link it'.t, _said ?? linkWords, key: const ValueKey('guide-step-link'))),
-      // Stardust v2, where the chain is the only ledger: what is earned goes to the wallet by itself.
-      if (_v2)
-        _step(t, 3, 'It goes straight to your wallet'.t, 'Stardust you earn is sent to your linked wallet once it unlocks. Uplink pays the network\'s fee, and spending it costs no MON.'.t, key: const ValueKey('guide-step-v2'))
-      else ...[
-        _step(t, 3, 'Wait for it to unlock'.t, 'Your welcome gift and Stardust you earn can be withdrawn once your account and phone number are 30 days old. Stardust from friends stays in the app.'.t),
-        _step(t, 4, 'Withdraw'.t, 'On the wallet page, choose Withdraw Stardust and approve the claim. It costs a little MON, the test coin, which the wallet page shows how to get.'.t),
-      ],
+      _step(t, 3, 'It goes straight to your wallet'.t, 'Stardust you earn is sent to your linked wallet once it unlocks. Uplink pays the network\'s fee, and spending it costs no MON.'.t, key: const ValueKey('guide-step-v2')),
       SizedBox(height: t.space(1)),
       if (guide.link) ...[
         _button(t, _busy ? 'Working…'.t : 'Link my Uplink wallet'.t, Lucide.link, _busy ? null : () => unawaited(_link()), key: const ValueKey('guide-link')),
@@ -227,9 +217,9 @@ class _StardustGuideState extends State<StardustGuide> {
       ],
       _button(
         t,
-        guide.withdraw ? 'Withdraw Stardust'.t : 'Open my wallet'.t,
+        'Open my wallet'.t,
         LucideMore.wallet,
-        () => widget.open(guide.withdraw ? const StardustMoveScreen(deposit: false) : WalletScreen(wallet: _stardust.wallet)),
+        () => widget.open(WalletScreen(wallet: _stardust.wallet)),
         key: const ValueKey('guide-open-wallet'),
         strong: address == null || _stardust.linkedHere,
       ),

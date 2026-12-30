@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io' show File, SocketException;
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -12,12 +12,9 @@ import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/ui/people/referral_page.dart';
 import 'package:ghost_messaging/ui/wallet/stardust_guide.dart';
-import 'package:ghost_messaging/ui/wallet/stardust_move.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_screen.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
-import 'package:ghost_relay/eip712.dart' show Eip712;
-import 'package:ghost_relay/stardust_bridge.dart' show Voucher;
 
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
@@ -25,9 +22,7 @@ import '../../support/stardust_relay.dart' show NamedSigner;
 import '../../support/still_clock.dart';
 import '../../support/wallet_harness.dart';
 
-/// Stardust between Uplink and the built-in wallet, where the relay counts it (lib/ui/wallet/stardust_move.dart): the relay
-/// as services/relay/lib/stardust_bridge.dart answers, and the page. What is checked of a voucher, and the calls that claim
-/// and deposit, are native/core/src/money/stardust's, and held there.
+/// Mainnet is the only ledger. Old move requests must stop before any signature or API request.
 const _words = 'test test test test test test test test test test test junk';
 const _address = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 
@@ -43,32 +38,17 @@ class _Relay {
   /// What it refuses withdrawing and linking with, and whether it can be reached to be asked.
   String? refuse;
   bool down = false;
-  bool pending = false;
-
-  Map<String, Object?> _voucher(int n) {
-    final voucher = Voucher(to: _address, amount: BigInt.from(n) * BigInt.from(10).pow(18), id: List.filled(32, 0xab), deadline: 4102444800);
-    // The bridge's name and version as its source has them (tool/vectors/contracts-fixture.mjs): signed under others, no
-    // voucher can be claimed.
-    final {'name': String name, 'version': String version} = (jsonDecode(File('test/fixtures/contracts/domains.json').readAsStringSync()) as Map)['domains']['StardustBridgeV2.sol'] as Map;
-    final domain = Eip712.domainSeparator(name: name, version: version, chainId: OwnChain.chain.id, verifyingContract: StardustChain.bridge);
-    final signed = _signer.sign(Uint8List.fromList(Eip712.digest(domain, voucher.structHash())));
-    return {
-      'to': voucher.to, 'amount': '${voucher.amount}', 'id': Eip712.hex0x(voucher.id), 'deadline': voucher.deadline, 'chain': OwnChain.chain.id, //
-      'bridge': StardustChain.bridge, 'sig': Eip712.hex0x(signed), 'n': n, 'state': 'open',
-    };
-  }
-
   Future<({int status, Map<String, String> headers, Uint8List body})> call(String method, Uri url, Map<String, String> headers, List<int> body, {required int most}) async {
     if (down && method != 'GET') throw const SocketException('offline');
     final j = method == 'GET' ? const {} : jsonDecode(utf8.decode(body)) as Map, what = url.pathSegments.last;
     if (method != 'GET') asked.add((path: url.path, body: j));
     final Map<String, Object?> a = switch (what) {
-      'withdraw' || 'wallet' when refuse != null => {'ok': false, 'error': refuse, 'message': 'x'},
-      'stardust' => {'on': true, 'chain': OwnChain.chain.id, 'signer': _signer.address},
-      'list' => {'ok': true, 'wallet': wallet, 'free': free, 'vouchers': [if (pending) _voucher(20)]},
+      'wallet' when refuse != null => {'ok': false, 'error': refuse, 'message': 'x'},
+      'stardust' => {'on': true, 'chain': OwnChain.chain.id, 'signer': _signer.address, 'v2': {
+        'chain': 143, 'token': StardustChain.token, 'bridge': StardustChain.bridge, 'spender': _signer.address, 'deep': 1,
+      }},
+      'list' => {'ok': true, 'wallet': wallet, 'free': free, 'vouchers': []},
       'wallet' => {'ok': true, 'wallet': wallet = (j['address'] as String).toLowerCase(), 'ready': 0},
-      'withdraw' => {'ok': true, 'voucher': _voucher(j['n'] as int), 'n': free - (j['n'] as int)},
-      'code' => {'ok': true, 'code': '0x${'cd' * 32}', 'until': 0, 'token': StardustChain.token, 'chain': OwnChain.chain.id},
       _ => {'ok': false, 'error': 'bad_request'},
     };
     return (status: a['ok'] == false ? 409 : 200, headers: const <String, String>{}, body: utf8.encode(jsonEncode(a)));
@@ -112,166 +92,20 @@ void main() {
       return StardustV2(wallet: w, api: StardustBridgeApi(hubUrl: 'wss://satellite.im/hub', signer: const NamedSigner('u1234'), transport: server.call));
     }
 
-    Future<void> loadMove(WidgetTester t, FakeChain chain, _Relay server, {bool deposit = false}) async {
-      final stardust = await built(chain, server);
-      final h = await SpaceHarness.load(t);
-      await h.shoot(t, StardustMoveScreen(deposit: deposit, stardust: stardust), 'move', size: const Size(560, 1350));
-      await settle(t);
-      expect(find.text('5000'), findsOneWidget);
-    }
-
-    Future<void> waitForMove(WidgetTester t) async {
-      for (var i = 0; i < 60; i++) {
-        await settle(t);
-        if (find.text('Approve').evaluate().isNotEmpty || find.text('Working…').evaluate().isEmpty) return;
+    for (final deposit in [true, false]) {
+      for (final linked in [null, _address, '0x3333333333333333333333333333333333333333']) {
+        test('retired transfer deposit=$deposit wallet=$linked stops before approval', () async {
+          final chain = _monad();
+          final relay = _Relay()..wallet = linked;
+          final sd = await built(chain, relay);
+          Future<bool> reject(_) => throw StateError('unexpected signing prompt');
+          await expectLater(deposit ? sd.deposit(1, reject) : sd.withdraw(1, reject),
+              throwsA(isA<StardustSpendError>().having((e) => e.code, 'cause', 'chain_only')));
+          expect(chain.raw, isEmpty);
+          expect(relay.asked, isEmpty);
+        });
       }
-      fail('The wallet request never reached confirmation or a final state');
     }
-
-    Future<void> move(WidgetTester t) async {
-      await t.enterText(find.byKey(const ValueKey('stardust-move-amount')), '20');
-      await settle(t);
-      await t.tap(find.byKey(const ValueKey('stardust-move-go')));
-      await waitForMove(t);
-    }
-
-    for (final action in ['withdraw', 'deposit', 'claim']) {
-      testWidgets('a $action reaches the fake chain exactly once after explicit approval', (t) async {
-        final chain = _monad();
-        final server = _Relay()
-          ..wallet = _address.toLowerCase()
-          ..pending = action == 'claim';
-        await loadMove(t, chain, server, deposit: action == 'deposit');
-        if (action == 'claim') {
-          await t.tap(find.text('Claim 20 Stardust'));
-          await waitForMove(t);
-        } else {
-          await move(t);
-        }
-        expect(chain.raw, isEmpty);
-        expect(find.byKey(const ValueKey('own-send-fee')), findsOneWidget);
-        expect(server.asked.where((r) => r.path == '/stardust/withdraw'), hasLength(action == 'withdraw' ? 1 : 0));
-        await t.tap(find.text('Approve'));
-        await settle(t);
-        await waitForMove(t);
-        expect(chain.raw, hasLength(1));
-        expect(find.byKey(const ValueKey('stardust-link-tx')), findsOneWidget);
-        expect(find.textContaining(action == 'deposit' ? 'Sent. Your Stardust' : 'Claimed.'), findsOneWidget);
-        await t.pumpWidget(const SizedBox());
-        await t.pump(const Duration(minutes: 1));
-      });
-    }
-
-    testWidgets('a refused withdrawal still shows the reason after the balance refresh', (t) async {
-      final chain = _monad();
-      final server = _Relay()
-        ..wallet = _address.toLowerCase()
-        ..refuse = 'wallet_new';
-      await loadMove(t, chain, server);
-      await move(t);
-      expect(find.textContaining('a week after'), findsOneWidget);
-      expect(chain.raw, isEmpty);
-      expect(find.text('Approve'), findsNothing);
-      await t.pumpWidget(const SizedBox());
-      await t.pump(const Duration(minutes: 1));
-    });
-
-    testWidgets('dismissing the deposit sheet keeps the amount and explains that nothing was sent', (t) async {
-      final chain = _monad();
-      await loadMove(t, chain, _Relay(), deposit: true);
-      await move(t);
-      await t.tapAt(const Offset(1, 1));
-      await settle(t);
-      await waitForMove(t);
-      expect(chain.raw, isEmpty);
-      expect(find.text('Deposit 20 Stardust'), findsOneWidget);
-      expect(find.textContaining('Nothing was sent'), findsOneWidget);
-      expect(find.byKey(const ValueKey('stardust-link-tx')), findsNothing);
-      await t.pumpWidget(const SizedBox());
-      await t.pump(const Duration(minutes: 1));
-    });
-
-    testWidgets('the warning for a different linked wallet precedes any withdrawal', (t) async {
-      final chain = _monad();
-      final server = _Relay()..wallet = 'other-wallet';
-      await loadMove(t, chain, server);
-      expect(find.textContaining('Another wallet is linked'), findsOneWidget);
-      expect(chain.raw, isEmpty);
-      expect(server.asked.where((r) => r.path.endsWith('/withdraw')), isEmpty);
-      await t.pumpWidget(const SizedBox());
-      await t.pump(const Duration(minutes: 1));
-    });
-
-    testWidgets('a pending deposit cannot complete after the account is closed', (t) async {
-      final chain = _monad();
-      await loadMove(t, chain, _Relay(), deposit: true);
-      await move(t);
-      expect(find.text('Approve'), findsOneWidget);
-      accountHere = false;
-      await wallets.single.refreshOwn();
-      expect(wallets.single.own, isNull);
-      await t.tap(find.text('Approve'));
-      await settle(t);
-      await waitForMove(t);
-      expect(chain.raw, isEmpty);
-      expect(find.byKey(const ValueKey('stardust-move-go')), findsNothing);
-      expect(t.takeException(), isNull);
-      await t.pumpWidget(const SizedBox());
-      await t.pump(const Duration(minutes: 1));
-    });
-
-    testWidgets('withdrawing: link first, then the amount, and the claim approved on the sheet', (tester) async {
-      final r = _Relay();
-      final stardust = await built(_monad(), r);
-      final h = await SpaceHarness.load(tester);
-      await h.shoot(tester, StardustMoveScreen(deposit: false, stardust: stardust), 'stardust-withdraw', dir: '../build/shots');
-      await settle(tester);
-      expect(find.text('5000'), findsOneWidget);
-      expect(find.byKey(const ValueKey('stardust-move-link')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('stardust-move-link')));
-      await settle(tester);
-      expect(r.wallet, _address.toLowerCase());
-      expect(find.byKey(const ValueKey('stardust-move-link')), findsNothing);
-      await tester.enterText(find.byKey(const ValueKey('stardust-move-amount')), '1000');
-      await settle(tester);
-      expect(find.text('Withdraw 1000 Stardust'), findsOneWidget);
-      await tester.enterText(find.byKey(const ValueKey('stardust-move-amount')), '9000');
-      await settle(tester);
-      expect(find.textContaining('5000 of your Stardust can be withdrawn now'), findsOneWidget);
-      expect(find.byKey(const ValueKey('stardust-link-bridge')), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(minutes: 1));
-    });
-
-    testWidgets('depositing: no more than the wallet holds', (tester) async {
-      final stardust = await built(_monad(), _Relay());
-      final h = await SpaceHarness.load(tester);
-      await h.shoot(tester, StardustMoveScreen(deposit: true, stardust: stardust), 'stardust-deposit', dir: '../build/shots');
-      await settle(tester);
-      expect(find.text('42'), findsOneWidget);
-      await tester.enterText(find.byKey(const ValueKey('stardust-move-amount')), '50');
-      await settle(tester);
-      expect(find.textContaining('Your wallet holds 42 Stardust'), findsOneWidget);
-      await tester.enterText(find.byKey(const ValueKey('stardust-move-amount')), '40');
-      await settle(tester);
-      expect(find.text('Deposit 40 Stardust'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(minutes: 1));
-    });
-
-    testWidgets('a failed standing check still shows the wallet balance and explains the failure', (t) async {
-      final server = _Relay();
-      final live = await built(_monad(), server);
-      final unavailable = _Unavailable(wallet: live.wallet, api: live.api);
-      final h = await SpaceHarness.load(t);
-      await h.shoot(t, StardustMoveScreen(deposit: false, stardust: unavailable), 'move-offline', size: const Size(560, 1350));
-      await settle(t);
-      expect(find.text('42'), findsOneWidget);
-      expect(find.text("The relay can't be reached right now."), findsOneWidget);
-      expect(server.asked, isEmpty);
-      await t.pumpWidget(const SizedBox());
-      await t.pump(const Duration(minutes: 1));
-    });
 
     Future<StardustV2> guide(WidgetTester t, _Relay server, {bool unavailable = false}) async {
       final live = await built(_monad(), server);
@@ -318,18 +152,18 @@ void main() {
       });
     }
 
-    testWidgets('the open guide follows a change to automatic delivery and drops the withdrawal steps', (t) async {
+    testWidgets('the guide shows automatic delivery before and after linking', (t) async {
       final server = _Relay(), stardust = await guide(t, server);
       stardust.watch();
       addTearDown(stardust.dispose);
-      expect(find.text('Wait for it to unlock'), findsOneWidget);
+      expect(find.byKey(const ValueKey('guide-step-v2')), findsOneWidget);
       addTearDown(() => Me.instance.hear({'dir': 'souls', 'n': 0}));
       Me.instance.hear({
         'dir': 'souls',
         'n': 45,
         'chain': {
-          'chain': 10143,
-          'token': '0x1111111111111111111111111111111111111111',
+          'chain': 143,
+          'token': StardustChain.token,
           'wallet': _address.toLowerCase(),
           'balance': 45,
           'coming': 0,
@@ -404,9 +238,9 @@ void main() {
       await settle(tester);
       expect(r.wallet, _address.toLowerCase());
       expect(find.byKey(const ValueKey('guide-link')), findsNothing);
-      expect(find.text('Withdraw Stardust'), findsWidgets);
+      expect(find.text('Withdraw Stardust'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('guide-open-wallet')));
-      expect(opened.last, isA<StardustMoveScreen>());
+      expect(opened.last, isA<WalletScreen>());
       // The token and this wallet's own Stardust, on the explorer.
       await tester.ensureVisible(find.byKey(const ValueKey('guide-view-mine')));
       await tester.tap(find.byKey(const ValueKey('guide-view-token')));

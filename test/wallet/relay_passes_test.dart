@@ -83,7 +83,7 @@ void main() {
       // The test binding answers every HttpClient 400 by itself: this one speaks to the stand-in relay for real.
       await HttpOverrides.runWithHttpOverrides(() async {
         expect(await wallet.balance(OwnChain.chain), BigInt.from(42));
-        expect((asked.single.path, asked.single.u), ('/chain', 'https://testnet-rpc.monad.xyz'));
+        expect((asked.single.path, asked.single.u), ('/chain', 'https://rpc.monad.xyz'));
         expect(jsonDecode(asked.single.body), containsPair('method', 'eth_getBalance'));
 
         // A relay from before: nothing is asked anywhere else.

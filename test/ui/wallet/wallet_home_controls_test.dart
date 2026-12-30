@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/wallet/stardust_links.dart';
-import 'package:ghost_messaging/ui/wallet/stardust_move.dart';
+import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_panel.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_send.dart';
@@ -61,7 +61,7 @@ class _Wallet extends Wallet {
   @override
   bool get ready => true;
   @override
-  List<WalletChain> get chains => [WalletChain.monad, WalletChain.monadTestnet];
+  List<WalletChain> get chains => [WalletChain.monad];
   @override
   String addressOn(WalletChain chain) => chain == WalletChain.monad ? current : _second;
   @override
@@ -247,13 +247,11 @@ void main() {
     await show(t, WalletPlace.overview, phone: true);
     await use(t, 'chip-deposit');
     expect(t.widget<Text>(control('address')).data, _first);
-    final chain = WalletChain.monadTestnet;
-    await use(t, 'deposit-on-${chain.id}');
-    expect(t.widget<Text>(control('address')).data, _second);
+    expect(control('deposit-chains'), findsNothing);
     await use(t, 'deposit-copy');
-    expect(copied, [_second]);
+    expect(copied, [_first]);
     await use(t, 'deposit-explorer');
-    expect(opened, [chain.addressPage(_second)]);
+    expect(opened, [WalletChain.monad.addressPage(_first)]);
     await close(t);
   });
 
@@ -353,17 +351,16 @@ void main() {
   testWidgets('a local wallet opens the deposit page and returns to its balances without a transfer', (t) async {
     wallet.local = true;
     await show(t, WalletPlace.deposit);
-    await use(t, 'deposit-stardust');
-    expect(t.widget<StardustMoveScreen>(find.byType(StardustMoveScreen)).deposit, isTrue);
-    Navigator.of(t.element(find.byType(StardustMoveScreen))).pop();
-    await settle(t);
-    expect(control('deposit-stardust'), findsOneWidget);
+    expect(control('deposit-stardust'), findsNothing);
+    expect(control('faucet'), findsNothing);
+    await use(t, 'place-balances');
+    expect(control('balances-143'), findsOneWidget);
     expect(wallet.requests, isEmpty);
     await close(t);
   });
 
   testWidgets('a wallet with on-chain Stardust does not offer a second deposit', (t) async {
-    Me.instance.seedChain({'chain': 10143, 'token': _first, 'balance': 50, 'locked': 7});
+    Me.instance.seedChain({'chain': 143, 'token': StardustChain.token, 'balance': 50, 'locked': 7});
     addTearDown(() => Me.instance.seedChain(null));
     await show(t, WalletPlace.deposit);
     expect(control('stardust-here'), findsOneWidget);
@@ -372,7 +369,7 @@ void main() {
   });
 
   testWidgets('overview shows locked Stardust and opens the account breakdown', (t) async {
-    Me.instance.seedChain({'chain': 10143, 'token': _first, 'wallet': _recipient, 'balance': 50, 'locked': 7});
+    Me.instance.seedChain({'chain': 143, 'token': StardustChain.token, 'wallet': _recipient, 'balance': 50, 'locked': 7});
     addTearDown(() => Me.instance.seedChain(null));
     await show(t, WalletPlace.overview);
     expect(find.text('7 stardust locked'), findsOneWidget);

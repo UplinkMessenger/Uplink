@@ -28,7 +28,7 @@ class WalletChain {
 
   /// Every chain that a card may name, and those that a connected wallet has.
   static final List<WalletChain> known = [for (final it in core.moneyChains()) WalletChain._(it)];
-  static final monad = of(walletCatalog.monad)!, monadTestnet = of(walletCatalog.testnet)!;
+  static final monad = of(walletCatalog.monad)!;
   static final all = [for (final id in walletCatalog.chains) of(id)!];
   static final _byId = {for (final chain in known) chain.id: chain};
   static WalletChain? of(int id) => _byId[id];
@@ -67,7 +67,7 @@ class WalletAsset {
 
   /// What a connected wallet sends, and what the built-in one does.
   static final all = [for (final id in walletCatalog.connected) ofId(id)!], builtIn = [for (final id in walletCatalog.builtIn) ofId(id)!];
-  static final mon = nativeOf(WalletChain.monad), usdcMonad = ofId(walletCatalog.usdc)!, monTestnet = nativeOf(WalletChain.monadTestnet);
+  static final mon = nativeOf(WalletChain.monad), usdcMonad = ofId(walletCatalog.usdc)!;
   static final stardust = ofId(walletCatalog.stardust)!;
 
   static List<WalletAsset> on(WalletChain chain) => [for (final id in core.walletAssets(false, chain.id)) ofId(id)!];

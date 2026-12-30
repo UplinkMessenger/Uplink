@@ -46,7 +46,7 @@ class _Monad {
 
   /// What the built-in wallet sends for this, signed with a relay's code.
   String signed({required int gas, required String to, BigInt? value, String data = '0x'}) => Eip712.hex0x(
-    Eip1559Tx(chainId: 10143, nonce: nonce, maxPriorityFee: BigInt.from(tip), maxFee: BigInt.from(base * 2 + tip), gas: gas, to: to, value: value, data: Eip712.unhex(data)).signed(NetCrypto.unhex(_key1)),
+    Eip1559Tx(chainId: 143, nonce: nonce, maxPriorityFee: BigInt.from(tip), maxFee: BigInt.from(base * 2 + tip), gas: gas, to: to, value: value, data: Eip712.unhex(data)).signed(NetCrypto.unhex(_key1)),
   );
 
   Future<WebSaid> post(Uri url, String body) async {
@@ -137,15 +137,15 @@ void main() {
 
     Matcher saying(String words, {bool unsure = false}) => throwsA(isA<WalletError>().having((e) => e.message, 'message', contains(words)).having((e) => e.unsure, 'unsure', unsure));
 
-    test('Stardust\'s chain, set in one place: Monad\'s testnet for now, with the token deployed there', () {
-      expect(OwnChain.chain, WalletChain.monadTestnet);
-      expect(OwnChain.chain.id, 10143);
-      expect(WalletAsset.stardust.contract, '0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab');
+    test('Stardust\'s chain, set in one place: Monad mainnet, with the token deployed there', () {
+      expect(OwnChain.chain, WalletChain.monad);
+      expect(OwnChain.chain.id, 143);
+      expect(WalletAsset.stardust.contract, '0x6Dea2DbD05C2d5d535C861dEcc7d3C13263f93FD');
       expect(WalletAsset.stardust.chain, OwnChain.chain);
-      expect(WalletAsset.builtIn, [WalletAsset.monTestnet, WalletAsset.stardust]);
+      expect(WalletAsset.builtIn, [WalletAsset.mon, WalletAsset.stardust]);
       // Not asked of a connected wallet, but a card naming it is read.
-      expect(WalletChain.all, isNot(contains(WalletChain.monadTestnet)));
-      expect(WalletChain.of(10143), WalletChain.monadTestnet);
+      expect(WalletChain.known, [WalletChain.monad]);
+      expect(WalletChain.of(10143), isNull);
       expect(WalletAsset.ofId(WalletAsset.stardust.id), WalletAsset.stardust);
     });
 
@@ -206,14 +206,14 @@ void main() {
     test('too little MON for the amount and the fee: nothing is shown or signed', () async {
       monad.held = BigInt.from(1000);
       final w = make(kept: words);
-      await expectLater(w.send(asset: WalletAsset.monTestnet, to: _payee, value: BigInt.one, address: '@maya', approve: (_) => throw StateError('shown')), saying('not enough'));
+      await expectLater(w.send(asset: WalletAsset.mon, to: _payee, value: BigInt.one, address: '@maya', approve: (_) => throw StateError('shown')), saying('not enough'));
       expect(monad.sent, isEmpty);
     });
 
     test('to a contract: the gas is asked, with a tenth more', () async {
       monad.code.add(_payee);
       final w = make(kept: words);
-      await w.send(asset: WalletAsset.monTestnet, to: _payee, value: BigInt.one, address: '@maya', approve: (_) async => true);
+      await w.send(asset: WalletAsset.mon, to: _payee, value: BigInt.one, address: '@maya', approve: (_) async => true);
       expect(monad.sent, [monad.signed(gas: 55000, to: _payee, value: BigInt.one)]);
       expect(monad.asked, contains('eth_estimateGas'));
     });
@@ -221,7 +221,7 @@ void main() {
     test('a definite refusal shows the reason from Monad', () async {
       monad.refusal = 'insufficient balance';
       final w = make(kept: words);
-      await expectLater(w.send(asset: WalletAsset.monTestnet, to: _payee, value: BigInt.one, address: '@maya', approve: (_) async => true), saying('insufficient balance'));
+      await expectLater(w.send(asset: WalletAsset.mon, to: _payee, value: BigInt.one, address: '@maya', approve: (_) async => true), saying('insufficient balance'));
       expect(monad.asked, contains('eth_getTransactionByHash'));
     });
 
@@ -230,7 +230,7 @@ void main() {
       final w = make(kept: words);
       final hash = _hashOf(monad.signed(gas: 21000, to: _payee, value: BigInt.one));
       await expectLater(
-        w.send(asset: WalletAsset.monTestnet, to: _payee, value: BigInt.one, address: '@maya', approve: (_) async => true),
+        w.send(asset: WalletAsset.mon, to: _payee, value: BigInt.one, address: '@maya', approve: (_) async => true),
         saying('Look up $hash on Monadscan before sending again.', unsure: true),
       );
       expect(monad.asked, contains('eth_getTransactionByHash'));

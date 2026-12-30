@@ -8,7 +8,6 @@ import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/ui/wallet/coin_icon.dart' show NetworkIcon;
 import 'package:ghost_messaging/ui/wallet/own_approve.dart';
-import 'package:ghost_messaging/ui/wallet/stardust_move.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_screen.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
@@ -72,9 +71,8 @@ void main() {
   }
 
   test('the funding notes distinguish the main network from the test faucet', () {
-    expect(ownFundWords(test: false), contains('network called Monad'));
-    expect(ownFundWords(test: false), isNot(contains('faucet')));
-    expect(ownFundWords(test: true), contains('faucet.monad.xyz'));
+    expect(ownFundWords(), contains('network called Monad'));
+    expect(ownFundWords(), isNot(contains('faucet')));
   });
 
   testWidgets('a session missing a Monad address never offers the other network for copying', (t) async {
@@ -132,18 +130,11 @@ void main() {
   });
 
   for (final action in ['deposit', 'withdraw']) {
-    testWidgets('opening $action from settings and going back refreshes balances without moving tokens', (t) async {
+    testWidgets('settings excludes old $action but keeps current balances', (t) async {
       final w = await built(t);
       await pumpScreen(t, await loadSheet(t), WalletScreen(wallet: w), AppState());
       final row = find.byKey(ValueKey('wallet-own-$action'));
-      await t.ensureVisible(row);
-      await settle(t);
-      await t.tap(row);
-      await settle(t);
-      final move = find.byType(StardustMoveScreen);
-      expect(t.widget<StardustMoveScreen>(move).deposit, action == 'deposit');
-      Navigator.of(t.element(move)).pop();
-      await settle(t);
+      expect(row, findsNothing);
       expect(find.text('1.5 MON'), findsOneWidget);
       expect(find.text('42 SDUST'), findsOneWidget);
       expect(relay.dialled, isEmpty);
@@ -190,11 +181,11 @@ void main() {
     expect(find.byKey(const ValueKey('wallet-own-qr')), findsOneWidget);
     expect(find.text('1.5 MON'), findsOneWidget);
     expect(find.text('42 SDUST'), findsOneWidget);
-    expect(find.text('Your address on Monad testnet'), findsOneWidget);
+    expect(find.text('Your address on Monad'), findsOneWidget);
     // Stardust moves between Uplink and the wallet from here (test/ui/wallet/stardust_move_test.dart).
-    expect(find.text('Withdraw Stardust from Uplink'), findsOneWidget);
-    expect(find.text('Deposit Stardust into Uplink'), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const ValueKey('wallet-own-mon')), matching: find.textContaining('faucet.monad.xyz')), findsOneWidget);
+    expect(find.text('Withdraw Stardust from Uplink'), findsNothing);
+    expect(find.text('Deposit Stardust into Uplink'), findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey('wallet-own-mon')), matching: find.textContaining('faucet.monad.xyz')), findsNothing);
     expect(find.textContaining('never leaves this device'), findsOneWidget);
     expect(find.textContaining('Anyone with your recovery words has this wallet too'), findsOneWidget);
     expect(find.textContaining('never holds your keys'), findsNothing, reason: 'not so of the built-in wallet');
@@ -213,7 +204,7 @@ void main() {
     await pumpScreen(tester, sheet, WalletScreen(wallet: w), AppState(), direction: TextDirection.rtl);
     final row = find.byKey(const ValueKey('wallet-own-address'));
     final icon = tester.getCenter(find.descendant(of: row, matching: find.byType(NetworkIcon)));
-    final label = tester.getCenter(find.descendant(of: row, matching: find.text('Your address on Monad testnet')));
+    final label = tester.getCenter(find.descendant(of: row, matching: find.text('Your address on Monad')));
     expect(icon.dx, greaterThan(label.dx));
     final address = find.text(_address);
     expect(Directionality.of(tester.element(address)), TextDirection.ltr);

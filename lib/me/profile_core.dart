@@ -148,7 +148,6 @@ class _ProfileCore {
     final run = _run;
     bool? yes;
     String? said;
-    core.ProfileReply? reply;
     try {
       switch (task.kind) {
         case 'initial':
@@ -202,18 +201,14 @@ class _ProfileCore {
           final what = (jsonDecode(task.value) as Map).cast<String, Object?>();
           said = me._standIn && what['dir'] == 'state' ? me._standInState : jsonEncode(await ask(what));
         case 'sign':
-          if (NameChain.contract == null) break;
-          final signature = await me.nameSigner?.sign(base64Decode(task.value));
-          if (signature != null) said = base64Encode(signature);
         case 'rpc':
-          if (NameChain.contract == null) break;
-          final response = await ChainRpc.straight(Uri.parse(task.value), task.other!);
-          reply = (status: response.status, body: response.body);
+          // Legacy name registrations are retired. The premium checkout has a separate, explicit review.
+          break;
       }
     } catch (e) {
       if (task.kind == 'phone') said = core.profilePhoneError(text: '$e', known: e is MeError, code: e is MeError ? e.code : null);
     }
-    if (run == _run && task.ticket != 0) await engine.profileAnswer(ticket: task.ticket, yes: yes, said: said, reply: reply);
+    if (run == _run && task.ticket != 0) await engine.profileAnswer(ticket: task.ticket, yes: yes, said: said, reply: null);
   }
 
   Future<String> request(
@@ -238,11 +233,6 @@ class _ProfileCore {
     await engine.profileStandIn(key: me.nameSigner?.publicKey ?? Uint8List(0), every: me.chainLook.inMilliseconds, tries: me.chainLooks);
   }
 
-  Future<void> checkChain() async {
-    if (NameChain.contract == null) return;
-    if (me._standIn) await _standInDirectory();
-    await send(engine.profileChain);
-  }
 
   Future<String> send(Future<void> Function(int) submit, {String op = '', Future<bool> Function(String)? open}) async {
     final n = ++_serial, wait = _pending[n] = Completer<String>();

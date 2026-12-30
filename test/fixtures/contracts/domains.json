@@ -1,6 +1,6 @@
 {
   "from": "https://github.com/UplinkMessenger/contracts",
-  "commit": "cbdffc5da071653a1fa5e7435ab85181a6ba9562",
+  "commit": "fd44ed1a832383b48e6583b3e8503828db00f1c8",
   "domains": {
     "CirclePass.sol": {
       "name": "Uplink Circle Pass",
@@ -21,6 +21,10 @@
     "StardustV2.sol": {
       "name": "Stardust",
       "version": "2"
+    },
+    "UplinkCollectibles.sol": {
+      "name": "Uplink Collectibles",
+      "version": "1"
     }
   }
 }

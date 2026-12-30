@@ -14,7 +14,6 @@ import 'package:ghost_messaging/stardust/stardust_here.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/ui/shop/shop_page.dart';
 import 'package:ghost_messaging/ui/wallet/stardust_onchain.dart';
-import 'package:ghost_messaging/ui/wallet/stardust_move.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_screen.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
@@ -49,17 +48,20 @@ Future<void> _reveal(WidgetTester tester, String k) async {
 }
 
 Map<String, Object?> _chain({String? wallet = _address, int balance = 900, int locked = 0, int coming = 0, int spending = 0, List<Map<String, int>> held = const []}) =>
-    {'chain': 10143, 'token': _token, 'wallet': wallet?.toLowerCase(), 'balance': balance, 'coming': coming, 'spending': spending, 'locked': locked, 'held': held};
+    {'chain': 143, 'token': _token, 'wallet': wallet?.toLowerCase(), 'balance': balance, 'coming': coming, 'spending': spending, 'locked': locked, 'held': held};
 
 /// A chain that answers every balance with nothing, so a page that reads one never dials out.
 Future<WebSaid> _empty(Uri server, String body) async => chainSaid({'jsonrpc': '2.0', 'id': 1, 'result': '0x0'});
 
 void main() {
   test('the contracts are those of the deployment record (tool/vectors/contracts-fixture.mjs)', () {
-    final said = jsonDecode(File('test/fixtures/contracts/monad-testnet.json').readAsStringSync()) as Map, app = moneyContracts();
+    final said = jsonDecode(File('test/fixtures/contracts/stardust-mainnet.json').readAsStringSync()) as Map, app = moneyContracts();
+    final services = jsonDecode(File('test/fixtures/contracts/services-mainnet.json').readAsStringSync()) as Map;
+    expect(services['chain'], 143);
     String at(Object? it) => (it! as Map)['address'] as String;
     expect(OwnChain.chain.id, said['chain']);
-    expect([StardustChain.token, app.bridge, app.passes, app.names], [at(said['v2']['token']), at(said['v2']['bridge']), at(said['circlePass']), at(said['names'])]);
+    expect([StardustChain.chain.id, StardustChain.token, StardustChain.bridge], [143, _token, _bridge]);
+    expect([WalletAsset.stardust.contract, app.bridge, app.passes], [at(said['token']), at(said['bridge']), at(services['circlePass'])]);
   });
 
   late FakeWcRelay wc;
@@ -120,7 +122,7 @@ void main() {
         'chain': _chain(balance: 900, coming: 50, spending: 50, locked: 0, held: [{'n': 20, 'until': 1767225600000}, {'n': 5, 'until': 1767312000000}]),
       });
       final c = Me.instance.chain!;
-      expect([c.chain, c.token, c.wallet, c.balance, c.coming, c.spending, c.locked, c.heldN], [10143, _token, _address.toLowerCase(), 900, 50, 50, 0, 25]);
+      expect([c.chain, c.token, c.wallet, c.balance, c.coming, c.spending, c.locked, c.heldN], [143, _token, _address.toLowerCase(), 900, 50, 50, 0, 25]);
       expect(c.heldUntil!.isUtc, isTrue);
       expect(c.heldUntil, DateTime.utc(2026, 1, 1));
       expect(Me.instance.souls, 850);
@@ -138,13 +140,13 @@ void main() {
     });
 
     test('what isn\'t a chain map is not read as one', () {
-      for (final it in [{'chain': 10143}, {'chain': '10143', 'token': _token}]) {
+      for (final it in [{'chain': 143}, {'chain': '143', 'token': _token}]) {
         Me.instance.seedChain(it);
         expect(Me.instance.chain, isNull);
       }
-      Me.instance.seedChain({'chain': 10143, 'token': _token, 'wallet': 'maya', 'balance': -4, 'held': [{'n': 'x'}]});
+      Me.instance.seedChain({'chain': 143, 'token': _token, 'wallet': 'maya', 'balance': -4, 'held': [{'n': 'x'}]});
       final read = Me.instance.chain!;
-      expect([read.chain, read.token, read.wallet, read.balance, read.held], [10143, _token, null, 0, isEmpty]);
+      expect([read.chain, read.token, read.wallet, read.balance, read.held], [143, _token, null, 0, isEmpty]);
     });
 
     test('the websocket\'s stardust-spent is handed on', () async {
@@ -279,7 +281,7 @@ void main() {
     for (final (what, wrong) in [
       ('another price than shown', (StardustRelay r) => r.price = 4000),
       ('another wallet\'s', (StardustRelay r) => r.from = _friend),
-      ('another chain', (StardustRelay r) => r.chain = 143),
+      ('another chain', (StardustRelay r) => r.chain = 10143),
       ('another thing than the one bought', (StardustRelay r) => r.thing = 'shop:np:squiggle'),
     ]) {
       test('typed data for $what is never signed', () async {
@@ -452,7 +454,7 @@ void main() {
 
       await t.tap(_key('souls-chain-link'));
       await settle(t);
-      expect(next.asked.single.path, '/stardust/wallet');
+      expect(next.asked.map((req) => req.path), ['/stardust/launch', '/stardust/wallet']);
       expect(_key('souls-chain-said'), findsNothing);
       await t.pumpWidget(const SizedBox());
     });
@@ -471,7 +473,7 @@ void main() {
       expect(find.text('Link your Uplink wallet'), findsOneWidget);
       await tester.tap(_key('souls-chain-link'));
       await settle(tester);
-      expect(r.asked.single.path, '/stardust/wallet');
+      expect(r.asked.map((req) => req.path), ['/stardust/launch', '/stardust/wallet']);
     });
 
     testWidgets('another wallet linked: says spends can\'t be signed here, and offers this one instead', (tester) async {
@@ -568,16 +570,14 @@ void main() {
       // The row opens this wallet's Stardust on the explorer.
       await tester.tap(_key('wallet-own-stardust'));
       await tester.pump();
-      expect(opened, ['https://testnet.monadscan.com/token/$_token?a=$_address']);
+      expect(opened, ['https://monadscan.com/token/$_token?a=$_address']);
       // It follows the relay's word on the balance.
       Me.instance.seedChain(_chain(balance: 950));
       await tester.pump();
       expect(find.text('950 SDUST'), findsOneWidget);
       expect(_key('wallet-own-withdraw'), findsNothing);
       expect(_key('wallet-own-deposit'), findsNothing);
-      expect(find.text('0xaeeA…D7ab'), findsOneWidget, reason: 'v2\'s token, not v1\'s');
-      await pump(tester, const StardustMoveScreen(deposit: false));
-      expect(_key('stardust-move-chain-only'), findsOneWidget);
+      expect(find.text('0x6Dea…93FD'), findsOneWidget, reason: 'v2\'s token, not v1\'s');
       expect(_key('stardust-move-go'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(minutes: 1));
@@ -630,15 +630,15 @@ void main() {
         return true;
       })), size: const Size(412, 3000));
       expect(find.text('CONNECTED WALLET'), findsOneWidget);
-      expect(find.text('STARDUST ON MONAD TESTNET'), findsOneWidget);
+      expect(find.text('STARDUST ON MONAD'), findsOneWidget);
       expect(find.text('900 SDUST'), findsOneWidget);
       expect(find.text('0x7099…79C8'), findsOneWidget, reason: 'the wallet the Stardust is in, the one linked');
       for (final k in ['stardust-link-held', 'stardust-link-mine', 'stardust-link-token']) {
         await tester.tap(_key(k));
         await tester.pump();
       }
-      final mine = 'https://testnet.monadscan.com/token/$_token?a=$_address';
-      expect(opened, [mine, mine, 'https://testnet.monadscan.com/token/$_token']);
+      final mine = 'https://monadscan.com/token/$_token?a=$_address';
+      expect(opened, [mine, mine, 'https://monadscan.com/token/$_token']);
 
       // No wallet linked yet: no balance to say, the connected wallet's own Stardust on the explorer.
       Me.instance.seedChain(_chain(wallet: null, balance: 0, locked: 300));
@@ -648,7 +648,7 @@ void main() {
       opened.clear();
       await tester.tap(_key('stardust-link-mine'));
       await tester.pump();
-      expect(opened, ['https://testnet.monadscan.com/token/$_token?a=$myAddress']);
+      expect(opened, ['https://monadscan.com/token/$_token?a=$myAddress']);
 
       // An iPhone shows none of it, as on the Uplink wallet's page.
       StardustHere.testAsIPhone(true);

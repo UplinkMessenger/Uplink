@@ -16,10 +16,10 @@ void main() {
   final chain = StardustChain.chain;
 
   test('the explorer\'s pages: a transaction, an address, the token and one wallet\'s Stardust', () {
-    expect(chain.txPage(_tx), 'https://testnet.monadscan.com/tx/$_tx');
-    expect(chain.addressPage(StardustChain.bridge), 'https://testnet.monadscan.com/address/0x792F43eF83F90c3577ee06D5C96921568E7e948D');
-    expect(StardustChain.tokenPage, 'https://testnet.monadscan.com/token/0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab');
-    expect(StardustChain.holdingsPage(_wallet), 'https://testnet.monadscan.com/token/0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab?a=$_wallet');
+    expect(chain.txPage(_tx), 'https://monadscan.com/tx/$_tx');
+    expect(chain.addressPage(StardustChain.bridge), 'https://monadscan.com/address/0x211f5e951216646Ff25Ab48e36A873085b2863EE');
+    expect(StardustChain.tokenPage, 'https://monadscan.com/token/0x6Dea2DbD05C2d5d535C861dEcc7d3C13263f93FD');
+    expect(StardustChain.holdingsPage(_wallet), 'https://monadscan.com/token/0x6Dea2DbD05C2d5d535C861dEcc7d3C13263f93FD?a=$_wallet');
   });
 
   for (final direction in TextDirection.values) {
@@ -36,7 +36,7 @@ void main() {
         AppState(),
         direction: direction,
       );
-      expect(find.text('STARDUST ON MONAD TESTNET'), findsOneWidget);
+      expect(find.text('STARDUST ON MONAD'), findsOneWidget);
       for (final key in ['stardust-link-tx', 'stardust-link-mine', 'stardust-link-token', 'stardust-link-bridge']) {
         await tester.tap(find.byKey(ValueKey(key)));
         await tester.pump();

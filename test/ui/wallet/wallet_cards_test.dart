@@ -28,12 +28,12 @@ void main() {
     expect(coinsAbout(BigInt.parse('1999999999999999999')), '1.9999', reason: 'cut, never rounded up');
   });
 
-  test('Monad alone, with MON and USDC on it, and its testnet for Stardust', () {
+  test('MON, USDC and Stardust are on Monad mainnet', () {
     expect((WalletChain.monad.id, WalletChain.monad.symbol), (143, 'MON'));
     expect(WalletChain.monad.txPage(txHash(1)), 'https://monadscan.com/tx/${txHash(1)}');
     expect(WalletChain.all, [WalletChain.monad]);
     expect(WalletAsset.all, [WalletAsset.mon, WalletAsset.usdcMonad]);
-    expect(WalletAsset.builtIn, [WalletAsset.monTestnet, WalletAsset.stardust]);
+    expect(WalletAsset.builtIn, [WalletAsset.mon, WalletAsset.stardust]);
     expect([for (final id in [1, 8453, 137]) WalletChain.of(id)], everyElement(isNull));
     expect([for (final id in ['1', '1:usdc', '8453:usdc']) WalletAsset.ofId(id)], everyElement(isNull));
   });
@@ -64,8 +64,8 @@ void main() {
       const card = WalletAddress(address: mayaAddress, chains: [143]);
       expect(card.words, 'My wallet address is $mayaAddress.\nWallet address: {"a":"$mayaAddress","c":[143]}');
       expect(WalletCard.of(card.words), card);
-      expect((card.chainWords, card.receiveWords), ('Monad', 'MON and USDC on Monad'));
-      expect((card.goodOn(WalletChain.monad), card.addressOn(WalletChain.monadTestnet)), (true, null));
+      expect((card.chainWords, card.receiveWords), ('Monad', 'MON and USDC and SDUST on Monad'));
+      expect((card.goodOn(WalletChain.monad), WalletChain.of(10143)), (true, null));
       expect(walletPreview(card.words), 'My wallet address is $mayaAddress.');
     });
 

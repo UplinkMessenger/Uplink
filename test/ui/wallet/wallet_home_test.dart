@@ -53,25 +53,20 @@ void main() {
     expect(groupedCoins(BigInt.from(1000000), places: 0), '1,000,000');
   });
 
-  testWidgets('network selector separates real MON and the faucet at the same address', (tester) async {
+  testWidgets('deposit uses the mainnet address with no network switch or faucet', (tester) async {
     final w = await built(tester);
     final h = await SpaceHarness.load(tester);
     await h.shoot(tester, WalletHome(wallet: w, place: WalletPlace.deposit), 'wallet-networks', size: const Size(1280, 800), dir: '../build/shots');
     await settle(tester);
-    expect(find.byKey(const ValueKey('wallet-home-faucet')), findsOneWidget);
-    await tester.tap(find.text('Mainnet'));
-    await settle(tester);
+    expect(find.byKey(const ValueKey('wallet-network-selector')), findsNothing);
     expect(find.text(_address), findsOneWidget);
     expect(find.byKey(const ValueKey('username-funding-balance')), findsOneWidget);
     expect(find.byKey(const ValueKey('wallet-home-faucet')), findsNothing);
     expect(find.byKey(const ValueKey('wallet-home-place-withdraw')), findsOneWidget);
     expect(find.byKey(const ValueKey('wallet-home-place-send')), findsOneWidget);
-    expect(find.byKey(const ValueKey('wallet-home-place-stardust')), findsNothing);
+    expect(find.byKey(const ValueKey('wallet-home-place-stardust')), findsOneWidget);
     expect(find.text('Receive MON on Monad Mainnet.'), findsOneWidget);
-    await tester.tap(find.text('Testnet'));
-    await settle(tester);
-    expect(find.byKey(const ValueKey('username-funding-balance')), findsNothing);
-    expect(find.byKey(const ValueKey('wallet-home-faucet')), findsOneWidget);
+    expect(find.text('Testnet'), findsNothing);
     await done(tester);
   });
 
@@ -154,8 +149,7 @@ void main() {
         return true;
       }), AppState()..setTheme('dark'), size: const Size(1280, 900), platform: 'desktop');
       await settle(tester);
-      await tester.tap(find.text('Mainnet'));
-      await settle(tester);
+      expect(find.text('Testnet'), findsNothing);
       await tester.tap(find.byKey(ValueKey('wallet-home-place-${place.name}')));
       await settle(tester);
       expect(find.byKey(const ValueKey('wallet-home-withdraw-stardust')), findsNothing);
@@ -180,7 +174,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('wallet-home-out-tx')));
       await settle(tester);
       expect(opened, [WalletChain.monad.txPage(chain.raw.keys.single)]);
-      await tester.tap(find.text('Testnet'));
+      await tester.tap(find.byKey(const ValueKey('wallet-home-place-balances')));
       await settle(tester);
       expect(find.byKey(const ValueKey('wallet-home-out-sent')), findsNothing);
       await done(tester);

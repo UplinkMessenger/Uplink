@@ -44,6 +44,7 @@ import '../../sms.dart' show Person, Sms;
 import '../../stardust/stardust_here.dart';
 import '../../store_build.dart';
 import '../../wallet/chains.dart';
+import '../../wallet/own_wallet.dart' show OwnSendQuote;
 import '../../wallet/wallet.dart';
 import '../circles/circle_paid.dart' show PostBalancesSection, MyAccessLink, hasCirclePasses;
 import '../common/common.dart';
@@ -61,7 +62,6 @@ import 'stardust_onchain.dart' show ChainStardustCard;
 import 'coin_icon.dart';
 import 'own_approve.dart' show approveOwnSend;
 import 'stardust_links.dart';
-import 'stardust_move.dart';
 import 'wallet_cards.dart' show WalletFriend, openSendCoins, shareWalletAddress;
 import 'wallet_icons.dart';
 import 'wallet_request.dart';
@@ -111,9 +111,6 @@ enum WalletPlace {
 String groupedCoins(BigInt units, {required int places, int most = 4}) =>
     core.moneyGrouped(value: '$units', places: places, most: most);
 
-/// Where the faucet that gives Monad's test coins is.
-const monadFaucet = 'https://faucet.monad.xyz';
-
 class WalletHome extends StatefulWidget implements UsagePage {
   const WalletHome({super.key, this.place = WalletPlace.overview, this.wallet, this.open});
 
@@ -148,45 +145,9 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   /// The network Deposit shows the address of, where the wallet has more than one.
   WalletChain? _depositOn;
-  late bool _liveNetwork = widget.place == WalletPlace.stardust && StardustChain.mainnet;
-  bool get _canToggle => !StoreBuild.on && wallet.loaded && wallet.usingOwn && wallet.own != null;
-  bool get _mainnet => _canToggle && _liveNetwork;
-  static final _livePlaces = [if (StardustChain.mainnet) WalletPlace.stardust, WalletPlace.overview, WalletPlace.balances, WalletPlace.deposit, WalletPlace.send, WalletPlace.withdraw, WalletPlace.activity];
-
+  bool get _mainnet => !StoreBuild.on && wallet.loaded && wallet.usingOwn && wallet.own != null;
+  Iterable<WalletPlace> get _visiblePlaces => WalletPlace.values;
   String _placeName(WalletPlace p) => _mainnet && p == WalletPlace.send ? 'Send'.t : p.label.t;
-
-  bool get _showStardust => !_canToggle || _mainnet == StardustChain.mainnet;
-  Iterable<WalletPlace> get _visiblePlaces => _mainnet ? _livePlaces : WalletPlace.values.where((p) => p != WalletPlace.stardust || _showStardust);
-
-  void _chooseNetwork(String network) {
-    final main = network == 'main';
-    if (!_canToggle || sending || main == _liveNetwork) return;
-    _pasteRevision++;
-    setState(() {
-      _liveNetwork = main;
-      problem = null;
-      unsure = false;
-      _outChosen = null;
-      _outSent = null;
-      _depositOn = null;
-      _outAmount.clear();
-      _outTo.clear();
-      clearBalances();
-      if (!_visiblePlaces.contains(_place)) _place = WalletPlace.overview;
-    });
-    if (_scroll.hasClients) _scroll.jumpTo(0);
-  }
-
-  Widget _networkSelector() => GlacierSegmentedControl(
-    key: const ValueKey('wallet-network-selector'),
-    fullWidth: true, ariaLabel: 'Network'.t, disabled: sending,
-    value: _mainnet ? 'main' : 'test',
-    options: [
-      GlacierSegmentedOption(value: 'main', label: Text('Mainnet'.t)),
-      GlacierSegmentedOption(value: 'test', label: Text('Testnet'.t)),
-    ],
-    onValueChange: _chooseNetwork,
-  );
 
   final _scroll = ScrollController();
 
@@ -229,7 +190,6 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  void _readAgain() => setState(clearBalances);
 
   void _go(String url) => unawaited((widget.open ?? Sms.instance.openLink)(url));
 
@@ -241,12 +201,6 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     own: wallet.usingOwn, loaded: wallet.loaded, onChain: Me.instance.chain != null, spends: StardustHere.spends,
     locked: Me.instance.locked?.n ?? 0, waiting: Me.instance.chain?.locked ?? 0,
   ));
-
-  bool get _test => !_mainnet && _display.test;
-
-  /// Stardust moved in and out of the app as a token: the Uplink wallet's, where the token is and Stardust v2 is not (in
-  /// v2 the chain is the only ledger, so it is in the wallet already), and off an iPhone (StardustHere).
-  bool get _movesStardust => !StardustChain.mainnet && !_mainnet && _display.moves;
 
   // ---- The page's pieces ----
 
@@ -484,14 +438,6 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
             ),
           ),
         ],
-        if (_test) ...[
-          SizedBox(height: t.space(2)),
-          Row(key: const ValueKey('wallet-home-test'), children: [
-            AppIcon(Lucide.flaskConical, size: 13, color: WalletHues.activity),
-            SizedBox(width: t.space(1)),
-            Expanded(child: Text('Test network: its coins are worth nothing.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
-          ]),
-        ],
       ]),
     ));
   }
@@ -614,7 +560,6 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           Expanded(
             child: settingsDesktop(t) ? SettingsTitle(_placeName(p), sidebar: true) : Text(_placeName(p), style: pageText(t, t.fontSize('2xl'), weight: 'bold', height: 1.2)),
           ),
-          if (wide && _canToggle) SizedBox(width: 224, child: _networkSelector()),
         ]),
       );
 
@@ -646,7 +591,6 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
             padding: EdgeInsetsDirectional.fromSTEB(side, wide && settingsDesktop(t) ? 24 : t.space(wide ? 6 : 4), side, t.space(8) + bottom),
             children: [
               _placeHead(t, _place, wide: wide),
-              if (!wide && _canToggle) ...[_networkSelector(), _gap],
               ..._body(t),
             ],
           );
@@ -669,39 +613,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   static double _sideWidth(double width) => (width * 0.26).clamp(232.0, 288.0);
 
-  // The account key is shared. The balance, send and review are network specific.
-  List<Widget> _mainnetBody(Tokens t) {
-    final address = wallet.own!.address;
-    final chain = WalletChain.monad;
-    if (_place == WalletPlace.deposit) return _deposit(t);
-    if (_place == WalletPlace.stardust && StardustChain.mainnet) return _stardust(t);
-    if (_place == WalletPlace.withdraw || _place == WalletPlace.send) return [_sendOut(t)];
-    final history = _rowTile(t, key: const ValueKey('wallet-mainnet-history'),
-      icon: WalletIcons.history, hue: WalletHues.activity, label: 'View on MonadScan'.t,
-      hint: chain.name,
-      onPressed: () => _go(chain.addressPage(address)));
-    if (_place == WalletPlace.activity) return [history];
-    return [
-      MainnetFunds(key: ValueKey(address), address: address),
-      if (StardustChain.mainnet) ...[_gap, _stardustTile(t)],
-      _gap,
-      _rowTile(t, key: const ValueKey('wallet-mainnet-deposit'), icon: WalletIcons.deposit,
-        hue: WalletHues.deposit, label: 'Deposit'.t, hint: 'Receive MON on Monad Mainnet.'.t, onPressed: () => choose(WalletPlace.deposit)),
-      _gap,
-      _rowTile(t, key: const ValueKey('wallet-mainnet-send'), icon: WalletIcons.arrowUpRight,
-        hue: WalletHues.send, label: 'Send'.t, hint: 'Send to an address'.t, onPressed: () => choose(WalletPlace.send)),
-      _gap,
-      _rowTile(t, key: const ValueKey('wallet-mainnet-withdraw'), icon: WalletIcons.trayUp,
-        hue: WalletHues.withdraw, label: 'Withdraw'.t, hint: 'Monad Mainnet'.t, onPressed: () => choose(WalletPlace.withdraw)),
-      _gap,
-      PaneSection(children: [collectibleNamesRow(context)]),
-      _gap,
-      history,
-    ];
-  }
-
   List<Widget> _body(Tokens t) {
-    if (_mainnet) return _mainnetBody(t);
+    if (_mainnet && _place == WalletPlace.send) return [_sendOut(t)];
     if (_place == WalletPlace.settings) return [WalletScreen(pane: true, wallet: widget.wallet, open: widget.open)];
     if (_place == WalletPlace.stardust) return _stardust(t);
     // The wallet kept here is being read: what it holds, in bones, as the built-in one's is laid out.
@@ -815,29 +728,21 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     );
   }
 
-  /// A small word in a wash of [hue], beside a card's name.
-  Widget _badge(Tokens t, LucideIcon icon, String words, Color hue, {Key? key}) => Container(
-        key: key,
-        padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 3),
-        decoration: BoxDecoration(color: hue.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : 999)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          AppIcon(icon, size: 12, color: hue),
-          SizedBox(width: t.space(1)),
-          Text(words, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: hue)),
-        ]),
-      );
-
   Widget get _gap => const SizedBox(height: 16);
 
   /// Overview: what the wallet holds, coin by coin and its Stardust; the things to do.
   List<Widget> _overview(Tokens t) => [
+        if (_mainnet) ...[
+          PaneSection(children: [collectibleNamesRow(context)]),
+          _gap,
+        ],
         _card(
           t,
           key: const ValueKey('wallet-home-holdings'),
           hue: WalletHues.wallet,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            _cardHead(t, WalletIcons.coins, WalletHues.wallet, 'Your coins'.t, end: _test ? _badge(t, Lucide.flaskConical, 'Test network'.t, WalletHues.activity) : null),
-            _grid(t, [for (final c in _chains) for (final a in _coinsOn(c)) _coinTile(t, a), if (_showStardust) _stardustTile(t)], least: 168, most: 4),
+            _cardHead(t, WalletIcons.coins, WalletHues.wallet, 'Your coins'.t),
+            _grid(t, [for (final c in _chains) for (final a in _coinsOn(c)) _coinTile(t, a), _stardustTile(t)], least: 168, most: 4),
           ]),
         ),
         _gap,
@@ -859,7 +764,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
               key: ValueKey('wallet-home-balances-${c.id}'),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 _cardHead(t, WalletIcons.chartPie, WalletHues.balances, c.name, lead: NetworkIcon(c, size: 32), end: _short(t, address)),
-                for (final (i, a) in [..._coinsOn(c), if (_movesStardust && WalletAsset.stardust.chain == c) WalletAsset.stardust].indexed) ...[
+                for (final (i, a) in _coinsOn(c).indexed) ...[
                   if (i > 0) Container(height: t.len('glacier-hairline'), margin: EdgeInsets.symmetric(vertical: t.space(2)), color: t.color('app-rule')),
                   Row(key: ValueKey('wallet-home-balance-${a.id}'), children: [
                     CoinIcon(a, size: 40),
@@ -878,7 +783,6 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
             ),
             _gap,
           ],
-        if (_test) _note(t, Lucide.flaskConical, 'Test network: its coins are worth nothing.'.t, hue: WalletHues.activity),
       ];
 
   /// A wide tile to press: its disc, its name and a line under it, and the mark of a page that opens.
@@ -943,11 +847,6 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     return id == null ? null : WalletChain.of(id);
   }
 
-  /// Moves Stardust into the app ([deposit]) or out of it, as tokens in this wallet; what is held is read again after.
-  void _moveStardust({required bool deposit}) => unawaited(push<void>(context, (_) => StardustMoveScreen(deposit: deposit, open: widget.open)).then((_) {
-        if (mounted) _readAgain();
-      }));
-
   /// Deposit: the address as a QR code and in full, for the network chosen, and what arrives there; Stardust into the app.
   List<Widget> _deposit(Tokens t) {
     final c = _mainnet ? WalletChain.monad : _depositChain;
@@ -974,12 +873,11 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       ),
       SizedBox(height: t.space(2)),
       // Which network it takes coins on: sent on another, they are lost.
-      Text(_mainnet ? 'Receive MON on Monad Mainnet.'.t : wallet.usingOwn ? ownFundWords(test: _test) : walletReceiveWords(c), key: const ValueKey('wallet-home-deposit-words'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4)),
+      Text(_mainnet ? 'Receive MON on Monad Mainnet.'.t : wallet.usingOwn ? ownFundWords() : walletReceiveWords(c), key: const ValueKey('wallet-home-deposit-words'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4)),
       SizedBox(height: t.space(3)),
       Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
         _pill(t, key: const ValueKey('wallet-home-deposit-copy'), icon: Lucide.copy, label: 'Copy address'.t, hue: WalletHues.deposit, filled: true, onPressed: () => walletCopy(context, address, 'Address copied'.t)),
         _pill(t, key: const ValueKey('wallet-home-deposit-explorer'), icon: Lucide.externalLink, label: 'View on {explorer}'.tf({'explorer': c.explorerName}), onPressed: () => _go(c.addressPage(address))),
-        if (_test) _pill(t, key: const ValueKey('wallet-home-faucet'), icon: WalletIcons.gift, label: 'Open the faucet'.t, hue: WalletHues.activity, onPressed: () => _go(monadFaucet)),
       ]),
     ]);
     return [
@@ -1004,10 +902,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
               : Column(children: [qr, SizedBox(height: t.space(4)), details]),
         ),
       ),
-      if (_movesStardust) ...[
-        _gap,
-        _rowTile(t, key: const ValueKey('wallet-home-deposit-stardust'), icon: Lucide.arrowUpToLine, hue: stardustGold(t), label: 'Deposit Stardust into Uplink'.t, hint: 'Tokens in this wallet, back as Stardust to spend in the app.'.t, onPressed: () => _moveStardust(deposit: true)),
-      ] else if (!_mainnet && Me.instance.chain != null) ...[
+      if (StardustChain.current(Me.instance.chain) != null) ...[
         _gap,
         _note(t, Lucide.sparkles, 'Your Stardust is in your wallet already.'.t, mark: const StardustIcon(size: 15), key: const ValueKey('wallet-home-stardust-here')),
       ],
@@ -1018,7 +913,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   /// What can be sent to an address pasted in: each network's coins the wallet in use sends (the Uplink wallet's MON and
   /// Stardust; a connected wallet's coins and USDC on each network it shared).
-  List<WalletAsset> get _outAssets => _mainnet ? [WalletAsset.mon] : [for (final c in wallet.chains) ...wallet.assetsOn(c)];
+  List<WalletAsset> get _outAssets => _mainnet ? WalletAsset.builtIn : [for (final c in wallet.chains) ...wallet.assetsOn(c)];
 
   WalletAsset? get _outAsset {
     final id = core.walletVisibleAsset([for (final a in _outAssets) a.id], _outChosen?.id);
@@ -1124,13 +1019,13 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final from = _mainnet ? wallet.own!.address : null;
     final page = _place;
     final selected = wallet;
-    return sendCoins(() => from == null
-        ? selected.send(asset: a, to: to, value: v, address: '', approve: (q) => approveOwnSend(context, q))
-        : selected.sendMainnetMon(from: from, to: to, value: v, approve: (q) async {
-            bool current() => mounted && identical(selected, wallet) && _mainnet && _place == page &&
-                _outTarget(a).it == to && _outValue(a).it == v.toString();
-            return current() && await approveOwnSend(context, q, from: from) && current();
-          }), (it) {
+    bool current() => mounted && identical(selected, wallet) && _place == page && _outAsset == a &&
+        _outTarget(a).it == to && _outValue(a).it == v.toString() &&
+        (from == null || _mainnet && wallet.own?.address == from);
+    Future<bool> review(OwnSendQuote q) async => current() && await approveOwnSend(context, q, from: from) && current();
+    return sendCoins(() => from != null && a == WalletAsset.mon
+        ? selected.sendMainnetMon(from: from, to: to, value: v, approve: review)
+        : selected.send(asset: a, to: to, value: v, address: '', approve: review), (it) {
         setState(() {
           sending = false;
           _outSent = (asset: a, value: v, to: to, tx: it.hash);
@@ -1331,10 +1226,6 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     _sendOut(t),
     SizedBox(height: t.space(3)),
         _rowTile(t, key: const ValueKey('wallet-home-withdraw-friend'), icon: WalletIcons.arrowUpRight, hue: WalletHues.send, label: 'Send coins to a friend'.t, hint: 'Choose a friend: the coins go to the address they shared.'.t, onPressed: () => choose(WalletPlace.send)),
-        if (_movesStardust) ...[
-          SizedBox(height: t.space(3)),
-          _rowTile(t, key: const ValueKey('wallet-home-withdraw-stardust'), icon: Lucide.arrowDownToLine, hue: stardustGold(t), label: 'Withdraw Stardust from Uplink'.t, hint: 'Your Stardust in the app, as tokens in this wallet.'.t, onPressed: () => _moveStardust(deposit: false)),
-        ],
         _gap,
         // Stardust put aside for posts in paid circles, and taking it back (lib/ui/circles/circle_paid.dart).
         const PostBalancesSection(),
@@ -1453,17 +1344,6 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
               ]),
             ),
           ]),
-          if (_movesStardust) ...[
-            SizedBox(height: t.space(4)),
-            Container(height: t.len('glacier-hairline'), color: t.color('app-rule')),
-            SizedBox(height: t.space(3)),
-            Row(key: const ValueKey('wallet-home-stardust-tokens'), children: [
-              CoinIcon(WalletAsset.stardust, size: 26),
-              SizedBox(width: t.space(2)),
-              Expanded(child: Text('Tokens in your Uplink wallet'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
-              _holding(t, WalletAsset.stardust, size: t.fontSize('lg')),
-            ]),
-          ],
         ]),
       ),
       _gap,
@@ -1479,14 +1359,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           ]),
         ]),
       ),
-      if (me.chain case final chain?) ...[_gap, ChainStardustCard(chain: chain)],
+      if (StardustChain.current(me.chain) case final chain?) ...[_gap, ChainStardustCard(chain: chain)],
       if (me.locked case final locked?) ...[_gap, LockedSoulsCard(locked: locked, onVerify: () => openSettingsMe(context))],
-      if (_movesStardust) ...[
-        _gap,
-        _rowTile(t, key: const ValueKey('wallet-home-stardust-withdraw'), icon: Lucide.arrowDownToLine, hue: gold, label: 'Withdraw Stardust from Uplink'.t, hint: 'Your Stardust in the app, as tokens in this wallet.'.t, onPressed: () => _moveStardust(deposit: false)),
-        SizedBox(height: t.space(3)),
-        _rowTile(t, key: const ValueKey('wallet-home-stardust-deposit'), icon: Lucide.arrowUpToLine, hue: gold, label: 'Deposit Stardust into Uplink'.t, hint: 'Tokens in this wallet, back as Stardust to spend in the app.'.t, onPressed: () => _moveStardust(deposit: true)),
-      ],
       // The token, the bridge and this wallet's Stardust on the explorer: off an iPhone, as on the wallet's own page.
       if (StardustHere.spends && address != null) ...[
         _gap,

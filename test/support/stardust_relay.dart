@@ -35,8 +35,8 @@ typedef StardustAsked = ({String? to, String? what, BigInt amount, int nonce});
 /// nothing out.
 class StardustRelay {
   // The token this build knows: no other is signed for.
-  static const token = '0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab';
-  static const bridge = '0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512', treasury = '0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF';
+  static const token = '0x6Dea2DbD05C2d5d535C861dEcc7d3C13263f93FD';
+  static const bridge = '0x211f5e951216646Ff25Ab48e36A873085b2863EE', treasury = '0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF';
 
   /// The wallet that is linked to the account: what "test test … junk" makes.
   static const holder = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
@@ -52,7 +52,7 @@ class StardustRelay {
   /// What it gets wrong in what it asks a signature for: another price, another wallet, another chain, another thing.
   int? price;
   String? from;
-  int chain = 10143;
+  int chain = 143;
   String? thing;
 
   /// The wallet of the friend, where they have one.
@@ -93,19 +93,22 @@ class StardustRelay {
 
   Map<String, Object?> _read(Uri url) {
     if (url.path.contains('dm-price')) return {'ok': true, 'n': firstMessagePrice};
-    if (!url.path.endsWith('/tips')) return {'on': true, 'chain': 10143, 'signer': treasury, 'v2': ?_terms};
+    if (!url.path.endsWith('/tips')) return {'on': true, 'chain': 143, 'signer': treasury, 'v2': ?_terms};
     tipsAsked++;
     return {'ok': true, 'byId': {for (final id in (url.queryParameters['id'] ?? '').split(',')) id: ?_tips[id]}};
   }
 
   Map<String, Object?>? get _terms => !hasV2 ? null : {
-    'chain': 10143, 'token': token, 'bridge': bridge, 'spender': treasury, 'deep': 1,
+    'chain': 143, 'token': token, 'bridge': bridge, 'spender': treasury, 'deep': 1,
     if (hold case final hold?) 'hold': {'wallet': hold, 'treasury': treasury, 'feeBps': 500, 'refundDays': 7, 'tip': [1, 1000], 'dm': [5, 1000]},
   };
 
   Map<String, Object?> _do(Uri url, Map<String, dynamic> body) {
     asked.add((path: url.path, body: body));
     switch (url.pathSegments.last) {
+      case 'launch':
+        if (body['claim'] != false) return _no('bad_request');
+        return {'ok': true, 'amount': 5000, 'days': 90, 'state': wallet == null ? 'wallet' : 'eligible'};
       case 'wallet':
         if (refusesLink) return _no('bad_wallet');
         wallet = (body['address'] as String).toLowerCase();

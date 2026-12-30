@@ -1,0 +1,32 @@
+{
+  "chain": 143,
+  "network": "Monad mainnet",
+  "deployed": "2026-12-30",
+  "owner": "0x39fe23CbFaB7DF7Df07940749596Dc210BAE6D06",
+  "deployer": "0xBEb2836305Ef8a5D8968200e344C8CC709252A45",
+  "teamUplink": {
+    "address": "0x5fC4b51cc62a1DD3C6c9d3F69B1703bBF2be659F",
+    "block": 135164576,
+    "transaction": "0xe0b933d7002abafc3fd6ffd86387a09cddf7a0983de9ff4f675ddc7f1af1eed0",
+    "reviewers": 2,
+    "retainedApprovals": 12
+  },
+  "relayProofs": {
+    "address": "0x18528DedcCB83E73A4019F89671904675cd14E78",
+    "block": 135164642,
+    "transaction": "0xafcdce8ed577bfc366fef4748aff567425559bacf3d4b1537f7d838a79617c98",
+    "watchers": 20,
+    "firstImportedDay": 20800,
+    "firstMainnetDay": 20817,
+    "history": "relay-proofs-import.json"
+  },
+  "circlePass": {
+    "address": "0x3E0F20D250c43A0A513795D0E64e6d2a53060fBA",
+    "block": 135164715,
+    "transaction": "0x2962f541a59b3c367b21f3699cf29cadd87b3a20b657a6e173a0b3504e8e60b5",
+    "token": "0x6Dea2DbD05C2d5d535C861dEcc7d3C13263f93FD",
+    "feeBps": 500,
+    "sourceCheckedThrough": 92502883,
+    "outstandingEntitlements": 0
+  }
+}

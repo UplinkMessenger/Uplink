@@ -5,7 +5,8 @@
  *   node tool/vectors/contracts-fixture.mjs <checkout>           writes the fixtures; commit what it writes
  *   node tool/vectors/contracts-fixture.mjs <checkout> --check   fails if they are not what this would write
  *
- *   test/fixtures/contracts/monad-testnet.json   the deployment record, as it is there
+ *   test/fixtures/contracts/*-mainnet.json       active deployment records
+ *   test/fixtures/contracts/monad-testnet.json   historical deployment record
  *   test/fixtures/contracts/domains.json         the EIP-712 name and version each contract's source gives, and the
  *                                                commit both files came from
  *
@@ -37,6 +38,8 @@ if (!domains['StardustBridge.sol'] || !domains['StardustBridgeV2.sol']) stop('th
 
 const out = join(dirname(fileURLToPath(import.meta.url)), '../..', 'test/fixtures/contracts');
 const files = {
+  'stardust-mainnet.json': readFileSync(join(from, 'deployments/stardust-mainnet.json'), 'utf8'),
+  'services-mainnet.json': readFileSync(join(from, 'deployments/services-mainnet.json'), 'utf8'),
   'monad-testnet.json': readFileSync(join(from, 'deployments/monad-testnet.json'), 'utf8'),
   'domains.json': `${JSON.stringify({ from: 'https://github.com/UplinkMessenger/contracts', commit: git('rev-parse', 'HEAD'), domains }, null, 2)}\n`,
 };

@@ -24,7 +24,6 @@ import '../chat/kept_lists.dart';
 import 'package:uplink_routes/carrier.dart';
 
 import 'name_chain.dart';
-import '../wallet/rpc.dart' show ChainRpc;
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../net/official_relays.dart' show soulsKeptElsewhere;
@@ -842,9 +841,9 @@ class Me extends ChangeNotifier {
   @visibleForTesting
   int chainLooks = 20;
   @visibleForTesting
-  Future<void> toChain() => _mine.checkChain();
+  Future<void> toChain() async {}
   @visibleForTesting
-  Future<void> relayGreeted(String url) => _mine.engine.profileGreeted(url, NameChain.contract != null);
+  Future<void> relayGreeted(String url) => _mine.engine.profileGreeted(url, false);
 
   static String nameKeyOf(String name) => core.usernameHash(name);
 

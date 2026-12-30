@@ -1,0 +1,52 @@
+{
+  "chain": 143,
+  "network": "Monad mainnet",
+  "deployed": "2026-12-30",
+  "block": 135161399,
+  "snapshot": {
+    "chain": 10143,
+    "contract": "0xaeea20c8b730be209a62d8d82375662ac8a1d7ab",
+    "block": 92496743,
+    "blockHash": "0x269a9d5882df1dbe762f3f23bd09d3e09f19274bc2c858a366ac1bef5e5d6b38",
+    "hash": "0x4f65b4c5e2c12a9bdb13fe3fdce5c7731899ae6e90dbce7c9ebd773ea3e4ddcc",
+    "supplyBaseUnits": "71659000000000000000000",
+    "holders": 8
+  },
+  "token": {
+    "address": "0x6Dea2DbD05C2d5d535C861dEcc7d3C13263f93FD",
+    "decimals": 18,
+    "symbol": "SDUST",
+    "cap": "1000000000"
+  },
+  "bridge": {
+    "address": "0x211f5e951216646Ff25Ab48e36A873085b2863EE",
+    "dailyMintCap": "500000",
+    "maxPerClaim": "50000",
+    "hardDailyCap": "5000000"
+  },
+  "owner": "0x39fe23cbfab7df7df07940749596dc210bae6d06",
+  "deployer": "0xbeb2836305ef8a5d8968200e344c8cc709252a45",
+  "guardian": "0x52f6207ef126f73cd4cd0d490d7413a99aff68a8",
+  "payer": "0xe960525a3073300df4918dc6883efff60ae99b0d",
+  "voucherSigner": "0x7bd313343ccab633634e8acee85a2763ebd031ad",
+  "transactions": {
+    "StardustMainnet": {
+      "block": 135161399,
+      "hash": "0xe72924903367fddcbfe63584b629e199f03fa83b48e6b60e93ed8ca965fa7405",
+      "runtimeSha256": "f52ecda20b5e5858119137683baeab50361a6c528ea4f3c23706f29552801f8d"
+    },
+    "StardustBridgeV2": {
+      "block": 135161480,
+      "hash": "0x0926e1574489028984e9361823a06f38c7ffba9e4082a1d86318f1bddaa80e27",
+      "runtimeSha256": "5e0a04ba21e6ca77b3b529c6d4109c25e1b216a28a6ce7cca59b42d26841b5ef"
+    },
+    "minter": {
+      "block": 135161585,
+      "hash": "0x3de46effa7dde9537bb39804cd4decc9cf4d5781ac91086d5d18ed01cc373ff3"
+    },
+    "spender": {
+      "block": 135161909,
+      "hash": "0x7f9e8f0a46dffb2dd693a007bf62981dcb15fb02589fb9498e4d01692d34f727"
+    }
+  }
+}

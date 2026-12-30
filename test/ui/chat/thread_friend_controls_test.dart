@@ -216,7 +216,7 @@ void main() {
     final oldDust = StardustV2.instance;
     final oldBook = TipBook.instance;
     StardustV2.instance = dust = _Dust(relay = StardustRelay());
-    Me.instance.seedChain({'chain': 10143, 'token': StardustRelay.token, 'balance': 900});
+    Me.instance.seedChain({'chain': 143, 'token': StardustRelay.token, 'balance': 900});
     TipBook.instance = book = TipBook();
     Buddies.instance = directory;
     Friends.instance = messages;

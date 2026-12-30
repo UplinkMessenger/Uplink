@@ -14,7 +14,6 @@ import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/me/name_chain.dart';
 import 'package:ghost_messaging/me/picture_make.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/ui/shell/nav_bar.dart';
@@ -32,7 +31,6 @@ import '../../support/network.dart' show Device, Went;
 import '../../support/profile_actions.dart';
 import '../../support/settings_actions.dart';
 import '../../support/still_clock.dart';
-import '../../support/wallet_harness.dart' show chainSaid;
 
 void main() {
   late ProfileFriends friends;
@@ -381,31 +379,26 @@ void main() {
     expect(me.pictureOwn, isEmpty);
     expect(shares.length, 0);
   });
-  testProfile('the profile warning identifies only the handle whose directory and on-chain identities disagree', (tester) async {
+  testProfile('an ordinary directory entry never triggers the old registry check', (tester) async {
     final straight = ChainRpc.straight;
-    addTearDown(() {
-      NameChain.isOn = false;
-      ChainRpc.straight = straight;
-    });
-    NameChain.isOn = true;
-    final relay = NetKeys.generate(), chain = NetKeys.generate();
+    addTearDown(() => ChainRpc.straight = straight);
+    var queries = 0;
+    ChainRpc.straight = (_, _) async {
+      queries++;
+      throw StateError('unexpected legacy registry request');
+    };
+    final relay = NetKeys.generate();
     me.asking = (request) async => {'dir': 'whois', 'name': 'alex', 'id': relay.id, 'key': base64Encode(relay.public)};
-    String word(int value) => value.toRadixString(16).padLeft(64, '0');
-    // Local holderOf response in the contract's (bytes, bytes16, uint64) format.
-    final result =
-        '0x${word(96)}${chain.id.padRight(64, '0')}${word(1767225600)}${word(33)}${NetCrypto.hex(chain.public).padRight(128, '0')}';
-    ChainRpc.straight = (_, _) async => chainSaid({'jsonrpc': '2.0', 'id': 1, 'result': result});
     await me.seat.running.settled;
-    final found = await me.whois('alex');
-    expect(found?.id, chain.id);
+    expect((await me.whois('alex'))?.id, relay.id);
+    expect(queries, 0);
     await drawSettings(tester, const Text('Profile checks'));
     final context = tester.element(find.text('Profile checks'));
-    chainWarning(context, 'robin');
-    await settle(tester);
-    expect(find.textContaining('disagree'), findsNothing);
-    chainWarning(context, '@Alex');
-    await settle(tester);
-    expect(find.textContaining('disagree about who @alex is'), findsOneWidget);
+    for (final handle in ['robin', '@Alex']) {
+      chainWarning(context, handle);
+      await settle(tester);
+      expect(find.textContaining('disagree'), findsNothing);
+    }
   });
   testProfile('the friend list validates, reports an offline request and clears the field on success', (tester) async {
     await drawSettings(tester, const BuddiesScreen());

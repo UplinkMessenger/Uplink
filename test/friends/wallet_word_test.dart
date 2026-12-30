@@ -19,7 +19,7 @@ void main() {
     final w = VouchWorld(), maya = VouchPort(w, 'maya'), matt = VouchPort(w, 'matt');
     final all = await makeFriends([(maya, matt)]);
     String? known(int chain) => all[matt]!.walletOf(maya.keys.id, chain: chain);
-    void linkedTo(String? address, {int balance = 0}) => Me.instance.seedChain({'chain': 10143, 'token': StardustRelay.token, 'wallet': address, 'balance': balance});
+    void linkedTo(String? address, {int balance = 0}) => Me.instance.seedChain({'chain': 143, 'token': StardustRelay.token, 'wallet': address, 'balance': balance});
     linkedTo('0x${'1' * 40}');
 
     final own = Wallet(seat: maya.seat, config: testConfig, vault: MemoryVault(), words: () async => 'test test test test test test test test test test test junk'.split(' '), write: (_, _) async => false);
@@ -28,14 +28,14 @@ void main() {
     addTearDown(stardust.dispose);
     await own.load();
     await w.carry();
-    expect(known(10143), isNull, reason: 'another wallet is the account\'s');
+    expect(known(143), isNull, reason: 'another wallet is the account\'s');
 
     linkedTo(StardustRelay.holder);
     await w.carry();
     linkedTo(StardustRelay.holder, balance: 5);
     await w.carry();
-    expect(known(10143), StardustRelay.holder);
-    expect(known(143), isNull, reason: 'another chain\'s');
+    expect(known(143), StardustRelay.holder);
+    expect(known(10143), isNull, reason: 'another chain\'s');
     expect(maya.sent.where((s) => s.envelope.body['s'] == 'sw'), hasLength(1));
     expect(maya.sent.where((s) => !s.sealed && s.envelope.body.containsKey('sw')), isEmpty);
     // It is kept with them, and read back.

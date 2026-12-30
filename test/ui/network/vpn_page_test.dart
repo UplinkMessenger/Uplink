@@ -151,13 +151,13 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the built-in wallet: why the VPN needs a wallet, that it is testnet money, and its address as a QR code', (tester) async {
+  testWidgets('the built-in wallet: why the VPN needs a wallet, and its address as a QR code', (tester) async {
     final v = await vpn(tester, builtIn: true);
     expect(v.wallet.usingOwn, isTrue);
     await show(tester, v);
     expect(find.byKey(const ValueKey('vpn-wallet-why')), findsOneWidget);
     expect(find.textContaining('your wallet signs once to link it to your account, and your month of data is counted against it'), findsOneWidget);
-    expect(find.byKey(const ValueKey('vpn-testnet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('vpn-testnet')), findsNothing);
     expect(find.textContaining('test coins worth nothing'), findsOneWidget);
     expect(find.text('Built in'), findsOneWidget);
     final qr = find.descendant(of: find.byKey(const ValueKey('vpn-wallet-qr')), matching: find.byType(QrView));
@@ -239,7 +239,7 @@ void main() {
     final v = await vpn(tester);
     await show(tester, v);
     expect(find.byKey(const ValueKey('vpn-wallet-why')), findsOneWidget);
-    expect(find.byKey(const ValueKey('vpn-testnet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('vpn-testnet')), findsNothing);
     expect(find.byKey(const ValueKey('vpn-wallet-qr')), findsNothing);
     expect(find.byKey(const ValueKey('vpn-connect-qr')), findsNothing, reason: 'a pairing isn\'t started by opening the page');
     expect(v.wallet.connectUri, isNull);

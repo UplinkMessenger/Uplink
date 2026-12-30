@@ -64,7 +64,7 @@ class WalletAddress extends WalletCard {
 
   List<core.WalletReceiving> get _on => core.walletReceiving(chains);
 
-  /// "Monad", "Monad and Monad testnet".
+  /// The network named by the address card.
   String get chainWords => _on.map((it) => it.name).join(' and ');
 
   /// What it receives on each: "MON and USDC on Monad".

@@ -357,7 +357,7 @@ void main() {
       final previous = StardustV2.instance;
       final book = TipBook.instance = TipBook(), relay = StardustRelay();
       StardustV2.instance = TipsPaid(relay);
-      Me.instance.seedChain({'chain': 10143, 'token': StardustRelay.token, 'balance': 900});
+      Me.instance.seedChain({'chain': 143, 'token': StardustRelay.token, 'balance': 900});
       addTearDown(() {
         TipBook.instance = previousBook;
         StardustV2.instance = previous;

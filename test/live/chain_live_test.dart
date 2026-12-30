@@ -36,9 +36,8 @@ import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
-import 'package:ghost_messaging/wallet/wallet.dart' show Wallet, WalletError;
+import 'package:ghost_messaging/wallet/wallet.dart' show Wallet;
 import 'package:ghost_relay/eip712.dart';
-import 'package:ghost_relay/eth_tx.dart' show Eip1559Tx;
 import 'package:ghost_relay/keccak.dart';
 import 'package:ghost_relay/stardust_v2.dart' show Abi, StardustV2Typed;
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -560,21 +559,11 @@ void main() {
       expect(await ecrecoverOnChain(digest, w.wallet.sign(Uint8List.fromList(digest))), w.wallet.address);
     }, skip: unlessLive);
 
-    test('a transfer from it is worked out through the relay, and Monad reads its signed bytes (and refuses: no MON)', () async {
-      final w = freshWallet();
-      // The app asks the nonce, the fee and the balance through the relay, then says that it holds too little.
-      final wallet = accountOf(NetKeys.generate(), w.words).wallet;
-      Future<bool> approve(OwnSendQuote _) async => fail('there is nothing to approve');
-      await expectLater(wallet.send(asset: WalletAsset.monTestnet, to: payer, value: BigInt.one, address: '', approve: approve), throwsA(isA<WalletError>()));
-      // The transaction it would sign (test/wallet/own_wallet_test.dart holds it to these bytes), handed to Monad through the relay.
-      final block = (await asked(ChainRpc.post, 'eth_getBlockByNumber', ['latest', false]))! as Map;
-      final base = hexNumber(block['baseFeePerGas'] as String), tip = hexNumber((await asked(ChainRpc.post, 'eth_maxPriorityFeePerGas', const []))! as String);
-      final raw = Eip1559Tx(chainId: Testnet.chainId, nonce: 0, maxPriorityFee: tip, maxFee: base * BigInt.two + tip, gas: 21000, to: payer, value: BigInt.one).signed(w.key);
-      final refusal = '${((await answerOf(ChainRpc.post, 'eth_sendRawTransaction', [Eip712.hex0x(raw)]))['error']! as Map)['message']}'.toLowerCase();
-      print('Monad on a signed transfer from an empty wallet: $refusal');
-      expect(refusal, anyOf(contains('balance'), contains('fund')), reason: 'refused for its balance, not its encoding');
-      expect(await asked(ChainRpc.post, 'eth_getTransactionByHash', [Eip712.hex0x(keccak256(raw))]), isNull, reason: 'nothing was sent');
-    }, skip: unlessLive);
+    test('retired assets cannot start a signed transfer', () {
+      expect(WalletAsset.ofId('10143'), isNull);
+      expect(WalletAsset.ofId('10143:sdust'), isNull);
+      expect(WalletChain.of(10143), isNull);
+    });
   });
 
   // --- 6. the VPN's authority ------------------------------------------------------------------------------------------

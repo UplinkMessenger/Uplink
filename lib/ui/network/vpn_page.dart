@@ -1,6 +1,6 @@
 /// Settings › VPN, beside Security and drawn like it: a hero with the switch and how it stands, the
 /// relays to leave through with their pings, this month's data on a ring ([UsageMeter]), the wallet that signs each
-/// connection (why the VPN needs one, that it is testnet money alone, and its QR code), and a footnote on what the exit
+/// connection (why the VPN needs one, and its QR code), and a footnote on what the exit
 /// sees. What it does is lib/vpn/vpn.dart.
 ///
 /// On Windows, Linux and in a browser there is no tunnel in Uplink yet: the hero says it is coming soon, and nothing
@@ -26,7 +26,6 @@ import '../../stardust/stardust_here.dart';
 import '../../vpn/vpn.dart';
 import '../../desktop/ui/qr.dart';
 import '../../wallet/chains.dart' show shortAddress;
-import '../../stardust/stardust_chain.dart';
 import '../../wallet/wallet.dart' show Wallet;
 import '../common/common.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
@@ -275,16 +274,14 @@ class _VpnWalletState extends State<_VpnWallet> {
     final ownAddress = own ? w.own?.address : null;
     final uri = page.showCode ? w.connectUri : null;
     final problem = page.showCode ? w.connectProblem : null;
-    final test = !StardustChain.mainnet;
     final corners = isBevelChrome(t) ? 0.0 : 14.0;
     return PaneSection(
       title: 'Signed by',
       description: Text('The VPN needs a wallet because it has no sign-up: your wallet signs once to link it to your account, and your month of data is counted against it instead of a name, email or phone number.'.t, key: const ValueKey('vpn-wallet-why')),
-      footer: problem == null && !test
+      footer: problem == null
           ? null
           : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              if (problem != null) Text(problem, key: const ValueKey('vpn-wallet-problem'), style: TextStyle(color: t.danger)),
-              if (test) Text('Test funds only, for now: Uplink\'s wallet is on Monad\'s testnet, where MON and Stardust are test coins worth nothing.'.t, key: const ValueKey('vpn-testnet')),
+              Text(problem, key: const ValueKey('vpn-wallet-problem'), style: TextStyle(color: t.danger)),
             ]),
       children: [
         SettingRow(

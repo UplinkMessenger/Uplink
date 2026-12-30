@@ -436,7 +436,7 @@ class Wallet extends ChangeNotifier {
     }
   }
 
-  /// A real MON transfer is separate from testnet and chat payments. A
+  /// Direct MON transfers use the selected built-in wallet. A
   /// changed account, recipient, amount or network invalidates the review.
   Future<({String hash, bool written})> sendMainnetMon({required String from, required String to, required BigInt value, required Approve approve}) async {
     await load();
@@ -463,7 +463,14 @@ class Wallet extends ChangeNotifier {
     final own = usingOwn;
     if (!core.walletCanPay(own, approve != null)) throw const WalletError('Nothing was sent: it wasn\'t approved.');
     try {
-      final hash = await seat.money<String>((it, number) => it.walletPay(number, (coin: asset.id, to: to, amount: '$value', chat: address, note: note, request: request)), approve: approve);
+      final from = own && asset == WalletAsset.mon ? this.own?.address : null;
+      bool selected() => usingOwn && this.own?.address == from;
+      final hash = await seat.money<String>(
+        (it, number) => it.walletPay(number, (from: from, coin: asset.id, to: to, amount: '$value', chat: address, note: note, request: request)),
+        approve: from == null ? approve : (quote) async => selected() && quote.asset == asset && quote.action.isEmpty &&
+            sameAddress(quote.to, to) && quote.value == value && quote.mostFee >= quote.fee && quote.fee > BigInt.zero &&
+            await approve!(quote) && selected(),
+      );
       return core.walletReceipt(hash: hash, chat: address, fault: null)!;
     } on MoneyFault catch (it) {
       if (core.walletReceipt(hash: it.said, chat: address, fault: it.no) case final receipt?) return receipt;

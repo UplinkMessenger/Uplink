@@ -1,6 +1,20 @@
 # Stardust on Monad mainnet
 
-**Prepared for review · 29 December 2026.** The live account service and the client pin still use testnet. This is an internal review. The contracts and operating procedure still need independent review before real value is enabled.
+**Live on Monad mainnet since 30 December 2026 UTC.** The production ledger uses chain 143. The deployment has had internal checks. Independent review remains outstanding.
+
+## Cutover record
+
+The [Stardust deployment](https://github.com/UplinkMessenger/contracts/blob/main/deployments/stardust-mainnet.json) records the two-provider snapshot and transactions. The cutoff was finalized testnet block **92,496,743**. Eight wallet balances totaling **71,659 SDUST** were copied exactly, including transferred balances. Later testnet transfers have no effect on mainnet. Account links and outstanding earning locks stayed in the account ledger. They were not added a second time to token supply.
+
+| Purpose | Contract on chain 143 |
+| --- | --- |
+| SDUST | `0x6Dea2DbD05C2d5d535C861dEcc7d3C13263f93FD` |
+| Sponsored claims | `0x211f5e951216646Ff25Ab48e36A873085b2863EE` |
+| Paid circles | `0x3E0F20D250c43A0A513795D0E64e6d2a53060fBA` |
+| Relay proofs | `0x18528DedcCB83E73A4019F89671904675cd14E78` |
+| Marketplace review | `0x5fC4b51cc62a1DD3C6c9d3F69B1703bBF2be659F` |
+
+The [service deployment record](https://github.com/UplinkMessenger/contracts/blob/main/deployments/services-mainnet.json) includes all three transaction IDs. Both circle archives had zero escrow and no paid access records. The 17 imported proof days retain their original verification domain. The first mainnet day is 20817. All 20 watchers retained their identities. Two reviewers moved to the new registry with an archive of 10 current approvals and two superseded versions. Reauthorize admin sessions with a mainnet signature. Hold new decisions until clients have the mainnet verifier.
 
 ## Accounts and authority
 
@@ -8,10 +22,10 @@
 | --- | --- |
 | Permanent owner of token and bridge | Existing premium username Safe `0x39fe23CbFaB7DF7Df07940749596Dc210BAE6D06`, two approvals from the same three owners |
 | Deploy and fund | Existing treasury `0xBEb2836305Ef8a5D8968200e344C8CC709252A45` |
-| Sponsor user transactions | Dedicated payer `0xE960525a3073300df4918Dc6883EffF60aE99B0d`, staged and disconnected |
+| Sponsor user transactions | Dedicated payer `0xE960525a3073300df4918Dc6883EffF60aE99B0d`, active |
 | Authorize mints | Separate production voucher signer. No MON required to sign vouchers |
 | Emergency pause | Separate funded guardian. Only the Safe can unpause |
-| Relay proofs | Remain on chain 10143 with a separate testnet payer |
+| Relay proofs | Same mainnet payer as Stardust, with one serialized transaction queue |
 
 Two public RPCs matched the recorded threshold and every signer. The plan checks the premium registry owner, the marketplace treasury and the sorted signer set. Rotating a Safe owner requires reviewing both membership pins. No Safe signer or treasury key belongs on the relay. Keeping all three owners on one machine remains a shared risk.
 
@@ -36,7 +50,9 @@ Both mainnet providers estimated 2,316,140 and 1,621,347 gas at a quoted 102 gwe
 
 The bridge starts with room for 500,000 SDUST and refills that much per day. Up to 50,000 can be paid per voucher. If 1,000 bonuses mature together, 100 fit immediately and the rest need about nine more days in an otherwise idle queue. The 90 days are the earliest eligibility time. Monitor payer balance, confirmation lag, queue age, review count, mints, spends, rate limits and alarms.
 
-## Offline rehearsal and approval gates
+## Historical procedure for reproducing the cutover
+
+The import has already run. Never replay it against the live ledger or send the deployment transactions again.
 
 From the contracts checkout, use public addresses only, one per line. These tools never sign. Use an archival source that can read the chosen finalized block. Supply the full holder list or include the transfer log scan with `--scan-from 86764027`. A partial holder set fails the supply check.
 
@@ -60,5 +76,5 @@ dart run tool/stardust_mainnet_stage.dart "$BACKUP" "$NEW_DIR" "$TOKEN" "$BRIDGE
 ```
 
 5. Review every accounting total against the backup. Use a working copy of the full data directory. Replace only `stardust_v2.json` and `stardust_bridge.json` with the staged ledgers and add `stardust_import.json`. The preflight checks its source height against the deployed token and its destination against the configured contracts. Keep the audit and untouched backup offline. Retain handles, accounts, wallet links, locks, bucket history and prior transfer records. Restore the old service only before any mainnet activity. After any issuance, pause and reconcile on-chain events before recovery.
-6. Use `GHOST_STARDUST=1`, `GHOST_STARDUST_LOCKS=1`, `GHOST_STARDUST_CHAIN=143`, `GHOST_STARDUST_LAUNCH=1`, the reviewed `GHOST_STARDUST_SNAPSHOT_HASH` and two comma-separated HTTPS providers in `GHOST_STARDUST_RPC`. Supply the verified `GHOST_STARDUST_V2_TOKEN`, `GHOST_STARDUST_V2_BRIDGE` and `GHOST_STARDUST_V2_FROM_BLOCK`. Configure distinct `GHOST_STARDUST_SIGNER_KEY_FILE`, `GHOST_STARDUST_GUARDIAN_KEY_FILE` and `GHOST_STARDUST_PAYER_KEY_FILE`, and `GHOST_PROOFS_PAYER_KEY_FILE` for the existing proof service. Keep tips disabled until a separate escrow review. Remove legacy name mirror settings. Never reuse signing credentials across these roles.
+6. Use `GHOST_STARDUST=1`, `GHOST_STARDUST_LOCKS=1`, `GHOST_STARDUST_CHAIN=143`, `GHOST_STARDUST_LAUNCH=1`, the reviewed `GHOST_STARDUST_SNAPSHOT_HASH` and two comma-separated HTTPS providers in `GHOST_STARDUST_RPC`. Supply the verified `GHOST_STARDUST_V2_TOKEN`, `GHOST_STARDUST_V2_BRIDGE` and `GHOST_STARDUST_V2_FROM_BLOCK`. Configure distinct `GHOST_STARDUST_SIGNER_KEY_FILE`, `GHOST_STARDUST_GUARDIAN_KEY_FILE` and `GHOST_STARDUST_PAYER_KEY_FILE`. Set `GHOST_PROOFS_CHAIN=143` and `GHOST_PROOFS_CONTRACT=0x18528dedccb83e73a4019f89671904675cd14e78` on all watchers and the keeper. The keeper shares one pending nonce queue with the Stardust payer. Keep tips disabled until a separate escrow review. Remove legacy name mirror settings. Never reuse signing credentials across these roles.
 7. Only after verification replace `ACTIVE` in `native/core/src/money/stardust/deployment.rs` with chain 143 and the exact mainnet token and bridge. Regenerate with `make core`, align explorer assertions with the verified deployment, run signing, wallet, relay and binding checks and coordinate the client rollout with the service. Verify that old clients reject the new signing domain and review the first real payout before general access.
