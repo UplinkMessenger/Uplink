@@ -1997,8 +1997,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// nothing.
   static Widget _sideTone(Widget child, {bool rail = false, bool on = true}) => !on ? child : GlacierScope(classes: rail ? const {'app-side', 'app-rail'} : const {'app-side'}, child: child);
 
-  /// The rail (NavStyle.rail): Home, Contacts, Wallet, the circles, Connect and New, and at its foot your face and Settings,
-  /// unless the profile panel is laid over its foot ([panel]), the room it leaves for that [footRoom].
+  /// Wallet follows the circles. On desktop, Connect and Contacts sit between Wallet and New.
+  /// The profile panel ([panel]) reserves [footRoom] for the account and Settings.
   Widget _rail({bool panel = false, double footRoom = 0}) => ListenableBuilder(
         // Not what is said in the spaces: each circle's ring follows its own counts (lib/ui/shell/nav_rail.dart).
         listenable: _merged('rail', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread]),

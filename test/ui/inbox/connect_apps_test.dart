@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
+import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
@@ -24,6 +25,7 @@ import 'package:ghost_messaging/ui/settings/settings.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart' show AppShell, AppShellState;
 import 'package:glacier/glacier.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart' show SpaceHarness;
 import '../../inbox/map_helper.dart';
@@ -145,10 +147,20 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('Connect is a ring between Contacts and New, and opens the apps alone, with none of the other steps', (tester) async {
+  testWidgets('Wallet, Connect, Contacts and New follow the circles and Connect still opens the apps alone', (tester) async {
+    final circle = Circle(seed: '7' * 64, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Night Owls', hue: 'indigo', icon: 'sparkles', spaces: []));
+    addTearDown(() => Circles.instance.clear());
+    await Circles.instance.join(circle);
     final app = await shell(tester, [_Net('discord'), _Net('slack'), _Net('matrix', name: 'Matrix'), _Net('teams', name: 'Teams', here: false)]);
     double y(String key) => tester.getCenter(_key(key)).dy;
-    expect([y('rail-contacts') < y('rail-connect'), y('rail-connect') < y('rail-new')], [true, true]);
+    final connect = y('rail-connect'), contacts = y('rail-contacts'), create = y('rail-new');
+    expect(_key('rail-contacts').hitTestable(), findsOneWidget);
+    expect(connect, lessThan(contacts));
+    expect(contacts, lessThan(create));
+    expect(contacts - connect, closeTo(create - contacts, 1), reason: 'the three shortcuts are consecutive');
+    expect(_key('rail-wallet').hitTestable(), findsOneWidget);
+    expect(y('rail-circle-${circle.seed}'), lessThan(y('rail-wallet')));
+    expect(connect - y('rail-wallet'), closeTo(contacts - connect, 1));
     expect(_key('rail-more'), findsNothing);
     await open(tester);
     expect(_key('connect-window'), findsOneWidget);
