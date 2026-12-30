@@ -70,5 +70,20 @@ test('deployment checks run before install and after restart without printing se
   assert.ok(!(r.stdout+r.stderr).includes(qa));
   const script = r.stdout.slice(r.stdout.indexOf('set -e\n'));
   assert.match(script,/check_policy check[\s\S]+install -m 600[\s\S]+restart ghost-relay[\s\S]+check_policy verify/);
+  // A cold start originally failed the one-shot banner check before
+  // reaching the bounded readiness loop. Exercise the actual emitted shell.
+  const probe = script.slice(script.indexOf('attempt=0', script.indexOf('restart ghost-relay')), script.indexOf('echo "ok the relay is running'));
+  assert.match(probe, /until relay_ready;[\s\S]+ANSWER=\$\(curl/);
+  const runProbe = (readyAfter, banner) => spawnSync('sh', ['-e'], {
+    input: `sleep() { :; }
+      relay_ready() { [ "$attempt" -ge ${readyAfter} ]; }
+      curl() { echo "${banner}"; }
+      journalctl() { :; }
+      ${probe}`,
+    encoding: 'utf8',
+  }).status;
+  assert.equal(runProbe(5, 'Ghost Messaging relay'), 0);
+  assert.equal(runProbe(50, 'Ghost Messaging relay'), 1);
+  assert.equal(runProbe(5, 'unexpected'), 1);
   assert.equal(spawnSync('sh',['-n'], {input:script}).status,0);
 });
