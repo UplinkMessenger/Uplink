@@ -195,7 +195,7 @@ class _StardustGuideState extends State<StardustGuide> {
   }
 
   /// Whether the chain is the only ledger at the relay (Stardust v2).
-  bool get _v2 => _stardust.on;
+  bool get _v2 => StardustChain.mainnet || _stardust.on;
 
   void _openUrl(String url) => unawaited((widget.openUrl ?? Sms.instance.openLink)(url));
 
@@ -211,7 +211,7 @@ class _StardustGuideState extends State<StardustGuide> {
         ? 'Your Uplink wallet {address} is linked.'.tf({'address': short})
         : 'Link your Uplink wallet {address} to your account. Stardust is only ever withdrawn to the wallet linked to it.'.tf({'address': short});
     return [
-      _step(t, 1, 'You already have a wallet'.t, 'Uplink made one from your account, on Monad\'s test network. Nothing to install, no extra words to keep.'.t),
+      _step(t, 1, 'You already have a wallet'.t, StardustChain.mainnet ? 'Your Uplink wallet holds Stardust on Monad Mainnet.'.t : 'Uplink made one from your account, on Monad\'s test network. Nothing to install, no extra words to keep.'.t),
       _boned(!_walletRead && _said == null, _step(t, 2, 'Link it'.t, _said ?? linkWords, key: const ValueKey('guide-step-link'))),
       // Stardust v2, where the chain is the only ledger: what is earned goes to the wallet by itself.
       if (_v2)

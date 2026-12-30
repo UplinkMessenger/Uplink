@@ -15,7 +15,7 @@ import '../wallet/chains.dart';
 abstract final class NameChain {
   /// No test asks a chain, but those that say so.
   @visibleForTesting
-  static bool isOn = true;
+  static bool isOn = false;
 
   static String? get contract => isOn ? core.moneyContracts().names : null;
   static WalletChain get chain => OwnChain.chain;

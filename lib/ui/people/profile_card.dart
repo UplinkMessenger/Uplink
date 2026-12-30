@@ -49,7 +49,6 @@ import '../shell/shell.dart';
 import 'special_badges.dart';
 import 'username_friends.dart' show acceptRequest;
 import 'identity_ui.dart' show theirDidWords, didWords;
-import 'name_on_monad.dart' show NameOnMonadPill;
 import 'own_links_ui.dart';
 import '../chat/picture_overlay.dart' show pictureEnding, showPictureOverlay;
 import 'vouches_ui.dart';
@@ -844,11 +843,6 @@ class _ProfileCardState extends State<_ProfileCard> {
             ),
           ],
           if (graphite) details,
-          // Their username backed on Monad, held by this very account there (name_on_monad.dart): a
-          // pill that opens the transaction on the explorer. On Uplink only; nothing where it isn't there. Last, as the
-          // answer comes late and would push down whatever stood under it.
-          if (who.network == null && g != null && g.username.isNotEmpty)
-            Align(alignment: AlignmentDirectional.centerStart, child: NameOnMonadPill(username: g.username, id: g.me ? (Net.instance.id ?? '') : g.id)),
         ]),
       ),
     ]);

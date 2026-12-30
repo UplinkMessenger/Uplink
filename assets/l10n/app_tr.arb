@@ -5084,5 +5084,21 @@
   "waaec1bd6": "Ana ağ adresiniz",
   "wc97ca160": "Bakiyeyi yenile",
   "wcc8d9b18": "Cüzdanda devam et",
-  "wad17fa26": "MetaMask’i aç"
+  "wad17fa26": "MetaMask’i aç",
+  "we23de6f5": "Lansman bonusu",
+  "w62e0020f": "Talep et",
+  "w70e47510": "5.000 Stardust talep et",
+  "w69eb677b": "Talep etmek için Uplink cüzdanını bağla.",
+  "wf1770736": "Talep etmek için Uplink hesabına giriş yap.",
+  "w08790441": "Bağlı cüzdanına ödendi.",
+  "w09495066": "1.000 lansman bonusunun tamamı talep edildi.",
+  "w342b1528": "5.000 Stardust",
+  "w0459da5e": "Bonusu almak için profilinizde telefon numaranızı doğrulayın.",
+  "w4ad1975f": "{date} tarihine kadar kilitli. Doğrulanmış numaranızı ve bağlı cüzdanınızı koruyun.",
+  "w543f28bb": "Hesap, numara ve cüzdan başına yalnızca bir bonus alınabilir.",
+  "w84d64911": "Talebiniz kontrol edilemedi. Yeniden deneyin.",
+  "wb97ca401": "Talebiniz kaydedildi ve kurtarma incelemesi için bekletiliyor.",
+  "we01507a6": "Uplink cüzdanınız Stardust’ı Monad ana ağında tutar.",
+  "wf1af1d14": "Koşulları karşılayan ilk 1.000 hesap için ücretsiz. 90 gün kilitli kalır. Numara veya cüzdan değişirse talebiniz bekletilir.",
+  "wf6467b25": "Bağlı cüzdanınıza ödeme bekleniyor."
 }

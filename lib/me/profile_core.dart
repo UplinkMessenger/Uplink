@@ -202,6 +202,7 @@ class _ProfileCore {
           final what = (jsonDecode(task.value) as Map).cast<String, Object?>();
           said = me._standIn && what['dir'] == 'state' ? me._standInState : jsonEncode(await ask(what));
         case 'sign':
+          if (NameChain.contract == null) break;
           final signature = await me.nameSigner?.sign(base64Decode(task.value));
           if (signature != null) said = base64Encode(signature);
         case 'rpc':
@@ -238,6 +239,7 @@ class _ProfileCore {
   }
 
   Future<void> checkChain() async {
+    if (NameChain.contract == null) return;
     if (me._standIn) await _standInDirectory();
     await send(engine.profileChain);
   }

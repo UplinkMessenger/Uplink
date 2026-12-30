@@ -17,7 +17,6 @@ import '../circles/circle_picture.dart' show pickProfilePicture;
 import '../dialup/bevel.dart' show isBevelChrome;
 import 'add_me.dart';
 import 'identity_ui.dart';
-import 'name_on_monad.dart' show OwnNameOnMonadRow;
 import 'own_links_ui.dart';
 import 'vouches_ui.dart';
 import '../common/common.dart';
@@ -369,9 +368,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           usernameRow(context, suggestion: _suggestion),
                           if (me.linkedNames.isNotEmpty) displayUsernameRow(context),
                           collectibleNamesRow(context),
-                          // Usernames as records on Monad (lib/me/name_chain.dart): where this one stands there.
-                          // With Monad's mark, and once it is there the transaction on the explorer (name_on_monad.dart).
-                          if (me.ownChain != null) OwnNameOnMonadRow(state: me.ownChain!, username: me.username!),
                         ],
                       ),
                       SizedBox(height: t.space(6)),

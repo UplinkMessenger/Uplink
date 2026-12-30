@@ -17,6 +17,9 @@ import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../me/chain_stardust.dart';
 import '../../stardust/stardust_v2.dart';
+import '../../stardust/stardust_chain.dart';
+import '../../stardust/stardust_here.dart';
+import 'stardust_launch.dart';
 import '../network/network.dart' show dayWords;
 import '../people/souls.dart' show soulsCount, stardustGold;
 
@@ -125,6 +128,11 @@ class _ChainStardustCardState extends State<ChainStardustCard> {
         if (c.spending > 0) line(const ValueKey('souls-chain-spending'), Lucide.arrowUpToLine, '{n} being spent'.tf({'n': soulsCount(c.spending)})),
         if (c.heldN > 0 && until != null)
           line(const ValueKey('souls-chain-held'), Lucide.hourglass, '{n} earned, held until {date}'.tf({'n': soulsCount(c.heldN), 'date': dayWords(until.millisecondsSinceEpoch)})),
+        if (StardustHere.spends && StardustChain.mainnet && c.chain == StardustChain.chain.id &&
+            c.token.toLowerCase() == StardustChain.token.toLowerCase()) ...[
+          SizedBox(height: t.space(3)),
+          StardustLaunchCard(key: ValueKey((_v2.api.me, c.wallet, _v2)), load: _v2.launchBonus),
+        ],
         if (other) line(const ValueKey('souls-chain-other'), Lucide.circleAlert, 'Another wallet is linked to your account, so Stardust can\'t be spent from here.'.t, color: t.danger),
         if (_said != null) line(const ValueKey('souls-chain-said'), Lucide.circleAlert, _said!, color: t.danger),
         if (canLink) ...[

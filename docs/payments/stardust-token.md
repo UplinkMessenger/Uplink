@@ -1,5 +1,7 @@
 # Stardust as a token
 
+See [Stardust on Monad mainnet](stardust-mainnet.md) for the staged migration, launch claims, existing Safe and approval gates. The testnet history follows.
+
 The design for letting Stardust, Uplink's points, leave the app as a token on a chain and come back, without making
 the ways Stardust is earned worth farming. Written 8 December 2026. **On Monad's testnet only**: the contracts are
 compiled and tested (Foundry, 43 tests) and reviewed in-house (section 6.1), not audited, and deployed on the testnet

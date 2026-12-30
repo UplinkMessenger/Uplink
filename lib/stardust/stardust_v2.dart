@@ -248,6 +248,10 @@ class StardustV2 extends ChangeNotifier {
     return hold;
   }
 
+  /// Only an explicit tap can reserve a bonus. The relay reads the authenticated identity.
+  Future<Map<String, dynamic>> launchBonus(bool claim) async =>
+      jsonDecode(await ask<String>((it, number) => it.stardustLaunch(number, claim))) as Map<String, dynamic>;
+
   /// All that the relay says of the account's Stardust, its badges and what it owns, as the souls message says it.
   Future<Map<String, dynamic>> account() async => jsonDecode(await ask((it, number) => it.stardustAccount(number))) as Map<String, dynamic>;
 

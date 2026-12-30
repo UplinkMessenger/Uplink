@@ -67,6 +67,7 @@ import 'wallet_icons.dart';
 import 'wallet_request.dart';
 import 'wallet_screen.dart';
 import '../people/username_payment.dart' show MainnetFunds;
+import '../../stardust/stardust_chain.dart';
 import '../people/collectible_names.dart' show collectibleNamesRow;
 import '../motion/motion.dart';
 
@@ -147,12 +148,13 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   /// The network Deposit shows the address of, where the wallet has more than one.
   WalletChain? _depositOn;
-  bool _liveNetwork = false;
+  late bool _liveNetwork = widget.place == WalletPlace.stardust && StardustChain.mainnet;
   bool get _canToggle => !StoreBuild.on && wallet.loaded && wallet.usingOwn && wallet.own != null;
   bool get _mainnet => _canToggle && _liveNetwork;
-  static const _livePlaces = [WalletPlace.overview, WalletPlace.balances, WalletPlace.deposit, WalletPlace.activity];
+  static final _livePlaces = [if (StardustChain.mainnet) WalletPlace.stardust, WalletPlace.overview, WalletPlace.balances, WalletPlace.deposit, WalletPlace.activity];
 
-  Iterable<WalletPlace> get _visiblePlaces => _mainnet ? _livePlaces : WalletPlace.values;
+  bool get _showStardust => !_canToggle || _mainnet == StardustChain.mainnet;
+  Iterable<WalletPlace> get _visiblePlaces => _mainnet ? _livePlaces : WalletPlace.values.where((p) => p != WalletPlace.stardust || _showStardust);
 
   void _chooseNetwork(String network) {
     final main = network == 'main';
@@ -164,7 +166,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       _outAmount.clear();
       _outTo.clear();
       clearBalances();
-      if (main && !_livePlaces.contains(_place)) _place = WalletPlace.overview;
+      if (!_visiblePlaces.contains(_place)) _place = WalletPlace.overview;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
@@ -238,7 +240,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   /// Stardust moved in and out of the app as a token: the Uplink wallet's, where the token is and Stardust v2 is not (in
   /// v2 the chain is the only ledger, so it is in the wallet already), and off an iPhone (StardustHere).
-  bool get _movesStardust => !_mainnet && _display.moves;
+  bool get _movesStardust => !StardustChain.mainnet && !_mainnet && _display.moves;
 
   // ---- The page's pieces ----
 
@@ -667,6 +669,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final address = wallet.own!.address;
     final chain = WalletChain.monad;
     if (_place == WalletPlace.deposit) return _deposit(t);
+    if (_place == WalletPlace.stardust && StardustChain.mainnet) return _stardust(t);
     final history = _rowTile(t, key: const ValueKey('wallet-mainnet-history'),
       icon: WalletIcons.history, hue: WalletHues.activity, label: 'View on MonadScan'.t,
       hint: chain.name,
@@ -674,6 +677,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     if (_place == WalletPlace.activity) return [history];
     return [
       MainnetFunds(key: ValueKey(address), address: address),
+      if (StardustChain.mainnet) ...[_gap, _stardustTile(t)],
       _gap,
       _rowTile(t, key: const ValueKey('wallet-mainnet-deposit'), icon: WalletIcons.deposit,
         hue: WalletHues.deposit, label: 'Deposit'.t, hint: 'Receive MON on Monad Mainnet.'.t, onPressed: () => choose(WalletPlace.deposit)),
@@ -821,7 +825,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           hue: WalletHues.wallet,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _cardHead(t, WalletIcons.coins, WalletHues.wallet, 'Your coins'.t, end: _test ? _badge(t, Lucide.flaskConical, 'Test network'.t, WalletHues.activity) : null),
-            _grid(t, [for (final c in _chains) for (final a in _coinsOn(c)) _coinTile(t, a), _stardustTile(t)], least: 168, most: 4),
+            _grid(t, [for (final c in _chains) for (final a in _coinsOn(c)) _coinTile(t, a), if (_showStardust) _stardustTile(t)], least: 168, most: 4),
           ]),
         ),
         _gap,

@@ -1,5 +1,7 @@
 # Usernames as on-chain records
 
+Historical design. The [Stardust mainnet preparation](stardust-mainnet.md) retires the testnet proof display and publisher in favor of the premium username registry. It does not transfer or change any username.
+
 A design (2026-12-10), agreed the same day (see Decided). Matt: "work on Usernames as on-chain records. Anyone could look up a username's
 owner without trusting the relay." **Live on Monad's testnet since 10 December 2026** ([the record](https://github.com/UplinkMessenger/contracts/blob/main/deployments/monad-testnet.json), `names`), and
 in the app since 0.13.58. Ticket: Uplink Feedback & Bugs, https://app.notion.com/p/4322ecf7f3ac81b4aaebeb12ab60aee5.

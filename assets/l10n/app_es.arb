@@ -5084,5 +5084,21 @@
   "waaec1bd6": "Tu dirección en la red principal",
   "wc97ca160": "Actualizar saldo",
   "wcc8d9b18": "Continuar en la billetera",
-  "wad17fa26": "Abrir MetaMask"
+  "wad17fa26": "Abrir MetaMask",
+  "we23de6f5": "Bono de lanzamiento",
+  "w62e0020f": "Reclamar",
+  "w70e47510": "Reclamar 5.000 Stardust",
+  "w69eb677b": "Vincula tu cartera de Uplink para reclamar el bono.",
+  "wf1770736": "Inicia sesión en Uplink para reclamar el bono.",
+  "w08790441": "Se ha abonado en tu cartera vinculada.",
+  "w09495066": "Ya se han reclamado los 1.000 bonos de lanzamiento.",
+  "w342b1528": "5.000 Stardust",
+  "w0459da5e": "Verifica un número de teléfono en tu perfil para reclamar el bono.",
+  "w4ad1975f": "Bloqueado hasta el {date}. Conserva tu número verificado y tu cartera vinculada.",
+  "w543f28bb": "Solo se admite un bono por cuenta, número y cartera.",
+  "w84d64911": "No se pudo comprobar tu solicitud. Inténtalo de nuevo.",
+  "wb97ca401": "Solicitud guardada y en pausa hasta que se revise la recuperación.",
+  "we01507a6": "Tu cartera de Uplink guarda Stardust en la red principal de Monad.",
+  "wf1af1d14": "Gratis para las primeras 1.000 cuentas que cumplan los requisitos. Se bloquea 90 días. Cambiar de número o cartera pone la solicitud en pausa.",
+  "wf6467b25": "Pago pendiente a tu cartera vinculada."
 }

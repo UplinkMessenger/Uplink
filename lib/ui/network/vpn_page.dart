@@ -25,7 +25,8 @@ import '../../souls/souls_send.dart' show soulsWords;
 import '../../stardust/stardust_here.dart';
 import '../../vpn/vpn.dart';
 import '../../desktop/ui/qr.dart';
-import '../../wallet/chains.dart' show OwnChain, WalletChain, shortAddress;
+import '../../wallet/chains.dart' show shortAddress;
+import '../../stardust/stardust_chain.dart';
 import '../../wallet/wallet.dart' show Wallet;
 import '../common/common.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
@@ -274,7 +275,7 @@ class _VpnWalletState extends State<_VpnWallet> {
     final ownAddress = own ? w.own?.address : null;
     final uri = page.showCode ? w.connectUri : null;
     final problem = page.showCode ? w.connectProblem : null;
-    final test = OwnChain.chain == WalletChain.monadTestnet;
+    final test = !StardustChain.mainnet;
     final corners = isBevelChrome(t) ? 0.0 : 14.0;
     return PaneSection(
       title: 'Signed by',
