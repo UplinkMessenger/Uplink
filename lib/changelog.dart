@@ -25,6 +25,12 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('1.0.2', '2026-12-29', [
+    'Wallet keeps its sidebar in view on every page, with a compact icon rail on phones.',
+    'See your portfolio chart, individual asset trends and a balance ledger. Reopen a recent chart while the latest figures load.',
+    'Receive shows your account alongside its address and QR code. Send and Withdraw bring recent contacts and addresses closer.',
+    'Activity groups changes in sampled balances by day. Stardust, usernames and settings have their own groups.',
+  ]),
   ReleaseNotes('1.0.1', '2026-12-29', [
     'Contacts now sits below your circles with Wallet and Connect, even when Connect is hidden.',
     'Read indicators now line up under your message. The time stays beside your name.',

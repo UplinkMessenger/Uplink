@@ -1,6 +1,5 @@
-/// The wallet's own page, the whole window's. The
-/// chooser opens a full-width portfolio. Detail pages keep the navigation
-/// sidebar on desktop and show it as chips below [WalletHome.sidebarAt].
+/// Wallet pages share a sidebar. Narrow windows keep its icons beside the
+/// active page, including the portfolio and username list.
 ///
 /// Drawn as the chat's wallet drawer is (lib/ui/wallet/wallet_panel.dart): cards on the page's ground, a coloured disc
 /// for each thing (lib/ui/wallet/wallet_icons.dart has the pictures the app's set had none of), coins by their own
@@ -51,7 +50,6 @@ import '../settings/feedback_screen.dart' show FeedbackButton;
 import '../market/market_forms.dart' show openSettingsMe;
 import '../shell/nav_bar.dart' show HoverTip;
 import '../people/referral_page.dart';
-import '../settings/settings.dart' show SettingsSectionRow;
 import '../shell/shell.dart' show AppShell;
 import '../shop/shop_page.dart';
 import '../people/souls.dart' show LockedSoulsCard, SoulFlame, SoulsWay, soulsCount, stardustGold;
@@ -68,6 +66,9 @@ import 'wallet_icons.dart';
 import 'wallet_request.dart';
 import 'wallet_screen.dart';
 import 'wallet_portfolio.dart';
+import 'wallet_history_chart.dart';
+import 'wallet_timeline.dart';
+import 'wallet_recents.dart';
 import '../../wallet/ledger_wallet.dart';
 import '../../wallet/own_wallet.dart' show OwnSendQuote;
 import '../people/collectible_names.dart' show collectibleNamesRow;
@@ -80,10 +81,11 @@ export '../../kit/wallet_hues.dart';
 enum WalletPlace {
   overview(label: 'Overview', icon: WalletIcons.overview),
   balances(label: 'Balances', icon: WalletIcons.chartPie),
-  deposit(label: 'Deposit', icon: WalletIcons.trayDown),
+  deposit(label: 'Receive', icon: WalletIcons.trayDown),
+  send(label: 'Send', icon: WalletIcons.arrowsLeftRight),
   withdraw(label: 'Withdraw', icon: WalletIcons.trayUp),
-  send(label: 'Send and request', icon: WalletIcons.arrowsLeftRight),
   stardust(label: 'Stardust', icon: Lucide.sparkles),
+  usernames(label: 'Usernames', icon: Lucide.atSign),
   activity(label: 'Activity', icon: WalletIcons.history),
   settings(label: 'Settings', icon: LucideMore.settings);
 
@@ -103,6 +105,7 @@ enum WalletPlace {
         withdraw => WalletHues.withdraw,
         send => WalletHues.send,
         stardust => stardustGold(t),
+        usernames => WalletHues.send,
         activity => WalletHues.activity,
         settings => t.color('app-ink-2'),
       };
@@ -127,7 +130,7 @@ class WalletHome extends StatefulWidget implements UsagePage {
   /// Opens an explorer's page; the browser unless a test says.
   final OpenUrl? open;
 
-  /// How wide the page must be for its sidebar beside the place; narrower, the places are chips over it.
+  /// Below this width the sidebar collapses to icons.
   static const sidebarAt = 720.0;
 
   /// What usage events call this page (lib/analytics).
@@ -143,6 +146,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   Wallet get wallet => widget.wallet ?? Wallet.instance;
 
   late WalletPlace _place = widget.place;
+  bool _startBulk = false;
 
   /// The place shown.
   WalletPlace get place => _place;
@@ -162,6 +166,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     WalletPlace.deposit,
     WalletPlace.send,
     WalletPlace.withdraw,
+    WalletPlace.usernames,
     WalletPlace.activity,
   ];
 
@@ -171,9 +176,11 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       ? 'Send'.t
       : p.label.t;
 
-  Iterable<WalletPlace> get _visiblePlaces => widget.ledger != null ? _livePlaces : WalletPlace.values;
+  Iterable<WalletPlace> get _visiblePlaces => widget.ledger != null ? _livePlaces : WalletPlace.values.where((p)=>p!=WalletPlace.usernames || !StoreBuild.on && _firstAddress!=null);
 
   final _scroll = ScrollController();
+  final _timeline = WalletTimeline();
+  WalletRecents? _recent;
 
   /// Withdraw's form, coins to an address pasted in: what is sent, where to and how much; and the last transfer that went,
   /// for its explorer link.
@@ -206,16 +213,33 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed &&
+        mounted &&
+        !sending &&
+        const {WalletPlace.overview, WalletPlace.balances, WalletPlace.activity}.contains(_place)) {
+      // Re-entering the page asks the timeline for the current range. It
+      // coalesces reads, including short trips to another app.
+      setState(clearBalances);
+    }
+  }
+
   /// Shows [p] in the main area, from its head.
-  void choose(WalletPlace p) {
+  void choose(WalletPlace p,{bool bulk=false}) {
     if (p == _place || !_visiblePlaces.contains(p)) return;
     _pasteRevision++;
-    setState(() => _place = p);
+    setState(() {
+      _place = p;
+      _startBulk = p == WalletPlace.usernames && bulk;
+    });
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   void _readAgain() {
     if (widget.ledger == null) Me.instance.askSouls();
+    _timeline.clear();
     setState(clearBalances);
   }
 
@@ -365,7 +389,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         child: Text(shortAddress(address), maxLines: 1, style: pageText(t, size ?? t.fontSize('xs'), color: t.color('app-ink-3'), mono: true)),
       );
 
-  // ---- The sidebar, and the chips in its place on a phone ----
+  // ---- The sidebar and compact rail ----
 
   /// The friends coins can be sent to: friends by username, on Uplink's own network, as a chat's wallet is offered with.
   List<Buddy> get _friends => Sms.ownNetwork ? [for (final b in Buddies.instance.shownFriends) if (b.state == 'yes') b] : const [];
@@ -478,15 +502,6 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final shown = p == _place;
     final hue = p.hue(t);
     final count = _count(p);
-    if (settingsDesktop(t)) {
-      return SettingsSectionRow(
-        key: ValueKey('wallet-home-place-${p.name}'),
-        flat: true, chevron: false, selected: shown,
-        label: _placeName(p), icon: p.mark(17), accent: hue,
-        hue: 'graphite', summary: null, index: p.index, badge: count,
-        onPress: () => choose(p),
-      );
-    }
     return Padding(
       padding: EdgeInsets.only(top: t.space(1)),
       child: GlacierPressable(
@@ -543,46 +558,30 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         }),
       );
 
-  /// The places as a row of chips over the main area, where there is no room for the sidebar.
-  Widget _chips(Tokens t) => SizedBox(
-        height: t.space(10) + t.space(2),
-        child: TravelScope(axis: Axis.horizontal, child: ListView(
-          key: const ValueKey('wallet-home-chips'),
-          scrollDirection: Axis.horizontal,
-          padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), t.space(2)),
-          children: [
-            for (final p in _visiblePlaces)
-              Padding(
-                padding: EdgeInsetsDirectional.only(end: t.space(2)),
-                child: GlacierPressable(
-                  key: ValueKey('wallet-home-chip-${p.name}'),
-                  onPressed: () => choose(p),
-                  semanticLabel: _placeName(p),
-                  builder: (context, state) {
-                    final shown = p == _place, hue = p.hue(t);
-                    final round = isBevelChrome(t) ? 0.0 : 999.0;
-                    return TravelMark(on: shown, color: hue.withValues(alpha: 0.16), border: hue.withValues(alpha: 0.55), radius: round, child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: t.space(3)),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: shown ? null : t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
-                        borderRadius: BorderRadius.circular(round),
-                        border: Border.all(color: shown ? const Color(0x00000000) : t.color('app-rule')),
-                      ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        p.mark(15, color: hue),
-                        SizedBox(width: t.space(2) - 2),
-                        Text(_placeName(p), style: pageText(t, t.fontSize('sm'), weight: shown ? 'semibold' : 'medium', color: t.color(shown ? 'app-ink' : 'app-ink-2'))),
-                      ]),
-                    ));
-                  },
-                ),
-              ),
-          ],
-        )),
-      );
+  /// Keep destinations visible in an icon rail on smaller screens.
+  Widget _compactSidebar(Tokens t, double bottom) => ColoredBox(
+    key:const ValueKey('wallet-home-compact-side'),
+    color:t.color('app-paper-2'),
+    child:TravelScope(child:ListView(
+      padding:EdgeInsets.fromLTRB(3,8,3,bottom+12),
+      children:[
+       for(final p in _visiblePlaces)
+         Padding(padding:const EdgeInsets.symmetric(vertical:2),child:HoverTip(
+           message:_placeName(p),child:Semantics(selected:p==_place,child:GlacierPressable(
+            key:ValueKey('wallet-home-place-${p.name}'),
+            semanticLabel:_placeName(p),
+            onPressed:()=>choose(p),
+            builder:(context,state)=>GlacierFocusRing(
+             visible:state.focused,radius:13,
+             child:TravelMark(on:p==_place,radius:13,color:p.hue(t).withValues(alpha:.17),
+              child:SizedBox(height:44,child:Center(child:p.mark(20,color:p.hue(t))))),
+            )
+           )),
+         )),
+      ],
+    )),
+  );
 
-  /// The place's head: its disc, and its name large.
   Widget _placeHead(Tokens t, WalletPlace p, {required bool wide}) => Padding(
     padding: EdgeInsets.only(bottom: t.space(5)),
     child: Row(
@@ -643,50 +642,23 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           builder: (context, box) {
             final overview = _place == WalletPlace.overview;
             final wide = box.maxWidth >= WalletHome.sidebarAt;
-            if (overview) {
-              final side = ((box.maxWidth - 1120) / 2).clamp(wide ? 32.0 : 16.0, double.infinity);
-              return ListView(
-                key: const ValueKey('wallet-home-main'),
-                controller: _scroll,
-                padding: EdgeInsets.fromLTRB(side, wide ? 28 : 16, side, t.space(8) + bottom),
-                children: [
-                  _portfolioTitle(t, wide),
-
-                  ..._body(t),
-                ],
-              );
-            }
-            final room = wide ? box.maxWidth - _sideWidth(box.maxWidth) - 1 : box.maxWidth;
-            final gutter = wide
-                ? settingsDesktop(t)
-                      ? settingsInset(t)
-                      : t.space(6)
-                : t.space(4);
-            final side = room > 880 + 2 * gutter ? (room - 880) / 2 : gutter;
-            final main = ListView(
-              key: const ValueKey('wallet-home-main'),
-              controller: _scroll,
-              padding: EdgeInsetsDirectional.fromSTEB(side, wide && settingsDesktop(t) ? 24 : t.space(wide ? 6 : 4), side, t.space(8) + bottom),
-              children: [
-                _placeHead(t, _place, wide: wide),
-
+            final railWidth=wide?_sideWidth(box.maxWidth):box.maxWidth<410?48.0:56.0;
+            final room=box.maxWidth-railWidth-1;
+            final full=overview?1120.0:880.0;
+            final side=((room-full)/2).clamp(wide?24.0:room<340?10.0:16.0,double.infinity);
+            final main=ListView(
+              key:const ValueKey('wallet-home-main'),
+              controller:_scroll,
+              padding:EdgeInsetsDirectional.fromSTEB(side,wide?24:14,side,t.space(8)+bottom),
+              children:[
+                if(overview)_portfolioTitle(t,wide) else _placeHead(t,_place,wide:wide),
                 ..._body(t),
               ],
             );
-            if (!wide) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _chips(t),
-                  Container(height: t.len('glacier-hairline'), color: t.color('app-rule')),
-                  Expanded(child: main),
-                ],
-              );
-            }
             return Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(width: _sideWidth(box.maxWidth), child: _sidebar(t, bottom)),
+                SizedBox(width:railWidth,child:wide?_sidebar(t,bottom):_compactSidebar(t,bottom)),
                 Container(width: t.len('glacier-hairline'), color: t.color('app-rule')),
                 Expanded(child: main),
               ],
@@ -704,7 +676,9 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final address = _liveAddress!;
     final chain = WalletChain.monad;
     if (_place == WalletPlace.deposit) return _deposit(t);
-    if (_place == WalletPlace.send || widget.ledger != null && _place == WalletPlace.withdraw) return [_sendOut(t)];
+    if (_place == WalletPlace.send || widget.ledger != null && _place == WalletPlace.withdraw) {
+      return [_transferPane(t)];
+    }
     final history = _rowTile(
       t,
       key: const ValueKey('wallet-mainnet-history'),
@@ -714,12 +688,15 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       hint: chain.name,
       onPressed: () => _go(chain.addressPage(address)),
     );
-    if (_place == WalletPlace.activity) return [history];
+    if (_place == WalletPlace.activity) return [_dailyDigest(t), _gap, history];
     if (_place == WalletPlace.balances) return [..._balances(t), history];
     return _overview(t);
   }
 
   List<Widget> _body(Tokens t) {
+    if (_place == WalletPlace.usernames && _visiblePlaces.contains(_place)) {
+      return [WalletUsernames(key:ValueKey(_firstAddress),ledger:widget.ledger,pane:true,bulk:_startBulk)];
+    }
     if (_mainnet && (widget.ledger != null || _place == WalletPlace.send || _place == WalletPlace.overview)) return _mainnetBody(t);
     if (_place == WalletPlace.settings) return [WalletScreen(pane: true, wallet: widget.wallet, open: widget.open)];
     if (_place == WalletPlace.stardust) return _stardust(t);
@@ -731,8 +708,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       WalletPlace.balances => _balances(t),
       WalletPlace.deposit => _deposit(t),
       WalletPlace.withdraw => _withdraw(t),
-      WalletPlace.send => _send(t),
-      WalletPlace.activity => _activity(t),
+      WalletPlace.send => [_transferPane(t)],
+      WalletPlace.activity => [_dailyDigest(t),_gap,..._activity(t)],
       _ => const [],
     };
   }
@@ -784,14 +761,28 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   Widget get _gap => SizedBox(height: context.tokens.space(4));
 
-  Widget _assetRow(Tokens t, WalletAsset a) => SettingRow(
+  Widget _assetRow(Tokens t, WalletAsset a, WalletSeries? history) => SettingRow(
     key: ValueKey('wallet-home-coin-${a.id}'),
     icon: CoinIcon(a, size: 34),
     label: a.symbol,
-    hint: Text(_mainnet ? 'Monad Mainnet'.t : a.chain.name),
+    hint: _trend(t,a,history, Text(_mainnet ? 'Monad Mainnet'.t : a.chain.name)),
     value: _private ? const Text('••••') : _holding(t, a, size: 18, symbol: false),
     onPress: () => choose(WalletPlace.balances),
   );
+
+  Widget? _trend(Tokens t,WalletAsset asset,WalletSeries? data,Widget? alternative) {
+    final linked=Me.instance.chain?.wallet;
+    if(asset==WalletAsset.stardust&&linked!=null&&linked.toLowerCase()!=_firstAddress?.toLowerCase())return alternative;
+    final values=data?.balances(asset);
+    if(values==null || _private)return alternative;
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      if(asset==WalletAsset.stardust && alternative!=null)alternative,
+      LayoutBuilder(builder:(_,box)=>Row(children:[
+        if(box.maxWidth>67)...[Expanded(child:WalletSpark(values,asset:asset)),const SizedBox(width:5)],
+        Flexible(child:Text(walletPercent(values),maxLines:1,overflow:TextOverflow.ellipsis,textDirection:TextDirection.ltr,style:pageText(t,12,color:values.last==values.first?t.color('app-ink-2'):values.last>values.first?WalletHues.deposit:WalletHues.withdraw))),
+      ])),
+    ]);
+  }
 
   Widget _portfolioTitle(Tokens t, bool wide) {
     final ledger = widget.ledger;
@@ -881,6 +872,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     return [
       WalletPortfolio(
         address: _firstAddress,
+        timeline:_timeline,
         asset: native,
         hidden: _private,
         hide: () => setState(() => _private = !_private),
@@ -901,16 +893,16 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
             ),
           launchOffer(onView: () => choose(WalletPlace.stardust)),
         ]) : null,
-        assets: PaneSection(
+        assets: (history)=>PaneSection(
           children: [
-            for (final a in assets) _assetRow(t, a),
+            for (final a in assets) _assetRow(t, a,history),
             if (widget.ledger == null)
               SettingRow(
                 key: const ValueKey('wallet-home-stardust'),
                 icon: SoulFlame(size: 28, twinkleOn: _stardustAmount),
                 label: 'Stardust',
-                hint: _private ? null : _unlinked ? Text('No wallet is linked to your account yet.'.t)
-                    : _locked == 0 ? null : Text('{n} stardust locked'.tf({'n': soulsCount(_locked)})),
+                hint: _private ? null : _trend(t,WalletAsset.stardust,history,_unlinked ? Text('No wallet is linked to your account yet.'.t)
+                    : _locked == 0 ? null : Text('{n} stardust locked'.tf({'n': soulsCount(_locked)}))),
                 value: _private
                     ? const Text('••••')
                     : _figure(t, _stardustCount, '', size: 18, key: const ValueKey('wallet-home-stardust-n'), ink: stardustGold(t)),
@@ -933,14 +925,14 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                 key: const ValueKey('wallet-usernames'),
                 label: 'My usernames',
                 icon: const AppIcon(Lucide.atSign, size: 20),
-                onPress: () => push<void>(context, (_) => WalletUsernames(ledger: widget.ledger)),
+                onPress: () => choose(WalletPlace.usernames),
               ),
               collectibleNamesRow(context, ledger: widget.ledger),
               SettingRow(
                 key: const ValueKey('wallet-bulk-register'),
                 label: 'Register multiple usernames',
                 icon: const AppIcon(Lucide.plus, size: 20),
-                onPress: () => push<void>(context, (_) => WalletUsernames(ledger: widget.ledger, bulk: true)),
+                onPress: () => choose(WalletPlace.usernames,bulk:true),
               ),
             ]),
           if (widget.ledger == null && hasCirclePasses) const MyAccessLink(),
@@ -974,37 +966,100 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     ];
   }
 
-  /// Balances: each network's coins, in rows, each number large.
   List<Widget> _balances(Tokens t) => [
-        for (final c in hardwareAddress != null ? [WalletChain.monad] : wallet.chains)
-          if ((hardwareAddress ?? wallet.addressOn(c)) case final address?) ...[
-            _card(
-              t,
-              key: ValueKey('wallet-home-balances-${c.id}'),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                _cardHead(t, WalletIcons.chartPie, WalletHues.balances, c.name, lead: NetworkIcon(c, size: 32), end: _short(t, address)),
-                for (final (i, a) in _coinsOn(c).indexed) ...[
-                  if (i > 0) Container(height: t.len('glacier-hairline'), margin: EdgeInsets.symmetric(vertical: t.space(2)), color: t.color('app-rule')),
-                  Row(key: ValueKey('wallet-home-balance-${a.id}'), children: [
-                    CoinIcon(a, size: 40),
-                    SizedBox(width: t.space(3)),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(a.symbol, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
-                        Text('${a.name} · ${c.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                      ]),
-                    ),
-                    SizedBox(width: t.space(3)),
-                    Flexible(child: Align(alignment: AlignmentDirectional.centerEnd, child: _holding(t, a, size: t.fontSize('xl')))),
-                  ]),
-                ],
-              ]),
-            ),
-            _gap,
-          ],
-      ];
+    for(final c in hardwareAddress!=null?[WalletChain.monad]:wallet.chains)
+      if((hardwareAddress??wallet.addressOn(c)) case final address?) ...[
+        HistoryView(_private?null:_timeline.at(address),builder:(history,loading,stale)=>_card(
+          t,key:ValueKey('wallet-home-balances-${c.id}'),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+           _cardHead(t,WalletIcons.chartPie,WalletHues.balances,c.name,lead:NetworkIcon(c,size:30),end:_round(t,
+             key:const ValueKey('wallet-balance-refresh'),icon:Lucide.refreshCw,hue:t.color('app-ink-2'),label:'Refresh balance'.t,onPressed:_readAgain)),
+           _short(t,address),
+           const SizedBox(height:15),
+           _balanceLedger(t,c,history),
+           if(history!=null)...[const SizedBox(height:12), Text(walletReadingLabel(history,loading,stale),style:pageText(t,12,color:t.color('app-ink-2')))],
+          ]))),
+       _gap,
+      ]
+  ];
 
-  /// A wide tile to press: its disc, its name and a line under it, and the mark of a page that opens.
+  Widget _balanceLedger(Tokens t, WalletChain chain,WalletSeries? history) {
+    final assets=[..._coinsOn(chain),if(widget.ledger==null&&wallet.usingOwn) WalletAsset.stardust];
+    final hint=pageText(t,12,color:t.color('app-ink-2'));
+    final range=switch(_timeline.period){3600=>'1H',86400=>'1D',2592000=>'1M',_=>'1W'};
+    return LayoutBuilder(builder:(_,box){
+      final tight=box.maxWidth<410;
+      return Column(children:[
+       Row(children:[
+         Expanded(flex:4,child:Text('Asset'.t,style:hint)),
+         if(!tight)Expanded(flex:4,child:Text("${'Change'.t} · $range",style:hint)),
+         Expanded(flex:4,child:Text('Balance'.t,style:hint,textAlign:TextAlign.end)),
+       ]),
+       const SizedBox(height:12),
+       for(final (i,a) in assets.indexed)...[
+         if(i!=0)_rule(t),
+         Builder(builder:(_){
+          final points=history?.balances(a);
+          return Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Row(
+           key:ValueKey('wallet-home-balance-${a.id}'),children:[
+             Expanded(flex:4,child:Row(children:[
+              CoinIcon(a,size:tight?25:34),
+              SizedBox(width:tight?6:12),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                FittedBox(fit:BoxFit.scaleDown,child:Text(a.symbol,style:pageText(t,15,weight:'semibold'))),
+                if(!tight)Text(a.name,style:hint,maxLines:1,overflow:TextOverflow.ellipsis),
+                if(tight&&points!=null) Text('${walletPercent(points)} · $range',style:hint,maxLines:1,overflow:TextOverflow.ellipsis),
+              ])),
+             ])),
+             if(!tight)Expanded(flex:4,child:points==null?Text(_private?'••••':'—',style:hint):Row(children:[
+              Flexible(child:WalletSpark(points,asset:a)), const SizedBox(width:5),
+              Flexible(child:Text(walletPercent(points),textDirection:TextDirection.ltr,style:pageText(t,13,color:points.first==points.last?t.color('app-ink-2'):points.first<points.last?WalletHues.deposit:WalletHues.withdraw),overflow:TextOverflow.ellipsis)),
+             ])),
+             Expanded(flex:4,child:Align(alignment:AlignmentDirectional.centerEnd,child:_private?const Text('••••'):FittedBox(fit:BoxFit.scaleDown,child:_holding(t,a,size:tight?15:19,symbol:false)))),
+           ]));
+         }),
+       ],
+      ]);
+    });
+  }
+
+  Widget _dailyDigest(Tokens t) {
+    final hint=pageText(t,13,color:t.color('app-ink-2'),height:1.4);
+    return HistoryView(_private?null:_timeline.at(_firstAddress,range:691200),builder:(series,loading,stale){
+      final days=<Widget>[];
+      if(series!=null){
+        final assets=[...WalletAsset.portfolio,if(widget.ledger==null && wallet.usingOwn)WalletAsset.stardust];
+        for(int i=series.rows.length-1;i>=2;i--){
+          final end=series.time(i);
+          final rows=<Widget>[];
+          for(final asset in assets){
+            final diff=series.change(asset,i);
+            if(diff==null||diff==BigInt.zero)continue;
+            final amount=coinsWords(diff.abs(),places:asset.places);
+            rows.add(Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Row(children:[
+              CoinIcon(asset,size:22),const SizedBox(width:9),
+              Expanded(child:Text(asset.symbol,style:pageText(t,14,weight:'medium'))),
+              Flexible(flex:2,child:FittedBox(fit:BoxFit.scaleDown,child:Text('${diff.isNegative?"−":"+"}$amount',textDirection:TextDirection.ltr,style:pageText(t,15,weight:'semibold',color:diff.isNegative?WalletHues.withdraw:WalletHues.deposit)))),
+            ])));
+          }
+          days.add(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            _rule(t),const SizedBox(height:7),
+            Text('${end.year}-${end.month.toString().padLeft(2,"0")}-${end.day.toString().padLeft(2,"0")}',style:pageText(t,14,weight:'semibold')),
+            const SizedBox(height:6),
+            if(rows.isEmpty)Text('No change in sampled balances'.t,style:hint) else ...rows,
+            const SizedBox(height:8),
+          ]));
+        }
+      }
+      return _card(t,key:const ValueKey('wallet-daily-digest'),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        _cardHead(t,WalletIcons.history,WalletHues.activity,'Daily digest'.t,end:_round(t,key:const ValueKey('wallet-digest-refresh'),icon:Lucide.refreshCw,hue:t.color('app-ink-2'),label:'Refresh balance'.t,onPressed:_readAgain)),
+        Text('Net changes between daily samples. Open MonadScan for individual transactions.'.t,style:hint),
+        if(series!=null)Text(walletReadingLabel(series,loading,stale),style:hint),
+        const SizedBox(height:10),
+        if(days.isEmpty)Text(_private?'••••':loading?'Loading…'.t:'Unavailable'.t,style:hint) else ...days,
+      ]));
+    });
+  }
+
   Widget _rowTile(Tokens t, {required Key key, required LucideIcon icon, required Color hue, required String label, String? hint, required VoidCallback onPressed}) => GlacierPressable(
         key: key,
         onPressed: onPressed,
@@ -1106,21 +1161,23 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         ]),
         _gap,
       ],
-      if (_mainnet) ...[
-        MainnetFunds(key: ValueKey(address), address: address, showAddress: false),
-        _gap,
-      ],
-      _card(
-        t,
-        key: const ValueKey('wallet-home-deposit'),
-        hue: WalletHues.deposit,
-        padding: EdgeInsets.all(t.space(5)),
-        child: LayoutBuilder(
-          builder: (context, box) => box.maxWidth >= 520
-              ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [qr, SizedBox(width: t.space(5)), Expanded(child: details)])
-              : Column(children: [qr, SizedBox(height: t.space(4)), details]),
-        ),
-      ),
+
+      LayoutBuilder(builder:(_,box){
+        final left=Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          _card(t,key:const ValueKey('wallet-receive-account'),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            _cardHead(t,LucideMore.wallet,WalletHues.deposit,widget.ledger!=null?'Ledger ${widget.ledger!.account}':wallet.usingOwn?'Uplink wallet'.t:wallet.walletName),
+            _short(t,address),
+            const SizedBox(height:10),
+            Row(children:[NetworkIcon(c,size:20),const SizedBox(width:8),Expanded(child:Text(c.name,style:pageText(t,14,weight:'medium')))]),
+          ])),_gap,
+          _note(t,Lucide.shieldCheck,'Use {network} only. Confirm the address on the sending device.'.tf({'network':c.name}),hue:WalletHues.deposit),
+          if(_mainnet)...[_gap,MainnetFunds(key:ValueKey(address),address:address,showAddress:false)],
+        ]);
+        final right=_card(t,key:const ValueKey('wallet-home-deposit'),hue:WalletHues.deposit,padding:EdgeInsets.all(box.maxWidth<380?12:20),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Center(child:FittedBox(fit:BoxFit.scaleDown,child:qr)),_gap,details]));
+        if(box.maxWidth<700)return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[left,_gap,right]);
+        return Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(flex:4,child:left),const SizedBox(width:20),Expanded(flex:5,child:right)]);
+      }),
       if (widget.ledger == null && StardustChain.current(Me.instance.chain) != null) ...[
         _gap,
         _note(t, Lucide.sparkles, 'Your Stardust is in your wallet already.'.t, mark: const StardustIcon(size: 15), key: const ValueKey('wallet-home-stardust-here')),
@@ -1238,6 +1295,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final from = _mainnet ? _liveAddress : null;
     final ledger = widget.ledger;
     final page = _place;
+    final recent = _recipients;
     final selected = wallet;
     bool current() =>
         mounted &&
@@ -1258,6 +1316,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       (it) {
         setState(() {
           sending = false;
+          _timeline.clear();
+          if(recent!=null)unawaited(recent.remember(to));
           _outSent = (asset: a, value: v, to: to, tx: it.hash);
           _outTo.clear();
           _outAmount.clear();
@@ -1300,11 +1360,91 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         child: Text(words, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-2'))),
       );
 
-  /// Withdraw's form: coins out to any address pasted in, an exchange's or another wallet's, on the network chosen.
+  /// Scope recent recipients to the selected account and wallet.
+  WalletRecents? get _recipients {
+    final holder=_firstAddress?.toLowerCase();
+    if(holder==null)return null;
+    if(_recent?.sender!=holder||_recent?.active!=true)_recent=WalletRecents(holder);
+    return _recent;
+  }
+
+  void _suggest(String address){
+    if(sending)return;
+    _pasteRevision++;
+    _outTo.value=TextEditingValue(text:address,selection:TextSelection.collapsed(offset:address.length));
+    edited();
+  }
+
+  Widget _suggestions(Tokens t){
+    final toContact=_place==WalletPlace.send;
+    final source=_recipients;
+    final asset=_outAsset;
+    if(source==null||asset==null)return const SizedBox.shrink();
+    final people=toContact?_friends:const <Buddy>[];
+
+    return FutureBuilder<List<String>>(
+      key:ObjectKey(source),future:source.addresses,builder:(context,snapshot){
+        final past=source.active?snapshot.data??const <String>[]:const <String>[];
+        final items=<Widget>[];
+        final used=<String>{};
+        Widget option(String address,Buddy? friend){
+          final person=friend==null?null:Person(address:'@${friend.username}',name:friend.shown);
+          return SettingRow(
+            label:friend?.shown??shortAddress(address),
+            icon:person==null?const AppIcon(LucideMore.wallet,size:19):Avatar(people:[person],size:32,presence:false),
+            hint:friend==null?Text(asset.chain.name):_short(t,address),
+            onPress:sending?null:()=>_suggest(address),
+          );
+        }
+        if(toContact){
+          final friends=people.where((b)=>wallet.book.of(b.id)?.card.addressOn(asset.chain)!=null).toList();
+          final order={for(final (i,address) in past.indexed)address.toLowerCase():i};
+          int rank(Buddy b)=>order[wallet.book.of(b.id)?.card.addressOn(asset.chain)?.toLowerCase()]??past.length;
+          friends.sort((a,b){
+            final sent=rank(a).compareTo(rank(b));
+            return sent!=0?sent:wallet.book.of(b.id)!.at.compareTo(wallet.book.of(a.id)!.at);
+          });
+          for(final b in friends){
+            final dest=wallet.book.of(b.id)!.card.addressOn(asset.chain)!;
+            if(used.add(dest.toLowerCase()))items.add(option(dest,b));
+            if(items.length==5)break;
+          }
+        }else{
+          for(final dest in past){items.add(option(dest,null));}
+        }
+        return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          PaneSection(title:toContact?'Recent contacts'.t:'Recent wallets'.t,children:[
+            if(items.isEmpty)SettingRow(label: toContact?'No shared addresses yet'.t:'No recent wallets'.t,icon:AppIcon(toContact?Lucide.users:WalletIcons.history,size:19),
+              hint:Text(toContact?'Addresses shared by your contacts appear here.'.t:'Addresses you send to appear here.'.t)),
+            ...items,
+            if(toContact&&widget.ledger==null&&people.isNotEmpty)
+              SettingRow(key:const ValueKey('wallet-show-contacts'),label:_contactsOpen?'Hide contacts'.t:'All contacts'.t,icon:const AppIcon(WalletIcons.addressBook,size:18),onPress:_showRecipients),
+          ]),
+        ]);
+      });
+  }
+
+  bool _contactsOpen=false;
+  void _showRecipients()=>setState(()=>_contactsOpen=!_contactsOpen);
+  Widget _transferPane(Tokens t){
+    final form=_sendOut(t);
+    return LayoutBuilder(builder:(_,box){
+      final two=box.maxWidth>=780;
+      final suggestions=_suggestions(t);
+      final list=Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if(!two)...[suggestions,_gap],
+        if(_place==WalletPlace.send&&_contactsOpen&&widget.ledger==null)...[..._send(t),_gap],
+        form,
+      ]);
+      if(!two)return list;
+      return Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:list),const SizedBox(width:18),SizedBox(width:245,child:suggestions)]);
+    });
+  }
+
   Widget _sendOut(Tokens t) {
     final assets = _outAssets;
     final a = _outAsset;
-    final hue = WalletHues.withdraw;
+    final hue = _place==WalletPlace.send ? WalletHues.send : WalletHues.withdraw;
     if (a == null) return const SizedBox.shrink();
     final held = balanceFor(a);
     final addressWhy = _outAddressWhy(a);
@@ -1321,7 +1461,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       hue: hue,
       padding: EdgeInsets.all(t.space(5)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _cardHead(t, _mainnet && _place == WalletPlace.send ? WalletIcons.arrowUpRight : WalletIcons.handWithdraw, hue, 'Send to an address'.t),
+        _cardHead(t, _place == WalletPlace.send ? WalletIcons.arrowUpRight : WalletIcons.handWithdraw, hue, 'Send to an address'.t),
         Text('An exchange, another wallet of yours, anyone\'s: paste the address they give you for {network}.'.tf({'network': _mainnet ? 'Monad Mainnet'.t : a.chain.name}), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.4)),
         SizedBox(height: t.space(4)),
         _outLabel(t, 'What to send'.t),
@@ -1454,7 +1594,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   /// Withdraw: coins to any address, to a friend, Stardust out of the app, and Stardust put aside for posts in paid
   /// circles.
   List<Widget> _withdraw(Tokens t) => [
-    _sendOut(t),
+    _transferPane(t),
     SizedBox(height: t.space(3)),
         _rowTile(t, key: const ValueKey('wallet-home-withdraw-friend'), icon: WalletIcons.arrowUpRight, hue: WalletHues.send, label: 'Send coins to a friend'.t, hint: 'Choose a friend: the coins go to the address they shared.'.t, onPressed: () => choose(WalletPlace.send)),
         _gap,
@@ -1571,7 +1711,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Stardust'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
-                _figure(t, _stardustCount, '', size: t.fontSize('3xl'), key: const ValueKey('wallet-home-stardust-count'), ink: gold),
+                FittedBox(fit:BoxFit.scaleDown,child:_figure(t, _stardustCount, '', size: t.fontSize('3xl'), key: const ValueKey('wallet-home-stardust-count'), ink: gold)),
                 if (_unlinked)
                   Text('No wallet is linked to your account yet.'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))
                 else if (me.souls < me.walletStardust)

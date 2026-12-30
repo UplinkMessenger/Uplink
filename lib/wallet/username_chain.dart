@@ -193,6 +193,43 @@ class UsernameChain {
     return result;
   }
 
+  /// One fixed multicall per height, including the timestamp and historical
+  /// USD oracles. The wallet address always goes through the existing relay.
+  Future<List<core.PortfolioSample>> portfolioHistory(String address, int seconds) async {
+    final data = core.portfolioQuery(address);
+    _require(data != null && const {3600, 86400, 604800, 691200, 2592000}.contains(seconds));
+    final node = _relayNodes.first;
+    final latest = _int(await _ask(node, 'eth_blockNumber', [], relay: true));
+    final call = {'to': core.portfolioReader(), 'data': data};
+    Future<core.PortfolioSample> sample(int height) async {
+      final raw = await _ask(node, 'eth_call', [call, _hex(height)], relay: true);
+      final point = raw is String ? core.portfolioSample(raw) : null;
+      if (point == null) throw const FormatException('Invalid portfolio response');
+      return point;
+    }
+    _require(latest > 9000);
+    final pair = await Future.wait([sample(latest),sample(latest-9000)]);
+    final head=pair.first;
+    final previous=pair.last;
+    final elapsed = head.at - previous.at;
+    _require(elapsed > 0 && (_now() ~/ 1000 - head.at).abs() < 300);
+    final blocks = seconds * 9000 ~/ elapsed;
+    _require(blocks >= 8 && latest > blocks);
+    final points = <core.PortfolioSample>[];
+    for (var first = 0; first < 8; first += 3) {
+      points.addAll(await Future.wait([
+        for (int i = first; i < math.min(first + 3, 8); i++)
+          sample(latest - (8 - i) * blocks ~/ 8),
+      ]));
+    }
+    points.add(head);
+    _require((head.at-points.first.at-seconds).abs()<=seconds~/4);
+    for (int i = 1; i < points.length; i++) {
+      _require(points[i].at > points[i-1].at);
+    }
+    return points;
+  }
+
   /// Only display data. A single provider's chart cannot authorize spending.
   Future<List<BigInt>> history(String address, int seconds) async {
     _require(RegExp(r'^0x[0-9a-fA-F]{40}$').hasMatch(address) && const {3600, 86400, 604800}.contains(seconds));

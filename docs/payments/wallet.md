@@ -21,6 +21,22 @@ address and refresh the balance. To pay from another wallet, choose it before ch
 pairing QR code is private. Connecting alone cannot fund a wallet or make a purchase. The selected wallet will own
 the name. The mint costs 1 MON plus gas and linking to a Uplink account requires a separate network fee.
 
+## Reading the portfolio
+
+The portfolio samples nine blocks across the selected hour, day, week or month. Each block gives the app the
+time, token balances and available Pyth USD prices in a single read through Multicall3. The USD estimate combines
+MON, USDC and the face value of USDm. Stardust stays in token units. If the app cannot price the full series,
+the chart shows MON instead. A missing reading for a token leaves its trend unavailable.
+
+**Balances** lists the current holdings separately. **Activity** shows net changes between daily samples.
+Transfers within one interval can cancel each other out. Open MonadScan from Activity to see individual transfers.
+
+After the first successful read, reopening the same range can show a saved chart immediately. Each entry belongs
+to one Uplink identity, network, wallet address and time range. The chart shows the last sample time, keeps the
+old graph visible during refresh and rejects saved readings over a day old. Native devices can restore history
+from the device vault. The browser keeps history in memory for the current session. Refresh in Portfolio or
+Balances to request new data. Transfer approvals, fees and available amounts never use chart data.
+
 ## Wallet chooser and Ledger over USB (development build)
 
 Wallet offers the built-in wallet, WalletConnect and, on native desktop builds, a Ledger over USB.

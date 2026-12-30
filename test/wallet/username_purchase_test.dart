@@ -45,6 +45,8 @@ class _Wallet implements OwnWallet {
 /// the disposable issuer, account proof, review and signed transaction.
 class _Checkout implements UsernameChain {
   @override
+  Future<List<core.PortfolioSample>> portfolioHistory(String address, int seconds) => throw StateError('Checkout cannot fetch portfolio history.');
+  @override
   Future<List<BigInt>> history(String address, int seconds) => throw StateError('Checkout cannot fetch portfolio history.');
   @override
   Future<core.LedgerTransfer> ledgerOrder(String from, String to, BigInt amount) => throw StateError('Checkout cannot create a MON transfer.');

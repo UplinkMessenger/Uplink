@@ -148,6 +148,9 @@ void main() {
         size: const Size(1280, 900),
       );
       await settle(tester);
+      expect(find.text('Recent contacts'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('wallet-show-contacts')));
+      await settle(tester);
       expect(find.byKey(const ValueKey('wallet-home-friend-send-other-id')), findsNothing);
       expect(find.byKey(const ValueKey('wallet-home-friend-send-jules-id')), findsOneWidget);
       expect(find.text('No wallet address shared yet'), findsOneWidget);

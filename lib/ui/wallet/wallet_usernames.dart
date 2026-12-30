@@ -27,11 +27,12 @@ import '../people/premium_mark.dart';
 /// Entries are scoped to the wallet that opened the page, including a hardware
 /// account. A payer switch closes access to any checkout already in progress.
 class WalletUsernames extends StatefulWidget {
-  const WalletUsernames({super.key, this.ledger, this.source, this.bulk = false, this.registration}) : assert(registration == null || bulk);
+  const WalletUsernames({super.key, this.ledger, this.source, this.bulk = false, this.registration, this.pane = false}) : assert(registration == null || bulk);
   final UsernameRegistrationReview? registration;
   final LedgerSession? ledger;
   final UsernamePurchase? source;
   final bool bulk;
+  final bool pane;
   @override
   State<WalletUsernames> createState() => _WalletUsernamesState();
 }
@@ -414,16 +415,7 @@ class _WalletUsernamesState extends State<WalletUsernames> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final book = _book, source = _source;
-    return GhostPage(
-      title: _bulk ? 'Register multiple usernames'.t : 'My usernames'.t,
-      titleLeading: const PremiumMark(size: 22),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
+    final rows=<Widget>[
               if (source == null || !_valid || !source.allowed())
                 Text('Connect to Uplink and choose a wallet on Monad Mainnet.'.t, style: pageText(t, 15))
               else if (book != null) ...[
@@ -440,7 +432,7 @@ class _WalletUsernamesState extends State<WalletUsernames> {
                   const SizedBox(height: 12),
                 ],
                 if (_bulk) ..._queue(t) else ..._library(t, book),
-                if (_bulk && !widget.bulk)
+                if (_bulk && (!widget.bulk || widget.pane && widget.registration == null))
                   RowAction(
                     disabled: _busy,
                     onPress: () {
@@ -453,7 +445,18 @@ class _WalletUsernamesState extends State<WalletUsernames> {
                     child: Text('My usernames'.t, style: pageText(t, 14, weight: 'semibold')),
                   ),
               ],
-            ],
+            ];
+    if(widget.pane) return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:rows);
+    return GhostPage(
+      title: _bulk ? 'Register multiple usernames'.t : 'My usernames'.t,
+      titleLeading: const PremiumMark(size: 22),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: rows,
           ),
         ),
       ),
