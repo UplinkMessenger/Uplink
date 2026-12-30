@@ -1,6 +1,6 @@
 # Sponsored premium usernames
 
-**Implementation status** · Disabled by default. The registrar needs a reviewed deployment, a funded reserve and owner activation. The existing [Stardust deployment](stardust-mainnet.md) and username collection remain in place.
+**Implementation status** · Disabled by default. The [Monad mainnet registrar](https://github.com/UplinkMessenger/contracts/blob/60d01c3a4aacb152be720d720ea04c3bb6f3b242/deployments/stardust-usernames-mainnet.json) was funded with 5.25 MON and activated by the Safe at block 135366993. The relay and wallet require a separate rollout. The existing [Stardust deployment](stardust-mainnet.md) and username collection remain in place.
 
 ## In Wallet
 
@@ -34,11 +34,11 @@ The existing MON checkout remains available separately. This first version limit
 3. Pin the address, runtime Keccak-256 and link credit in wei using the three matching settings below. Never use test fixtures for deployment. Check both RPC providers and verify that the collection, token, treasury, payer, price, 3% fee, minimum and reserve match.
 4. The token owner Safe controls activation. The owner or guardian can pause. Enable the account relay with `GHOST_STARDUST_REGISTRATION=on` only after verification. To suspend new orders, pause the registrar and keep the relay available for status checks and cancellation. Direct owner cancellation is also available on the contract.
 
-| Account relay environment | Flutter build define |
-| --- | --- |
-| `GHOST_STARDUST_REGISTRAR` | `UPLINK_STARDUST_REGISTRAR` |
-| `GHOST_STARDUST_REGISTRAR_CODEHASH` | `UPLINK_STARDUST_REGISTRAR_CODEHASH` |
-| `GHOST_STARDUST_LINK_CREDIT` | `UPLINK_STARDUST_LINK_CREDIT` |
+| Account relay environment | Flutter build define | Monad mainnet value |
+| --- | --- | --- |
+| `GHOST_STARDUST_REGISTRAR` | `UPLINK_STARDUST_REGISTRAR` | `0xa1a72f5f9627564996b74ff770f470410e53ac04` |
+| `GHOST_STARDUST_REGISTRAR_CODEHASH` | `UPLINK_STARDUST_REGISTRAR_CODEHASH` | `0xe82fe006d95d70a77af79fb3ef6258e3aed3564880527c767c3940b391247bea` |
+| `GHOST_STARDUST_LINK_CREDIT` | `UPLINK_STARDUST_LINK_CREDIT` | `50000000000000000` |
 
 ## Offline checks
 
