@@ -25,6 +25,12 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('1.0.5', '2026-12-30', [
+    'Type or paste your Uplink verification code. Each digit has its own space, and we check the code as soon as you enter the last digit.',
+    'Telegram sign-in now shows the right number of spaces for your code. You can also enter a word or phrase when Telegram sends one.',
+    'Authenticator codes stay hidden when you unlock Uplink. Tap Show code to check what you entered.',
+    'TL;DR refreshes when your channel permissions change, and Wallet receipts fit better on small screens.',
+  ]),
   ReleaseNotes('1.0.4', '2026-12-30', [
     'Read Telegram channels in your inbox. Chats where you can’t post now show a read-only message.',
     'See when people are typing in linked chats and share your own typing status on supported networks.',
