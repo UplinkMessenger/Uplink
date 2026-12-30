@@ -71,6 +71,14 @@ test('a partial release resumes only the missing platform and publishes one veri
       unlinkSync('draft-lock');
     } else if (tool.startsWith('release') && tool !== 'release-site-versions') {
       const platform = tool === 'release' ? 'apk' : tool.slice(8);
+      if (['apk', 'mac', 'web'].includes(platform)) {
+        // Guard completion does not unlock the native build directory.
+        writeFileSync('flutter-hook', platform, {flag: 'wx'});
+        console.log('ok the guard tests pass');
+        await new Promise(r => setTimeout(r, 160));
+        unlinkSync('flutter-hook');
+        console.log('ok Flutter build complete');
+      }
       const run = platform === 'windows' ? 15 : platform === 'linux' ? 16 : undefined;
       if (run) console.log('  run ' + run + ' at ' + 'a'.repeat(40));
       if (platform === 'windows' && !args.includes('--run')) process.exitCode = 1;
@@ -105,13 +113,21 @@ test('a partial release resumes only the missing platform and publishes one veri
   assert.match(wrong.stderr, /Release source differs/);
   assert.deepEqual(calls(), []);
   put('gh', '#!/bin/sh\necho ' + source + '\n');
+  const signing = ['--windows-signer-sha', 'a'.repeat(40)];
+  assert.match(start(...signing).stderr, /signer commit and run number/);
+  assert.match(start('--windows-run', '15', '--windows-signer-sha', 'bad').stderr, /signer commit and run number/);
+  put('gh', '#!/bin/sh\necho ' + relay + '\n');
+  assert.match(start(...signing, '--windows-run', '15').stderr, /signing tree differs/);
+  put('gh', '#!/bin/sh\necho ' + source + '\n');
+  assert.deepEqual(calls(), []);
   blocked('--relay-first');
   const first = start('--relay-first');
   assert.match(first.stderr, /Release incomplete/);
+  assert.doesNotMatch(first.stderr, /EEXIST.*flutter-hook/);
   assert.deepEqual(calls().slice(0, 2), ['deploy-relays --deploy', 'deploy-relays --deploy --primary']);
   assert(calls().filter(line => line.startsWith('release-github')).every(line => line.includes('--draft')));
   blocked();
-  const next = start();
+  const next = start(...signing);
   assert.equal(next.status, 0, next.stderr);
   const count = name => calls().filter(line => line.startsWith(name + ' ')).length;
   assert.equal(count('publish-source'), 0);
@@ -123,6 +139,9 @@ test('a partial release resumes only the missing platform and publishes one veri
   assert.equal(calls().filter(l => l.startsWith('release-github ') && !l.includes('--draft')).length, 1);
   const record = JSON.parse(readFileSync(join(dir, 'build/releases/1.2.3.json')));
   assert.equal(record.stages.github.step, 'published');
+  assert.equal(record.windowsSigner, 'a'.repeat(40));
+  assert(calls().some(l => l.startsWith('release-windows ') && l.includes('--on glyph --sha ' + record.windowsSigner) && l.includes('--run 15')));
+  assert.match(start('--windows-signer-sha', 'b'.repeat(40)).stderr, /signer changed/);
   assert.equal(record.securityRuns.length, 2);
   assert.notEqual(record.securityRuns[0].run,record.securityRuns[1].run);
   assert.deepEqual(record.securityRuns[1].revisions, {Uplink:source,'uplink-relay':relay});

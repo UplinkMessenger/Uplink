@@ -117,6 +117,11 @@ if (!run) {
 }
 say(`  run ${run} at ${built.sha}`);
 await finished({ run, repo: built.repo, sha: built.sha, what: 'Windows', out, fail, sleep });
+// The workflow can succeed with signing skipped when credentials are absent.
+const { jobs } = JSON.parse(out('gh', ['run', 'view', run, '--repo', built.repo, '--json', 'jobs']));
+if (!jobs.some(job => job.conclusion === 'success' && job.steps.some(s => s.name === 'Sign the app' && s.conclusion === 'success'))) {
+  fail('The Windows build did not complete code signing. No installer was published.');
+}
 // The runner that signs the installer is also the source of the signed
 // helpers. Let it produce those artifacts before enforcing the release pins.
 if (stale.length) fail(`Run ${run} built the Windows helpers. Publish matching artifacts for ${stale.join(', ')} and rebuild the app with their pins before releasing.`);

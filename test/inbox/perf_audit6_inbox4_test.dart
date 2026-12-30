@@ -842,7 +842,10 @@ void main() {
       }
       await tester.pump(const Duration(milliseconds: 40));
       perf('inbox44', 'tellings of the whole network as 200 chats, 60 channels and 120 people come at a phone\'s start, the first pages still coming', told, 'notifications', most: 20);
-      expect(tg.chats, hasLength(200));
+      expect(tg.chats.where((chat) => !chat.channel), hasLength(200));
+      final channels = tg.chats.where((chat) => chat.channel);
+      expect(channels, hasLength(60));
+      expect(channels.every((chat) => !chat.canSend), isTrue);
       for (var page = 0; page < 2; page++) {
         td.say({'@type': 'error', 'code': 404, '@extra': td.sent.lastWhere((r) => r['@type'] == 'loadChats')['@extra']});
         await tester.pump();
