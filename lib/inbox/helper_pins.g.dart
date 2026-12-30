@@ -17,7 +17,7 @@ const Map<String, HelperPin> helperPins = {
   'mac-arm64/instagram': HelperPin(file: 'instagram-sidecar', version: '6601769b7034', sha256: '684994ba076e2eb9c6e93afeafcda11fc3e537eeb8daad3061bea8245c9ddab2', bytes: 16607696),
   'mac-arm64/matrix': HelperPin(file: 'matrix-sidecar', version: '29eb0171e061', sha256: 'a39e300d35a1240d93beb09c6bd6ea97988bd48c8e1d198ba7271fe32a8e68e7', bytes: 12482768),
   'mac-arm64/messenger': HelperPin(file: 'messenger-sidecar', version: 'a9c35efb0ff7', sha256: 'c8ee199c4146310e81ba3713f69e0f3109f37a8701ed8086c11af4074afea2cb', bytes: 26585392),
-  'mac-arm64/signal': HelperPin(file: 'signal-sidecar', version: '75e1bbeaa268', sha256: '0e981082b1a221de9a13bb8b7356e5aaa685ecac6779a1ddba24666cc6d4a8b4', bytes: 50807648),
+  'mac-arm64/signal': HelperPin(file: 'signal-sidecar', version: 'bc359736b548', sha256: 'c55e3c9190fa55c5ffb454e73c81659b1490d530dc11b8b505a4f31b56daa13f', bytes: 50807664),
   'mac-arm64/slack': HelperPin(file: 'slack-sidecar', version: '44a3b9ab546a', sha256: '68d113aae513126d9a0903d6649c366dfabb986da6cd06f69aa9ab8a434eadcd', bytes: 7676592),
   'mac-arm64/tdjson': HelperPin(file: 'libtdjson.dylib', version: 'e72ba7831f64', sha256: '6f42adf678ab0cb2904d5b3dea0eb4702a3a244db5c1d4fbc976c90e11b44cd0', bytes: 29223440),
   'mac-arm64/twitter': HelperPin(file: 'twitter-sidecar', version: '4ada57cdbb60', sha256: '4b568225328c37dfff738bf426c51ee06a0ff9ff9fc9a3fc4fdf1669a7b0553c', bytes: 14128576),
