@@ -1,31 +1,31 @@
 {
   "repo": "team-plugins",
-  "run": "52433108850",
-  "sha": "2de8b9699faaa58f2d8c5e98ec4414dd825e7560",
-  "ended": "2026-12-29T02:27:34.000Z",
-  "conclusion": "success",
+  "run": "52660362682",
+  "sha": "875037a6e16af36a32bc9a868a9ed4490f52b875",
+  "ended": "2026-12-30T02:09:28.000Z",
+  "conclusion": "failure",
   "rows": [
     {
       "label": "packages",
       "cases": [
         {
           "name": "dart pub get --enforce-lockfile",
-          "state": "passed"
+          "state": "failed"
         },
         {
           "name": "dart analyze --fatal-infos",
-          "state": "passed"
+          "state": "deferred"
         },
         {
           "name": "Validate all published manifests against their source",
-          "state": "passed"
+          "state": "deferred"
         },
         {
           "name": "Check streaming tools and their embedded logos",
-          "state": "passed"
+          "state": "deferred"
         }
       ],
-      "state": "passed"
+      "state": "failed"
     }
   ]
 }
