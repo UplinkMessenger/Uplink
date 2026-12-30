@@ -214,20 +214,20 @@ Widget launchOffer({VoidCallback? onView}) {
   if (StoreBuild.on || !StardustHere.spends || !StardustChain.mainnet) {
     return const SizedBox.shrink();
   }
-  final api = StardustV2.instance;
-  final owner = api.api.me;
+  final stardust = StardustV2.instance;
+  final owner = stardust.api.me;
   if (owner.isEmpty) return const SizedBox.shrink();
-  final wallet = api.chain?.wallet;
+  final wallet = stardust.chain?.wallet;
   return StardustLaunchCard(
-    key: ValueKey((owner, wallet, api)),
+    key: ValueKey((owner, wallet, stardust)),
     onView: onView,
     load: (claim) {
-      if (api != StardustV2.instance ||
-          owner != api.api.me ||
-          wallet != api.chain?.wallet) {
+      if (stardust != StardustV2.instance ||
+          owner != stardust.api.me ||
+          wallet != stardust.chain?.wallet) {
         throw StateError('Wallet changed');
       }
-      return api.launchBonus(claim);
+      return stardust.launchBonus(claim);
     },
   );
 }
