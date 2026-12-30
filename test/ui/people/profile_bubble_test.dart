@@ -121,7 +121,7 @@ void main() {
   testWidgets('it is in the panel over the foot, Settings at its end, and wears how you are shown', (tester) async {
     await frame(tester);
     // In the profile panel over the foot of the rail and the list, Settings at its end
-    // (test/ui/people/profile_panel_test.dart); Contacts above the circles.
+    // (test/ui/people/profile_panel_test.dart). Contacts scrolls below the circles.
     final bubble = tester.getRect(_key('rail-profile')), settings = tester.getRect(_key('rail-settings')), contacts = tester.getRect(_key('rail-contacts'));
     expect(bubble.top, greaterThan(contacts.bottom - 1));
     expect(bubble.right, lessThan(settings.left + 1));

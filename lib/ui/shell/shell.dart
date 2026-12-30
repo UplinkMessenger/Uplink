@@ -102,6 +102,11 @@ import '../people/username_prompt.dart' show maybePromptUsername;
 import '../calls/voice_screen.dart';
 import '../calls/watched.dart' show Look;
 import '../wallet/wallet_entry.dart' show WalletEntry;
+import '../wallet/wallet_home.dart' show WalletPlace;
+import '../wallet/stardust_launch.dart' show StardustLaunchReminder, showLaunchReminder;
+import '../../stardust/stardust_v2.dart' show StardustV2;
+import '../../stardust/stardust_here.dart' show StardustHere;
+import '../../stardust/stardust_chain.dart' show StardustChain;
 import 'whats_new.dart' show changelogSeenKey, showWhatsNewIfUpdated;
 import '../people/your_callsign.dart' show showYourCallsign;
 import 'window_chrome.dart';
@@ -917,6 +922,18 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       final returning = core.pageReturning(Account.instance.signedIn, AppState.of(context).choice(changelogSeenKey, '').isNotEmpty);
       await showWhatsNewIfUpdated(context);
       if (!mounted) return;
+      if (!StoreBuild.on && StardustHere.spends && StardustChain.mainnet && !Sms.remote) {
+        _launchReminder = StardustLaunchReminder(
+          app: AppState.of(context),
+          ready: () => mounted && _showing != 'wallet' && Account.instance.signedIn && !Account.instance.ended &&
+              !AppLock.instance.locked && Voice.instance.session == null && ModalRoute.of(context)?.isCurrent == true &&
+              WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+              !Keys.typing,
+          owner: () => StardustV2.instance.api.me,
+          read: (claim) => StardustV2.instance.launchBonus(claim),
+          show: () => unawaited(showLaunchReminder(context)),
+        );
+      }
       final intro = core.pageIntro((
         returning: returning, started: Me.instance.started, ended: Account.instance.ended, phone: Sms.followsPhone,
         locked: AppLock.instance.locked, calling: Voice.instance.session != null, current: ModalRoute.of(context)?.isCurrent == true,
@@ -1174,6 +1191,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// The circles' invite words claimed again a little after starting (initState).
   Timer? _renewWords;
+  StardustLaunchReminder? _launchReminder;
 
   /// Someone new in one of this device's circles, while the app is in front: said, with the way to the circle. A
   /// phone in the background notifies instead
@@ -1266,6 +1284,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       unawaited(sub.cancel());
     }
     _renewWords?.cancel();
+    _launchReminder?.dispose();
     _small.dispose();
     closed.dispose();
     archived.dispose();
@@ -1997,7 +2016,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// nothing.
   static Widget _sideTone(Widget child, {bool rail = false, bool on = true}) => !on ? child : GlacierScope(classes: rail ? const {'app-side', 'app-rail'} : const {'app-side'}, child: child);
 
-  /// Wallet follows the circles. On desktop, Connect and Contacts sit between Wallet and New.
+  /// After circles and workspaces come Wallet, Connect when available, Contacts, then New.
   /// The profile panel ([panel]) reserves [footRoom] for the account and Settings.
   Widget _rail({bool panel = false, double footRoom = 0}) => ListenableBuilder(
         // Not what is said in the spaces: each circle's ring follows its own counts (lib/ui/shell/nav_rail.dart).
@@ -2064,11 +2083,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   /// Open Wallet from the rail or profile, giving it the full window.
-  void openWallet() {
+  void openWallet({WalletPlace place = WalletPlace.overview}) {
     if (StoreBuild.on) return;
     if (circleOpen || _circlePage) leaveCircle();
     if (_showing == 'wallet' && _open != null) return;
-    show(const WalletEntry(key: ValueKey('wallet-home')), showing: 'wallet');
+    show(WalletEntry(key: const ValueKey('wallet-home'), place: place), showing: 'wallet');
   }
 
   /// Your profile and Settings as a panel over the foot of the rail and the list together, as Discord's

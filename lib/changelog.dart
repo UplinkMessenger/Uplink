@@ -25,6 +25,14 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('1.0.1', '2026-12-29', [
+    'Contacts now sits below your circles with Wallet and Connect, even when Connect is hidden.',
+    'Read indicators now line up under your message. The time stays beside your name.',
+    'See USDC and USDm in your portfolio and Balances. The wallet also shows Stardust before you link it and offers a shortcut to link it.',
+    'Add Wallet balances and Wallet shortcuts from Edit layout in TL;DR. Amounts stay hidden until you reveal them.',
+    'Find the 5,000 Stardust launch bonus on your Wallet portfolio or in a one-time reminder. The bonus stays locked for 90 days.',
+    'The Stardust counter and wallet now show the same wallet balance after you reconnect. Locked rewards and pending spending are shown separately.',
+  ]),
   ReleaseNotes('1.0.0', '2026-12-29', [
     'Open Wallet below your circles to see your Monad Mainnet portfolio. Use the built-in wallet, a connected wallet or a Ledger plugged into your computer. You can remember your choice.',
     'The first 1,000 eligible accounts can claim 5,000 Stardust in Wallet. The bonus stays locked for 90 days.',

@@ -33,7 +33,8 @@ import 'package:ghost_messaging/sms.dart' show Person, Sms, SmsCalls, VideoPrevi
 import 'package:ghost_messaging/chat/stickers.dart';
 import 'package:ghost_messaging/ui/chat/chat_settings.dart';
 import 'package:ghost_messaging/ui/chat/chat_rail.dart';
-import 'package:ghost_messaging/ui/common/common.dart' show Avatar, IconTap, RightClick;
+import 'package:ghost_messaging/ui/common/common.dart' show Avatar, IconTap, RightClick, messageWhen;
+import 'package:ghost_messaging/ui/motion/trace.dart' show MessageTicks;
 import 'package:ghost_messaging/ui/chat/emoji_picker.dart' show EmojiSheet;
 import 'package:ghost_messaging/ui/chat/jump_to_latest.dart' show JumpToLatest, ScrollMemory;
 import 'package:ghost_messaging/ui/calls/loud.dart' show ToneBox;
@@ -288,6 +289,7 @@ void main() {
     AppState? app,
     Future<bool> Function()? validate,
     bool transcript = false,
+    TextDirection? direction,
     Map<String, Object?> privacy = const {},
     Map<String, Object?> carrier = const {},
   }) async {
@@ -309,6 +311,7 @@ void main() {
       ThreadScreen(thread: 9, people: [person], draft: draft, validateDraft: validate),
       app ?? AppState(),
       size: const Size(460, 992),
+      direction: direction,
     );
   }
 
@@ -920,13 +923,34 @@ void main() {
     await close(t);
   });
 
+  for (final direction in TextDirection.values) {
+    testWidgets('flat read indicators start under the words and only the author shows the time ($direction)', (t) async {
+      await open(t, direction: direction, lines: [{..._line('Good news', state: 'read'), 'via': 'net'}]);
+      final time = find.textContaining(messageWhen(DateTime(2026, 7, 2, 8, 6)));
+      expect(time, findsOneWidget);
+      final words = t.getRect(find.text('Good news'));
+      final ticks = t.getRect(find.byType(MessageTicks));
+      expect(t.getCenter(time).dy, lessThan(words.top));
+      expect(ticks.top, greaterThanOrEqualTo(words.bottom));
+      if (direction == TextDirection.rtl) {
+        expect(ticks.right, closeTo(words.right, 0.5));
+      } else {
+        expect(ticks.left, closeTo(words.left, 0.5));
+      }
+      expect(find.text('Read'), findsOneWidget);
+      await close(t);
+    });
+  }
+
   testWidgets('a screen reader is told which of a chat\'s messages went by the internet', (t) async {
-    final told = find.byWidgetPredicate((w) => w is Text && (w.semanticsLabel ?? '').startsWith('Sent over the internet, '));
+    final told = find.bySemanticsLabel(RegExp('Sent over the internet, '));
     await open(t, lines: [{..._line('Good news', state: 'delivered'), 'via': 'net'}]);
-    expect(t.getSemantics(told).label, contains('Sent over the internet, '));
+    expect(t.getSemantics(told).label, contains('Sent over the internet, Delivered'));
+    expect(find.text(messageWhen(DateTime(2026, 7, 2, 8, 6))), findsOneWidget);
     await close(t);
     await open(t, lines: [_line('Good news', state: 'delivered')]);
     expect(told, findsNothing);
+    expect(find.text(messageWhen(DateTime(2026, 7, 2, 8, 6))), findsOneWidget);
     await close(t);
   });
 

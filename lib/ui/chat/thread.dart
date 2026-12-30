@@ -3572,6 +3572,9 @@ class _Bubble extends StatelessWidget {
       bubble = ReactionStickers(bubble: bubble, seed: message.key, kinds: [for (final e in tallies) (emoji: e.emoji, count: e.count)], onTap: onReactionsTap, who: who);
     }
     final faceGap = !flat && group && !out ? faceSize + t.space(2) : 0.0;
+    // FlatLine puts the time beside the author. Start the receipt under the words
+    // and keep the read label so colour isn't the only way to tell the ticks apart.
+    final flatReceipt = flat && out && !failed && m.state != 'waiting';
 
     final row = Padding(
       padding: EdgeInsets.only(top: flat ? 0 : (top ? t.space(2) : 2)),
@@ -3611,21 +3614,29 @@ class _Bubble extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: failed ? onTapFailed : null,
               child: Padding(
-              padding: EdgeInsetsDirectional.only(top: 3, start: faceGap + t.space(2), end: t.space(2), bottom: failed ? 6 : 0),
+              padding: EdgeInsetsDirectional.only(top: 3, start: flatReceipt ? 0 : faceGap + t.space(2), end: t.space(2), bottom: failed ? 6 : 0),
               child: HoverTarget(enabled: failed && onTapFailed != null, child: OnBackground(busy: busy, child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: failed ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
                 if (failed) ...[Padding(padding: const EdgeInsets.only(top: 2), child: AppIcon(Lucide.circleAlert, size: 12, color: t.danger)), const SizedBox(width: 4)],
                 // A text that travelled sealed, where others go plain. A friend's messages all do, as the chat's head says.
                 if (m.encrypted && !flat) ...[Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 11, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3'))), const SizedBox(width: 4)],
                 // Why a message did not go can run to two lines: it wraps under the bubble, where a time never needs to.
-                // What went between friends by the internet is a line, not a bubble: a screen reader is told so.
-                Flexible(child: Text(status!, semanticsLabel: m.via == 'net' ? '${'Sent over the internet'.t}, $status' : null, textAlign: out && !flat ? TextAlign.end : TextAlign.start, style: pageText(t, t.fontSize('xs'), color: failed ? t.danger : t.color('app-ink-3')))),
+                if (!flatReceipt)
+                  Flexible(child: Text(status!, semanticsLabel: m.via == 'net' ? '${'Sent over the internet'.t}, $status' : null, textAlign: out && !flat ? TextAlign.end : TextAlign.start, style: pageText(t, t.fontSize('xs'), color: failed ? t.danger : t.color('app-ink-3')))),
                 // Your messages' ticks: a clock while it goes, one for sent, two for delivered, two in colour for read.
                 if (out && !failed) ...[
-                  const SizedBox(width: 4),
+                  if (!flatReceipt) const SizedBox(width: 4),
                   Semantics(
-                    label: _ticksWord(m.state),
+                    label: [
+                      if (flatReceipt && m.via == 'net') 'Sent over the internet'.t,
+                      _ticksWord(m.state),
+                      if (flatReceipt && !top) messageWhen(m.date),
+                    ].join(', '),
                     child: MessageTicks(state: m.state, size: 14, stroke: 2.4, ink: t.color('app-ink-3'), read: t.color('app-accent')),
                   ),
+                  if (flatReceipt && m.state == 'read') ...[
+                    const SizedBox(width: 4),
+                    Flexible(child: ExcludeSemantics(child: Text(_ticksWord(m.state), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))))),
+                  ],
                 ],
               ]))),
             ),

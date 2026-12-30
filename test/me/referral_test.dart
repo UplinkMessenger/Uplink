@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/me/locked_souls.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/people/referral_page.dart';
 import 'package:ghost_messaging/ui/people/souls.dart';
@@ -37,6 +38,28 @@ void main() {
     me.hear({'dir': 'souls', 'n': 1000});
     expect(me.locked, isNull, reason: 'unlocked');
     expect(LockedSouls.from({'n': 0}), isNull);
+  });
+
+  testWidgets('the header and Stardust sheet show the wallet before locked rewards', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final me = Me.instance;
+    me.seedChain(null);
+    await me.seedSouls(0);
+    me.seedLocked(welcome);
+    me.seedChain({
+      'chain': 143, 'token': StardustChain.token, 'wallet': '0x1111111111111111111111111111111111111111', 'balance': 62122,
+    });
+    addTearDown(() => me..seedChain(null)..seedLocked(null));
+    await h.shoot(tester, GhostPage(title: 'Messages', actions: const [SoulsChip()], body: const SizedBox.expand()), 'souls-wallet');
+    expect(find.text('62.1k'), findsOneWidget);
+    expect(find.byKey(const ValueKey('souls-chip-locked')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('souls')));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('62.1k'), findsWidgets);
+    expect(find.text('62.1k in your wallet'), findsOneWidget);
+    expect(find.text('1,050 stardust locked'), findsOneWidget);
   });
 
   testWidgets('the Stardust sheet shows what is locked and what it waits for, and a way to invite friends', (tester) async {

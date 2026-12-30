@@ -110,9 +110,13 @@ mixin WalletBalances<T extends StatefulWidget> on State<T>, WalletAttending<T> {
   Future<void> _readBalance(WalletAsset asset, _BalanceRead entry) async {
     BigInt? value;
     try {
-      value = hardwareAddress != null && asset == WalletAsset.mon && entry.address != null
-          ? await UsernameChain.mainnetBalance(entry.address!)
-          : await wallet.balance(asset.chain, asset: asset.native ? null : asset);
+      if (hardwareAddress != null && entry.address != null) {
+        value = asset == WalletAsset.mon
+            ? await UsernameChain.mainnetBalance(entry.address!)
+            : await UsernameChain.stablecoinBalance(entry.address!, asset);
+      } else {
+        value = await wallet.balance(asset.chain, asset: asset.native ? null : asset);
+      }
     } catch (_) {
       // Display the same unavailable state as a null result.
     }

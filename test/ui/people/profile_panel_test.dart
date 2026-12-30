@@ -73,11 +73,10 @@ void main() {
 
   final circlesList = find.byKey(const PageStorageKey('rail-circles'));
 
-  testWidgets('Contacts stays visible while the circles and New scroll', (tester) async {
+  testWidgets('Contacts scrolls between Wallet and New below the last circle', (tester) async {
     await frame(tester, size: const Size(1000, 520), circles: 10);
     final contacts = _key('rail-contacts');
-    expect(tester.widget<NavRing>(contacts).item.label, 'Contacts');
-    expect(contacts.hitTestable(), findsOneWidget);
+    expect(contacts.hitTestable(), findsNothing);
     expect(_key('rail-new').hitTestable(), findsNothing);
     await tester.dragUntilVisible(_key('rail-new'), circlesList, const Offset(0, -120));
     await tester.pumpAndSettle();
@@ -90,13 +89,17 @@ void main() {
     await tester.drag(circlesList, const Offset(0, -2000));
     await tester.pumpAndSettle();
     expect(tester.getRect(_key('rail-new')).bottom, lessThanOrEqualTo(tester.getRect(_key('profile-panel')).top));
-    final pinned = tester.getRect(contacts);
+    expect(tester.widget<NavRing>(contacts).item.label, 'Contacts');
+    final initial = tester.getRect(contacts);
+    expect(initial.top, greaterThan(tester.getRect(_key('rail-wallet')).bottom - 1));
+    expect(initial.bottom, lessThan(tester.getRect(_key('rail-new')).top + 1));
     expect(contacts.hitTestable(), findsOneWidget);
     final before = tester.getRect(_key('rail-new')).top;
     await tester.drag(circlesList, const Offset(0, 60));
     await tester.pumpAndSettle();
     expect(tester.getRect(_key('rail-new')).top, greaterThan(before + 30));
-    expect(tester.getRect(contacts), pinned);
+    final delta = tester.getRect(_key('rail-new')).top - before;
+    expect(tester.getRect(contacts).top - initial.top, closeTo(delta, 1));
     expect(contacts.hitTestable(), findsOneWidget);
   });
 

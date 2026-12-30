@@ -1,6 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/stardust/stardust_chain.dart';
+import 'package:ghost_messaging/ui/motion/roll.dart' show RollFigure;
 import 'package:ghost_messaging/ui/settings/settings.dart' show SettingsSectionRow;
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
@@ -51,6 +54,50 @@ void main() {
     expect(groupedCoins(BigInt.parse('1234567891'), places: 6), '1,234.5678');
     expect(groupedCoins(BigInt.from(999), places: 0), '999');
     expect(groupedCoins(BigInt.from(1000000), places: 0), '1,000,000');
+  });
+
+  testWidgets('before linking, mainnet portfolio reads SDUST directly and keeps spending separate', (tester) async {
+    final chain = _monad();
+    final asset = WalletAsset.stardust;
+    final balances = chain.tokens[asset.contract!.toLowerCase()]!;
+    chain.tokens[WalletAsset.usdcMonad.contract!.toLowerCase()] = {_address.toLowerCase(): BigInt.from(12345678)};
+    chain.tokens[WalletAsset.usdmMonad.contract!.toLowerCase()] = {_address.toLowerCase(): BigInt.parse('321250000000000000000')};
+    balances[_address.toLowerCase()] = BigInt.from(62122) * BigInt.from(10).pow(asset.places);
+    final w = await built(tester, chain);
+    final me = Me.instance;
+    me.seedChain(null);
+    await me.seedSouls(0);
+    me.seedChain({'chain': 143, 'token': StardustChain.token, 'balance': 0, 'locked': 100});
+    addTearDown(() => me.seedChain(null));
+    await pumpScreen(tester, await loadSheet(tester), WalletHome(wallet: w), AppState(), size: const Size(1280, 900), platform: 'desktop');
+    await settle(tester);
+    Finder item(String suffix) => find.byKey(ValueKey('wallet-home-$suffix'));
+    expect(tester.widget<RollFigure>(item('stardust-n')).parts.first.$1, '62,122');
+    expect(w.ownStardust, 62122);
+    expect(tester.widget<RollFigure>(item('row-held-143:usdc')).value, 12.3456);
+    expect(tester.widget<RollFigure>(item('row-held-143:usdm')).value, 321.25);
+    expect(find.text('USDC'), findsOneWidget);
+    expect(find.text('USDm'), findsOneWidget);
+    expect(me.souls, 0);
+    expect(find.text('No wallet is linked to your account yet.'), findsOneWidget);
+    final invitation = find.byKey(const ValueKey('wallet-link-stardust'));
+    expect(invitation, findsOneWidget);
+    await tester.ensureVisible(invitation);
+    await tester.tap(invitation);
+    await settle(tester);
+    expect(tester.widget<RollFigure>(item('stardust-count')).value, 62122);
+    expect(find.descendant(of: item('place-stardust'), matching: find.text('62.1k')), findsOneWidget);
+    me.seedChain({'chain': 143, 'token': StardustChain.token, 'wallet': _address, 'balance': 0});
+    await settle(tester);
+    expect(tester.widget<RollFigure>(item('stardust-count')).value, 0);
+    await tester.tap(item('place-balances'));
+    await settle(tester);
+    expect(tester.widget<RollFigure>(item('held-143:usdm')).value, 321.25);
+    expect(tester.widget<RollFigure>(item('held-143:usdc')).value, 12.3456);
+    await tester.tap(item('place-overview'));
+    await settle(tester);
+    expect(invitation, findsNothing);
+    await done(tester);
   });
 
   testWidgets('deposit uses the mainnet address with no network switch or faucet', (tester) async {

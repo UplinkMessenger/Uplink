@@ -880,7 +880,15 @@ class Me extends ChangeNotifier {
   StreamSubscription<core.ShopBalance>? _shopStream;
   core.ShopBalance? _balance;
   core.ShopBalance get balance => _balance ??= core.shopSaved(jsonEncode({for (final k in _keys) k: _app?.choice(k, '') ?? ''}));
+  /// The relay's usable amount for purchases and transfers.
   int get souls => balance.count;
+
+  /// Display the linked wallet total, including any outgoing transfer still
+  /// pending. The core filters out snapshots for a different token or network.
+  int get walletStardust => switch (chain) {
+    final c? when c.wallet != null => c.balance,
+    _ => souls,
+  };
   List<String> get special => _profile?.held?.special ?? balance.special;
   List<String> get packs => _profile?.held?.packs ?? balance.packs;
   List<String> get owned => _profile?.held?.owned ?? balance.owned;

@@ -19,6 +19,7 @@ import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../me/locked_souls.dart';
 import '../../me/me.dart';
+import '../../wallet/wallet.dart';
 import '../../net/net.dart' show Net;
 import '../../store_build.dart';
 import '../common/common.dart';
@@ -195,6 +196,14 @@ class _SoulFlameState extends State<SoulFlame> with SingleTickerProviderStateMix
 /// 1234 as "1,234", 12 500 as "12.5k".
 String soulsCount(int n) => core.stardustCount(n);
 
+/// An unlinked token balance is visible after Wallet reads it. Sending
+/// continues to use only the amount confirmed by the account.
+int get _displayCount {
+  final me = Me.instance;
+  if (me.chain?.wallet == null && me.souls == 0) return Wallet.instance.ownStardust ?? 0;
+  return me.walletStardust;
+}
+
 /// The count of souls with its flame, round like the top bar's other buttons, beside Share feedback. A press says
 /// what souls are. Souls given while the app is open are said as they come.
 class SoulsChip extends StatefulWidget {
@@ -249,9 +258,9 @@ class _SoulsChipState extends State<SoulsChip> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ListenableBuilder(
-      listenable: Me.instance,
+      listenable: Listenable.merge([Me.instance, Wallet.instance]),
       builder: (context, _) {
-        final n = Me.instance.souls;
+        final n = _displayCount;
         // With none of its own yet, a new account's chip shows what is locked for it, with a lock.
         // Stardust on chain (lib/me/chain_stardust.dart): what waits for a wallet to be linked is locked too.
         final locked = n == 0 ? (Me.instance.locked?.n ?? 0) + (Me.instance.chain?.locked ?? 0) : 0;
@@ -379,9 +388,9 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
           padding: EdgeInsets.all(t.space(5)),
           decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('xl'))),
           child: ListenableBuilder(
-            listenable: Me.instance,
+            listenable: Listenable.merge([Me.instance, Wallet.instance]),
             builder: (context, _) {
-              final n = Me.instance.souls;
+              final n = _displayCount;
               // The count, what is
               // locked or on chain, and a row of small icon buttons where the paragraphs and the two wide buttons
               // were. Badges are chosen on the profile (lib/ui/people/profile.dart), not here.

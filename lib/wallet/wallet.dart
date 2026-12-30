@@ -398,16 +398,32 @@ class Wallet extends ChangeNotifier {
 
   // Coins.
 
+  // A direct token read is useful before the built-in wallet links. Keep it
+  // only in memory, scoped to this key. Never use it to authorize spending.
+  int _tokenRead = 0;
+  ({int generation, int count})? _ownToken;
+  int? get ownStardust => usingOwn && _ownToken?.generation == _ownReads ? _ownToken?.count : null;
+
   /// What this account's address holds of [chain]'s own coin, or of [asset] where it is given; null where there is no
   /// address there, or the chain couldn't be asked.
   Future<BigInt?> balance(WalletChain chain, {WalletAsset? asset}) async {
     final coin = core.walletBalanceCoin(selected: _is?.chain, address: _is?.address, chain: chain.id, coin: asset?.id);
     if (coin == null) return null;
+    final local = asset == WalletAsset.stardust && chain == WalletChain.monad && usingOwn && own != null;
+    final request = local ? ++_tokenRead : null;
+    final generation = _ownReads;
+    BigInt? value;
     try {
-      return BigInt.parse(await seat.money<String>((it, number) => it.walletAskHeld(number, coin)));
+      value = BigInt.parse(await seat.money<String>((it, number) => it.walletAskHeld(number, coin)));
     } on MoneyFault {
-      return null;
+      value = null;
     }
+    if (request == _tokenRead && generation == _ownReads && usingOwn) {
+      final before = ownStardust;
+      _ownToken = value == null ? null : (generation: generation, count: wholeStardust(value));
+      if (before != ownStardust) notifyListeners();
+    }
+    return value;
   }
 
   /// The core reconstructs this mint/link from proofs before requesting

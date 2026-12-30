@@ -28,6 +28,7 @@ class WalletPortfolio extends StatefulWidget {
     required this.activity,
     required this.below,
     this.submitted,
+    this.banner,
   });
 
   final String? address;
@@ -35,8 +36,11 @@ class WalletPortfolio extends StatefulWidget {
   final bool hidden;
   final VoidCallback hide, refresh, send, receive, withdraw, activity;
   final Widget balance, assets;
-  final Widget? submitted;
+  final Widget? submitted, banner;
   final List<Widget> below;
+
+  static double radius(Tokens t) => t.lenOf('1.35rem');
+  static double rowRadius(Tokens t) => (radius(t) - t.space(2)).clamp(0.0, double.infinity);
   @override
   State<WalletPortfolio> createState() => _WalletPortfolioState();
 }
@@ -59,8 +63,10 @@ class _WalletPortfolioState extends State<WalletPortfolio> {
 
   Widget _panel(Tokens t, Widget child, {Key? key, double inset = 20}) => Container(
     key: key,
-    padding: EdgeInsets.all(inset),
-    decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.lenOf('1.35rem'))),
+    padding: child is PaneSection
+        ? EdgeInsets.fromLTRB(t.space(2), child.title == null ? t.space(2) - 2 : t.space(4), t.space(2), t.space(2) - 2)
+        : EdgeInsets.all(inset),
+    decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(WalletPortfolio.radius(t))),
     child: child,
   );
 
@@ -332,16 +338,17 @@ class _WalletPortfolioState extends State<WalletPortfolio> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _hero(t, data, at, snapshot.connectionState == ConnectionState.waiting, left),
+                ?widget.banner,
                 SizedBox(height: t.space(5)),
                 _heading(t, 'Assets'.t, action: _mini(t, 'wallet-overview-refresh', 'Refresh balance'.t, Lucide.refreshCw, _refresh)),
                 SizedBox(height: t.space(2)),
-                _panel(t, widget.assets, inset: 6),
+                _panel(t, widget.assets),
               ],
             );
             final side = Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: t.space(5),
-              children: [_activity(t, data, at), for (final child in widget.below) child is PaneSection ? _panel(t, child, inset: 6) : child],
+              children: [_activity(t, data, at), for (final child in widget.below) child is PaneSection ? _panel(t, child) : child],
             );
             if (wide) {
               return Row(

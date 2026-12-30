@@ -44,6 +44,8 @@ extension _WidgetLabels on TldrWidget {
     TldrWidget.topicTides => 'Topic tides'.t,
     TldrWidget.contextZoom => 'Context zoom'.t,
     TldrWidget.frontPage => 'Front page'.t,
+    TldrWidget.walletBalances => 'Wallet balances'.t,
+    TldrWidget.walletActions => 'Wallet shortcuts'.t,
   };
 
   LucideIcon get icon => switch (this) {
@@ -76,6 +78,8 @@ extension _WidgetLabels on TldrWidget {
     TldrWidget.topicTides => Lucide.waves,
     TldrWidget.contextZoom => Lucide.zoomIn,
     TldrWidget.frontPage => Lucide.bookOpenText,
+    TldrWidget.walletBalances => LucideMore.wallet,
+    TldrWidget.walletActions => Lucide.repeat,
   };
 }
 

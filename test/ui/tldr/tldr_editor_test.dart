@@ -11,6 +11,9 @@ import 'package:ghost_messaging/chat/scheduled.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/tldr/tldr_layout.dart';
 import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
+import 'package:ghost_messaging/wallet/chains.dart';
+import 'package:ghost_messaging/wallet/wallet.dart';
+import '../../support/wallet_harness.dart' show MemoryVault;
 
 import '../../support/drawn_ink.dart';
 import '../../support/list_harness.dart';
@@ -22,6 +25,20 @@ Future<void> press(WidgetTester tester, String name) async {
   await tester.ensureVisible(by(name));
   await tester.tap(by(name));
   await settle(tester);
+}
+
+class _TestPortfolio extends Wallet {
+  _TestPortfolio() : super(vault: MemoryVault());
+  int queries = 0;
+  @override
+  bool get ready => true;
+  @override
+  String addressOn(WalletChain chain) => '0x1111111111111111111111111111111111111111';
+  @override
+  Future<BigInt?> balance(WalletChain chain, {WalletAsset? asset}) async {
+    queries++;
+    return BigInt.from(42000) * BigInt.from(10).pow(asset?.places ?? 18);
+  }
 }
 
 void main() {
@@ -53,6 +70,27 @@ void main() {
     await settle(tester);
     return state;
   }
+
+  testWidgets('wallet widgets stay private until revealed and send no balance to the layout', (tester) async {
+    final old = Wallet.instance;
+    final wallet = _TestPortfolio();
+    Wallet.instance = wallet;
+    addTearDown(() => Wallet.instance = old);
+    final layout = TldrLayout.decode('[["walletBalances",0,0,6,5],["walletActions",6,0,6,5]]');
+    final state = AppState()..set(TldrLayout.preference, layout.encode());
+    await open(tester, app: state);
+    expect(by('wallet-send'), findsOneWidget);
+    expect(by('wallet-receive'), findsOneWidget);
+    expect(by('wallet-stardust'), findsOneWidget);
+    expect(wallet.queries, 0);
+    await press(tester, 'wallet-eye');
+    expect(wallet.queries, 4);
+    expect(find.text('42,000'), findsNWidgets(4));
+    expect(state.choice(TldrLayout.preference, ''), layout.encode());
+    await press(tester, 'wallet-eye');
+    expect(find.text('42,000'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   void checkPositions(WidgetTester tester) {
     final rects = <Rect>[];

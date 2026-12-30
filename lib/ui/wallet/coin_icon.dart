@@ -20,9 +20,10 @@ import '../common/boned.dart' show BoneWhole;
 abstract final class CoinColors {
   static const monad = Color(0xFF836EF9);
   static const usdc = Color(0xFF2775CA);
+  static const usdm = Color(0xFF156457);
 
   static Color ofChain(WalletChain chain) => monad;
-  static Color of(WalletAsset asset) => asset == WalletAsset.stardust ? const Color(0xffffbd65) : asset.native ? ofChain(asset.chain) : usdc;
+  static Color of(WalletAsset asset) => asset == WalletAsset.stardust ? const Color(0xffffbd65) : asset.native ? ofChain(asset.chain) : asset == WalletAsset.usdmMonad ? usdm : usdc;
 }
 
 /// [asset]'s face, [size] across. [badge]: USDC wears its network's at its foot (on by default).
@@ -34,6 +35,16 @@ class CoinIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (asset == WalletAsset.usdmMonad) {
+      return Semantics(
+        label: asset.label,
+        child: BoneWhole.round(child: Container(
+          width: size, height: size, alignment: Alignment.center,
+          decoration: const BoxDecoration(shape: BoxShape.circle, color: CoinColors.usdm),
+          child: Text('m', style: TextStyle(fontSize: size * .60, height: 1, fontWeight: FontWeight.w800, color: const Color(0xffffffff))),
+        )),
+      );
+    }
     if (asset == WalletAsset.stardust) {
       return Semantics(label: asset.label, child: BoneWhole.round(child: StardustIcon(size: size)));
     }

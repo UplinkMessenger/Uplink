@@ -25,7 +25,8 @@ enum _Route { choose, pair, ledger, portfolio }
 class WalletEntry extends StatefulWidget implements UsagePage {
   @override
   String get usagePage => 'wallet/home';
-  const WalletEntry({super.key, this.wallet, this.device = const LedgerDevice(), this.registration});
+  const WalletEntry({super.key, this.wallet, this.device = const LedgerDevice(), this.registration, this.place = WalletPlace.overview});
+  final WalletPlace place;
   final UsernameRegistrationReview? registration;
   final Wallet? wallet;
   final LedgerDevice device;
@@ -227,7 +228,8 @@ class _WalletEntryState extends State<WalletEntry> with WidgetsBindingObserver, 
       if (widget.registration case final review?) {
         return WalletUsernames(bulk: true, ledger: _ledger, registration: review);
       }
-      return WalletHome(wallet: widget.wallet, ledger: _ledger, onSwitch: _choose);
+      final place = _ledger != null && widget.place == WalletPlace.stardust ? WalletPlace.overview : widget.place;
+      return WalletHome(wallet: widget.wallet, ledger: _ledger, onSwitch: _choose, place: place);
     }
     final t = context.tokens;
     final own = wallet.own;

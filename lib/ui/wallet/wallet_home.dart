@@ -55,8 +55,10 @@ import '../settings/settings.dart' show SettingsSectionRow;
 import '../shell/shell.dart' show AppShell;
 import '../shop/shop_page.dart';
 import '../people/souls.dart' show LockedSoulsCard, SoulFlame, SoulsWay, soulsCount, stardustGold;
+import '../people/username_payment.dart' show MainnetFunds;
 import 'stardust_guide.dart' show showStardustGuide;
 import 'stardust_onchain.dart' show ChainStardustCard;
+import 'stardust_launch.dart' show StardustBanner, launchOffer;
 import 'coin_icon.dart';
 import 'own_approve.dart' show approveOwnSend;
 import 'stardust_links.dart';
@@ -68,7 +70,6 @@ import 'wallet_screen.dart';
 import 'wallet_portfolio.dart';
 import '../../wallet/ledger_wallet.dart';
 import '../../wallet/own_wallet.dart' show OwnSendQuote;
-import '../people/username_payment.dart' show MainnetFunds;
 import '../people/collectible_names.dart' show collectibleNamesRow;
 import 'wallet_usernames.dart';
 import '../motion/motion.dart';
@@ -109,7 +110,6 @@ enum WalletPlace {
 
 /// [units] for the wallet page's big numbers: cut to [most] decimals, as the drawer's are (coinsAbout), with the whole
 /// part grouped by thousands ("12,345.67"), as Stardust's count is (soulsCount).
-@visibleForTesting
 String groupedCoins(BigInt units, {required int places, int most = 4}) =>
     core.moneyGrouped(value: '$units', places: places, most: most);
 
@@ -214,7 +214,10 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  void _readAgain() => setState(clearBalances);
+  void _readAgain() {
+    if (widget.ledger == null) Me.instance.askSouls();
+    setState(clearBalances);
+  }
 
   void _go(String url) => unawaited((widget.open ?? Sms.instance.openLink)(url));
 
@@ -368,10 +371,11 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   List<Buddy> get _friends => Sms.ownNetwork ? [for (final b in Buddies.instance.shownFriends) if (b.state == 'yes') b] : const [];
 
   /// What stands at a place's end in the sidebar: Stardust's count.
-  String? _count(WalletPlace p) => switch (p) {
-        WalletPlace.stardust => _private ? null : soulsCount(Me.instance.souls),
-        _ => null,
-      };
+  String? _count(WalletPlace p) {
+    if (_private || p != WalletPlace.stardust) return null;
+    final count = _stardustAmount;
+    return count == null ? '—' : soulsCount(count);
+  }
 
   /// The wallet in use at the sidebar's head: its disc, its name, how it is had, and its address to copy.
   Widget _walletCard(Tokens t) {
@@ -634,6 +638,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       back: false,
       body: SettingsPaneScope(
         finder: SettingsFinder(),
+        rowRadius: isBevelChrome(t) ? 0 : _place == WalletPlace.overview ? WalletPortfolio.rowRadius(t) : t.radius('md'),
         child: LayoutBuilder(
           builder: (context, box) {
             final overview = _place == WalletPlace.overview;
@@ -710,7 +715,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       onPressed: () => _go(chain.addressPage(address)),
     );
     if (_place == WalletPlace.activity) return [history];
-    if (_place == WalletPlace.balances) return [MainnetFunds(key: ValueKey(address), address: address), _gap, history];
+    if (_place == WalletPlace.balances) return [..._balances(t), history];
     return _overview(t);
   }
 
@@ -757,17 +762,27 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   /// The networks the wallet has an address on; the built-in one's until which wallet there is has been read.
   List<WalletChain> get _chains => [for (final id in _display.chains) ?WalletChain.of(id)];
 
-  /// The coins this wallet has on [c], its own coin first: the built-in wallet's MON (its Stardust token is Stardust's,
-  /// on the Stardust place), or the network's own coin and USDC.
-  List<WalletAsset> _coinsOn(WalletChain c) => [for (final id in core.walletCoinsOn(_display.coins, c.id)) ?WalletAsset.ofId(id)];
+  /// Balance rows include read-only tokens. Send and Withdraw use the transfer catalog.
+  List<WalletAsset> _coinsOn(WalletChain c) => [for (final coin in WalletAsset.portfolio) if (coin.chain == c) coin];
 
   /// Stardust's count, every digit of it: "12,345", where the top bar says "12.3k".
-  String get _stardustCount => groupedCoins(BigInt.from(Me.instance.souls), places: 0);
+  String get _stardustCount {
+    final amount = _stardustAmount;
+    return amount == null ? '—' : groupedCoins(BigInt.from(amount), places: 0);
+  }
+
+  // Without a link use the same address-scoped token read as Wallet settings.
+  bool get _unlinked => widget.ledger == null && _mainnet && Me.instance.chain?.wallet == null;
+  int? get _stardustAmount {
+    if (!_unlinked) return Me.instance.walletStardust;
+    final units = balanceFor(WalletAsset.stardust).held;
+    return units == null ? null : wholeStardust(units);
+  }
 
   /// What is locked: shown, not spendable yet (LockedSoulsCard), and what waits on chain for a wallet to be linked.
   int get _locked => _display.locked;
 
-  Widget get _gap => const SizedBox(height:16);
+  Widget get _gap => SizedBox(height: context.tokens.space(4));
 
   Widget _assetRow(Tokens t, WalletAsset a) => SettingRow(
     key: ValueKey('wallet-home-coin-${a.id}'),
@@ -861,7 +876,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   List<Widget> _overview(Tokens t) {
     final native = _mainnet ? WalletAsset.mon : WalletAsset.nativeOf(_chains.first);
-    final assets = _mainnet ? [WalletAsset.mon] : [for (final c in _chains) ..._coinsOn(c)];
+    final assets = _mainnet ? WalletAsset.portfolio : [for (final c in _chains) ..._coinsOn(c)];
     final sent = _outSent;
     return [
       WalletPortfolio(
@@ -875,15 +890,27 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         receive: () => choose(WalletPlace.deposit),
         withdraw: () => choose(WalletPlace.withdraw),
         activity: () => choose(WalletPlace.activity),
+        banner: widget.ledger == null && !_private ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (_unlinked && StardustHere.spends && StardustChain.current(Me.instance.chain) != null)
+            StardustBanner(
+              key: const ValueKey('wallet-link-stardust'),
+              title: 'Link your Uplink wallet'.t,
+              detail: 'Connect your Stardust balance to your Uplink account.'.t,
+              link: true,
+              open: () => choose(WalletPlace.stardust),
+            ),
+          launchOffer(onView: () => choose(WalletPlace.stardust)),
+        ]) : null,
         assets: PaneSection(
           children: [
             for (final a in assets) _assetRow(t, a),
             if (widget.ledger == null)
               SettingRow(
                 key: const ValueKey('wallet-home-stardust'),
-                icon: SoulFlame(size: 28, twinkleOn: Me.instance.souls),
+                icon: SoulFlame(size: 28, twinkleOn: _stardustAmount),
                 label: 'Stardust',
-                hint: _private || _locked == 0 ? null : Text('{n} stardust locked'.tf({'n': soulsCount(_locked)})),
+                hint: _private ? null : _unlinked ? Text('No wallet is linked to your account yet.'.t)
+                    : _locked == 0 ? null : Text('{n} stardust locked'.tf({'n': soulsCount(_locked)})),
                 value: _private
                     ? const Text('••••')
                     : _figure(t, _stardustCount, '', size: 18, key: const ValueKey('wallet-home-stardust-n'), ink: stardustGold(t)),
@@ -949,8 +976,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   /// Balances: each network's coins, in rows, each number large.
   List<Widget> _balances(Tokens t) => [
-        for (final c in wallet.chains)
-          if (wallet.addressOn(c) case final address?) ...[
+        for (final c in hardwareAddress != null ? [WalletChain.monad] : wallet.chains)
+          if ((hardwareAddress ?? wallet.addressOn(c)) case final address?) ...[
             _card(
               t,
               key: ValueKey('wallet-home-balances-${c.id}'),
@@ -1539,17 +1566,23 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         padding: EdgeInsets.all(t.space(5)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Container(width: 64, height: 64, alignment: Alignment.center, decoration: BoxDecoration(shape: BoxShape.circle, color: gold.withValues(alpha: 0.16)), child: SoulFlame(size: 34, twinkleOn: me.souls)),
+            Container(width: 64, height: 64, alignment: Alignment.center, decoration: BoxDecoration(shape: BoxShape.circle, color: gold.withValues(alpha: 0.16)), child: SoulFlame(size: 34, twinkleOn: _stardustAmount)),
             SizedBox(width: t.space(4)),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Stardust'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
                 _figure(t, _stardustCount, '', size: t.fontSize('3xl'), key: const ValueKey('wallet-home-stardust-count'), ink: gold),
+                if (_unlinked)
+                  Text('No wallet is linked to your account yet.'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))
+                else if (me.souls < me.walletStardust)
+                  Text('{n} available to spend'.tf({'n': groupedCoins(BigInt.from(me.souls), places: 0)}), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
               ]),
             ),
           ]),
         ]),
       ),
+      if (StardustChain.current(me.chain) case final chain?) ...[_gap, ChainStardustCard(chain: chain)]
+      else ...[_gap, launchOffer()],
       _gap,
       _card(
         t,
@@ -1563,7 +1596,6 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           ]),
         ]),
       ),
-      if (StardustChain.current(me.chain) case final chain?) ...[_gap, ChainStardustCard(chain: chain)],
       if (me.locked case final locked?) ...[_gap, LockedSoulsCard(locked: locked, onVerify: () => openSettingsMe(context))],
       // The token, the bridge and this wallet's Stardust on the explorer: off an iPhone, as on the wallet's own page.
       if (StardustHere.spends && address != null) ...[

@@ -33,7 +33,11 @@ enum TldrWidget {
   callRewind,
   topicTides,
   contextZoom,
-  frontPage;
+  frontPage,
+  walletBalances,
+  walletActions;
+
+  bool get walletTile => this == walletBalances || this == walletActions;
 
   static final _sizes = {for (final size in core.recapSizes()) size.name: size};
   int get width => _sizes[name]!.width;

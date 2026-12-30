@@ -70,6 +70,11 @@ import '../inbox/inbox_ui.dart' show inboxTab, inboxMark, openInboxChat, InboxCh
 import '../look/interaction_motion.dart';
 import '../chat/schedule_ui.dart' show scheduleWhen, showScheduledMessage;
 import '../shell/shell.dart' show AppShell;
+import '../../store_build.dart';
+import '../../wallet/chains.dart' show WalletAsset, WalletChain;
+import '../../wallet/wallet.dart' show Wallet;
+import '../wallet/wallet_home.dart' show WalletPlace, groupedCoins;
+import '../wallet/wallet_entry.dart' show WalletEntry;
 import '../chat/skeleton.dart' show Bone, Skeleton;
 import '../calls/watched.dart' show DrawnFor, Watched;
 import '../workspace/discord_voice_rows.dart' show joinDiscordVoice;
@@ -80,6 +85,7 @@ part 'tldr_projection.dart';
 part 'tldr_editor.dart';
 part 'tldr_sources.dart';
 part 'tldr_widgets.dart';
+part 'tldr_wallet.dart';
 part 'tldr_settings.dart';
 part 'tldr_extras.dart';
 part 'tldr_activity.dart';
@@ -258,7 +264,10 @@ class _TldrDashboardState extends State<TldrDashboard> {
         change: (action: action, key: key, x: 0, y: 0, narrowest: 3, options: options),
       );
 
-  List<TldrWidget> get _choices => _editor.choices.map(TldrWidget.values.byName).toList();
+  List<TldrWidget> get _choices => _editor.choices.map(TldrWidget.values.byName)
+      .where((id) => !id.walletTile || _walletAllowed).toList();
+
+  bool get _walletAllowed => widget.scope == null && !StoreBuild.on && !Sms.remote;
 
   void _updateEditor(core.DashboardEditor next) {
     setState(() {
@@ -630,6 +639,9 @@ class _TldrDashboardState extends State<TldrDashboard> {
       late final items = filter.timeline(day.cards);
       // Keep the renderer exhaustive so a newly saved widget always has a view.
       return switch (id) {
+        TldrWidget.walletActions || TldrWidget.walletBalances => _walletAllowed
+            ? _WalletWidget(kind: id, editing: editing)
+            : _Panel(id: id, child: _Quiet(icon: id.icon, words: 'Wallet unavailable'.t)),
         TldrWidget.brief => brief(slot),
         TldrWidget.mentions => inbox(),
         TldrWidget.unread => _Metrics(

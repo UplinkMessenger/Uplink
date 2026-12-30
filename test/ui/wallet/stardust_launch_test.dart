@@ -17,6 +17,106 @@ void main() {
   };
   const action = ValueKey('stardust-launch-action');
   testWidgets(
+    'the portfolio banner opens details without claiming and hides completed offers',
+    (tester) async {
+      final sheet = await loadSheet(tester);
+      var views = 0;
+      for (final state in [
+        'eligible',
+        'phone',
+        'wallet',
+        'locked',
+        'full',
+        'used',
+        'paid',
+        'review',
+        'pending',
+      ]) {
+        final calls = <bool>[];
+        await pumpScreen(
+          tester,
+          sheet,
+          StardustLaunchCard(
+            key: ValueKey(state),
+            load: (claim) async {
+              calls.add(claim);
+              return reply(state);
+            },
+            onView: () => views++,
+          ),
+          AppState(),
+          size: const Size(360, 720),
+        );
+        await tester.pumpAndSettle();
+        final banner = find.byKey(const ValueKey('wallet-launch-banner'));
+        if (const {'eligible', 'phone', 'wallet'}.contains(state)) {
+          expect(banner, findsOneWidget);
+          await tester.tap(banner);
+          await tester.pumpAndSettle();
+        } else {
+          expect(banner, findsNothing);
+        }
+        expect(calls, [false]);
+      }
+      expect(views, 3);
+    },
+  );
+
+  testWidgets(
+    'reminder counts only foreground time and runs once per account',
+    (tester) async {
+      final app = AppState();
+      var foreground = false, shows = 0;
+      final calls = <bool>[];
+      StardustLaunchReminder begin() => StardustLaunchReminder(
+        app: app,
+        ready: () => foreground,
+        owner: () => 'first',
+        read: (claim) async {
+          calls.add(claim);
+          return reply('eligible');
+        },
+        show: () => shows++,
+      );
+      final reminder = begin();
+      await tester.pump(const Duration(minutes: 8));
+      foreground = true;
+      await tester.pump(const Duration(minutes: 2, seconds: 59));
+      expect(calls, isEmpty);
+      await tester.pump(const Duration(seconds: 1));
+      expect(shows, 1);
+      reminder.dispose();
+      final again = begin();
+      await tester.pump(const Duration(minutes: 4));
+      again.dispose();
+      expect(shows, 1);
+      expect(calls, [false]);
+    },
+  );
+
+  testWidgets(
+    'a changed account or existing claim suppresses a delayed reminder',
+    (tester) async {
+      var owner = 'first', shows = 0;
+      final response = Completer<Map<String, dynamic>>();
+      final reminder = StardustLaunchReminder(
+        app: AppState(),
+        ready: () => true,
+        owner: () => owner,
+        read: (claim) async =>
+            owner == 'first' ? response.future : reply('locked'),
+        show: () => shows++,
+      );
+      await tester.pump(const Duration(minutes: 3));
+      owner = 'second';
+      response.complete(reply('eligible'));
+      await tester.pump(const Duration(minutes: 4));
+      reminder.dispose();
+      expect(shows, 0);
+    },
+  );
+
+  testWidgets(
     'opening is read only, one deliberate claim and refresh after locking',
     (tester) async {
       final calls = <bool>[];

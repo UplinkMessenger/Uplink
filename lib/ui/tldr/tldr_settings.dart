@@ -281,7 +281,7 @@ class _WidgetSettingsState extends State<_WidgetSettings> {
                             color: v == WidgetTone.auto ? null : TldrOptions(tone: v).ink(t),
                           ),
                       ]),
-                      if (!isLive) ...[
+                      if (!isLive && !id.walletTile) ...[
                         label('Time range'.t),
                         row([
                           for (final h in [0, 1, 6, 24])
@@ -326,9 +326,9 @@ class _WidgetSettingsState extends State<_WidgetSettings> {
                             ),
                         ]),
                       ],
-                      label(id == TldrWidget.favorites ? 'Favorites'.t : 'Sources'.t),
+                      if (!id.walletTile) label(id == TldrWidget.favorites ? 'Favorites'.t : 'Sources'.t),
                       if (matches.show) field('search', 'Search'.t, search, (v) => setState(() => search = v.toLowerCase())),
-                      if (choices.isEmpty)
+                      if (choices.isEmpty && !id.walletTile)
                         Padding(
                           padding: const EdgeInsets.all(10),
                           child: Tr('Nothing found', style: pageText(t, t.fontSize('sm'))),

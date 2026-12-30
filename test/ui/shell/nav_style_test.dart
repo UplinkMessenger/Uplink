@@ -86,11 +86,11 @@ void main() {
       expect(_key('rail-connect'), findsNothing, reason: 'the phone host has no Connect shortcut');
       expect(contacts.hitTestable(), findsOneWidget);
       expect(tester.getTopLeft(contacts).dy, greaterThan(tester.getBottomLeft(_key('rail-home')).dy));
-      expect(tester.getBottomLeft(contacts).dy, lessThan(tester.getTopLeft(_key('rail-circle-${_owls.seed}')).dy));
       final wallet = _key('rail-wallet');
       expect(wallet.hitTestable(), findsOneWidget);
       expect(tester.getTopLeft(wallet).dy, greaterThan(tester.getBottomLeft(_key('rail-circle-${_owls.seed}')).dy));
-      expect(tester.getBottomLeft(wallet).dy, lessThan(tester.getTopLeft(_key('rail-new')).dy));
+      expect(tester.getBottomLeft(wallet).dy, lessThan(tester.getTopLeft(contacts).dy));
+      expect(tester.getBottomLeft(contacts).dy, lessThan(tester.getTopLeft(_key('rail-new')).dy));
       for (final id in ['more', 'files', 'plugins', 'shop']) {
         expect(_key('rail-$id'), findsNothing);
       }

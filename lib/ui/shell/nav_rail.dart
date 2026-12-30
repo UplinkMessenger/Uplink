@@ -1,11 +1,11 @@
 /// The rail (NavStyle.rail): a column down the window's left on every page.
-/// Home scrolls away. Contacts follows Connect where available and otherwise stays pinned. Messages
+/// Home scrolls away. Contacts follows Connect when available and otherwise follows Wallet. Messages
 /// owns the My files and Archived rows. The shell supplies the actions and counts.
 ///
 /// The circles and workspaces are in the order the person put them, some in folders, as Discord's servers are
 /// (lib/ui/shell/rail_order.dart, and lib/ui/shell/rail_folders.dart for the moving and the folders).
 ///
-/// Wallet, Connect, Contacts and New scroll below the circles on desktop. Your face and Settings are a panel
+/// Wallet, Connect, Contacts and New scroll below the circles on every platform. Your face and Settings are a panel
 /// laid over the foot of the rail and the list together, as Discord's are (lib/ui/people/profile_bubble.dart's ProfilePanel,
 /// laid there by lib/ui/shell/shell.dart). Where the panel is not there (the list put away), the face and
 /// Settings stand at the rail's foot as they did.

@@ -145,9 +145,12 @@ class SettingsFinder {
 /// `.settingsScreen__pane`: a section's page, for the parts of the kit drawn on it. The screen puts one over each
 /// page (settings_screen.dart); a pane drawn outside Settings does without, and its rows are plain.
 class SettingsPaneScope extends InheritedWidget {
-  const SettingsPaneScope({super.key, required this.finder, this.whole = false, this.seeking, required super.child});
+  const SettingsPaneScope({super.key, required this.finder, this.whole = false, this.seeking, this.rowRadius, required super.child});
 
   final SettingsFinder finder;
+
+  /// Optional inner radius for rows inset inside an outer card.
+  final double? rowRadius;
 
   /// Whether a setting on this page is being looked for (a search's hit, a link into Settings): the page is then
   /// built whole in its first frame, where it otherwise builds its later cards in the frames after ([PaneBody]).
@@ -160,7 +163,7 @@ class SettingsPaneScope extends InheritedWidget {
   static SettingsPaneScope? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<SettingsPaneScope>();
 
   @override
-  bool updateShouldNotify(SettingsPaneScope old) => !identical(old.finder, finder) || old.seeking != seeking;
+  bool updateShouldNotify(SettingsPaneScope old) => !identical(old.finder, finder) || old.seeking != seeking || old.rowRadius != rowRadius;
 }
 
 /// Whether the setting a search's hit or a link is looking for on this page is one of [names], folded as the finder
@@ -687,9 +690,10 @@ class SettingRowBox extends StatelessWidget implements PaneRow {
 /// pointer target, leaving a gap either side of the divider.
 Widget settingsRowSurface(BuildContext context, PressState state, Widget child, {bool selected = false}) {
   final t = context.tokens;
-  final compact = SettingsPaneScope.maybeOf(context) != null && !_bevel(t);
+  final pane = SettingsPaneScope.maybeOf(context);
+  final compact = pane != null && !_bevel(t);
   final fill = selected || state.pressed ? t.color('app-paper-3') : const Color(0x00000000);
-  final radius = compact && settingsDesktop(t) ? 8.0 : t.radius('sm');
+  final radius = pane?.rowRadius ?? (compact && settingsDesktop(t) ? 8.0 : t.radius('sm'));
   return Stack(fit: StackFit.passthrough, children: [
     Positioned.fill(
       top: 2, bottom: 2,

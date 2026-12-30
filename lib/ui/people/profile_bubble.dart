@@ -650,7 +650,7 @@ class _PeekState extends State<_Peek> {
                 _PeekRow(
                   key: const ValueKey('profile-peek-souls'),
                   icon: const SoulFlame(size: 16),
-                  label: '${me.souls} stardust',
+                  label: '${me.walletStardust} stardust',
                   end: AppIcon(Lucide.chevronRight, size: 16, color: t.color('app-ink-3')),
                   onPress: () {
                     final host = widget.host;

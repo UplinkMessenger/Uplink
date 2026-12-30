@@ -37,6 +37,9 @@ class WalletChain {
   String toString() => name;
 }
 
+/// Match the whole units reported by the account for a direct token read.
+int wholeStardust(BigInt units) => (units ~/ BigInt.from(10).pow(WalletAsset.stardust.places)).toInt();
+
 /// Something that can be sent: a chain's own coin, or a token on it.
 class WalletAsset {
   WalletAsset._(this._it) : chain = WalletChain.of(_it.chain)!;
@@ -69,6 +72,8 @@ class WalletAsset {
   static final all = [for (final id in walletCatalog.connected) ofId(id)!], builtIn = [for (final id in walletCatalog.builtIn) ofId(id)!];
   static final mon = nativeOf(WalletChain.monad), usdcMonad = ofId(walletCatalog.usdc)!;
   static final stardust = ofId(walletCatalog.stardust)!;
+  static final usdmMonad = known.singleWhere((asset) => asset.chain == WalletChain.monad && asset.symbol == 'USDm');
+  static final portfolio = List<WalletAsset>.unmodifiable([mon, usdcMonad, usdmMonad]);
 
   static List<WalletAsset> on(WalletChain chain) => [for (final id in core.walletAssets(false, chain.id)) ofId(id)!];
   static WalletAsset nativeOf(WalletChain chain) => ofId(chain._it.nativeCoin)!;

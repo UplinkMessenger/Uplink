@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:uplink_core/uplink_core.dart' as core;
+import 'chains.dart' show WalletAsset;
 import 'rpc.dart';
 
 typedef NameBlock = ({String hash, int height, int time});
@@ -140,6 +141,19 @@ class UsernameChain {
     final amounts = await (chain ?? UsernameChain())._both('eth_getBalance', [wallet, 'latest'], relay: true);
     _require(amounts.every((v) => v is String && RegExp(r'^0x(0|[1-9a-f][0-9a-f]{0,63})$').hasMatch(v)));
     return amounts.cast<String>().map(BigInt.parse).reduce((a, b) => a < b ? a : b);
+  }
+
+  /// Read a verified Ledger address without falling back to the in-app account.
+  static Future<BigInt> stablecoinBalance(String address, WalletAsset asset, {UsernameChain? chain}) async {
+    _require(RegExp(r'^0x[0-9a-fA-F]{40}$').hasMatch(address));
+    _require(asset == WalletAsset.usdcMonad || asset == WalletAsset.usdmMonad);
+    final values = await (chain ?? UsernameChain())._both('eth_call', [
+      {'to': asset.contract!, 'data': '0x70a08231${address.substring(2).toLowerCase().padLeft(64, '0')}'},
+      'latest',
+    ], relay: true);
+    final word = values.cast<String>().toSet().single;
+    _require(_hash.hasMatch(word));
+    return BigInt.parse(word);
   }
 
   /// The token IDs are hashes of names. Only the count can be recovered

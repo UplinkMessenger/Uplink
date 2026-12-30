@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/ui/motion/roll.dart' show RollFigure;
 import 'package:ghost_messaging/ui/wallet/stardust_links.dart';
 import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
@@ -367,6 +368,31 @@ void main() {
     await show(t, WalletPlace.deposit);
     expect(control('stardust-here'), findsOneWidget);
     expect(control('deposit-stardust'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('wallet totals follow the linked wallet, separate from pending spending and locks', (t) async {
+    final me = Me.instance;
+    void snapshot(int balance) => me.seedChain({
+      'chain': 143, 'token': StardustChain.token, 'wallet': _first,
+      'balance': balance, 'locked': 100, 'spending': balance, 'coming': 5,
+    });
+    me.seedChain(null);
+    await me.seedSouls(0);
+    snapshot(62122);
+    addTearDown(() => me.seedChain(null));
+    await show(t, WalletPlace.overview);
+    expect(t.widget<RollFigure>(control('stardust-n')).value, 62122);
+    await use(t, 'stardust');
+    expect(find.descendant(of: control('place-stardust'), matching: find.text('62.1k')), findsOneWidget);
+    expect(t.widget<RollFigure>(control('stardust-count')).parts.first.$1, '62,122');
+    expect(find.text('62.1k in your wallet'), findsOneWidget);
+    expect(find.text('0 available to spend'), findsOneWidget);
+    expect(me.souls, 0);
+    snapshot(0);
+    await settle(t);
+    expect(t.widget<RollFigure>(control('stardust-count')).value, 0);
+    expect(find.text('0 available to spend'), findsNothing);
     await close(t);
   });
 
