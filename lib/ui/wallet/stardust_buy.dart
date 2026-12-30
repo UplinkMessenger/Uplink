@@ -34,6 +34,9 @@ class StardustBuyPage extends StatefulWidget {
 }
 
 class _StardustBuyPageState extends State<StardustBuyPage> {
+  // Quick amounts are USDC inputs to the same Rust preview used for custom entries.
+  static const _packs = ['0.50', '1.00', '2.50', '5.00'];
+  bool _custom = false;
   final _amount = TextEditingController();
   final _scroll = ScrollController();
   final _wallet = Listenable.merge([Wallet.instance, Account.instance, Me.instance]);
@@ -171,6 +174,8 @@ class _StardustBuyPageState extends State<StardustBuyPage> {
     _review = null;
     _receipt = result;
     _amount.text = result.usdc;
+    // Receipts may use a canonical amount without trailing zeroes.
+    _custom = !_packs.contains(result.usdc);
     _top();
     if (result.approval && !result.pending && !result.reverted) {
       // A finalized allowance never spends the buyer's USDC on its own.
@@ -228,11 +233,72 @@ class _StardustBuyPageState extends State<StardustBuyPage> {
     ),
   );
 
+  void _choose({String amount = '', bool custom = false}) {
+    if (_busy || !_current || _sale.pending != null) return;
+    FocusScope.of(context).unfocus();
+    final changedMode = _custom != custom;
+    setState(() {
+      _error = null;
+      _custom = custom;
+      _amount.text = amount;
+    });
+    if (changedMode) _top();
+  }
+
+  Widget _pack(Tokens t, String amount, int rate) {
+    final preview = core.stardustSalePreview(amount, rate);
+    final selected = _amount.text == amount;
+    return Semantics(
+      selected: selected,
+      child: SettingRow(
+        key: ValueKey('dust-pack-$amount'),
+        icon: CoinIcon(WalletAsset.stardust, size: 24),
+        label: preview == null ? '—' : _dust(preview.stardust),
+        value: Text(
+          '$amount USDC',
+          textDirection: TextDirection.ltr,
+          style: pageText(t, 16, weight: 'semibold'),
+        ),
+        control: selected ? const AppIcon(Lucide.check, size: 20) : const SizedBox(width: 20),
+        disabled: _busy || preview == null,
+        onPress: () => _choose(amount: amount),
+      ),
+    );
+  }
+
   List<Widget> _entry(Tokens t) {
     final rate = _rate;
     final typed = _amount.text.trim();
     final preview = rate == null || typed.isEmpty ? null : core.stardustSalePreview(typed, rate);
     final invalid = rate != null && typed.isNotEmpty && preview == null;
+    if (!_custom && rate != null) {
+      return [
+        _title(t, 'Choose an amount'.t),
+        SizedBox(height: t.space(1)),
+        _copy(t, _price(rate)),
+        _space(t),
+        PaneSection(
+          children: [
+            for (final amount in _packs) _pack(t, amount, rate),
+            SettingRow(
+              key: const ValueKey('dust-custom'),
+              label: 'Custom amount'.t,
+              icon: const AppIcon(Lucide.pencil, size: 18),
+              disabled: _busy,
+              onPress: () => _choose(custom: true),
+            ),
+          ],
+        ),
+        _space(t),
+        PaneSection(children: [_walletRow(t)]),
+        _space(t),
+        _copy(t, 'You’ll review the USDC approval and the purchase separately. Network fees are paid in MON.'.t),
+        _space(t),
+        _action('review', 'Review purchase'.t, Lucide.arrowRight, preview == null ? null : _quote),
+        _space(t),
+        _copy(t, 'Uplink sets this price. Resale and cash-out aren’t guaranteed.'.t),
+      ];
+    }
     return [
       PaneSection(children: [_walletRow(t)]),
       _space(t),
@@ -275,6 +341,13 @@ class _StardustBuyPageState extends State<StardustBuyPage> {
         _action('retry', 'Try again'.t, Lucide.refreshCw, _readRate)
       else
         _action('review', 'Review purchase'.t, Lucide.arrowRight, preview == null ? null : _quote),
+      if (_custom)
+        RowAction(
+          key: const ValueKey('dust-packs'),
+          disabled: _busy,
+          onPress: () => _choose(),
+          child: Text('Choose a pack'.t, style: pageText(t, 14, weight: 'semibold')),
+        ),
     ];
   }
 

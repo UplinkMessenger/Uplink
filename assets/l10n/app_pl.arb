@@ -5294,5 +5294,9 @@
   "w9c37f50f": "Zezwól na użycie USDC",
   "wa9ae34fa": "Podaj kwotę USDC, za którą kupisz całkowitą liczbę jednostek Stardust.",
   "wdace2ec3": "Za mało USDC w sieci głównej Monad.",
-  "wdaf1ac2d": "Transakcję cofnięto. Opłaty sieciowe mogą nadal obowiązywać."
+  "wdaf1ac2d": "Transakcję cofnięto. Opłaty sieciowe mogą nadal obowiązywać.",
+  "w6238bda6": "Inna kwota",
+  "w6340f7b9": "Osobno sprawdzisz zgodę na użycie USDC i zakup. Opłaty sieciowe są pobierane w MON.",
+  "w9536c234": "Wybierz pakiet",
+  "we089be09": "Wybierz kwotę"
 }

@@ -5294,5 +5294,9 @@
   "w9c37f50f": "Phê duyệt sử dụng USDC",
   "wa9ae34fa": "Nhập số USDC để mua số lượng Stardust nguyên.",
   "wdace2ec3": "Không đủ USDC trên mạng chính Monad.",
-  "wdaf1ac2d": "Giao dịch đã hoàn tác. Bạn vẫn có thể phải trả phí mạng."
+  "wdaf1ac2d": "Giao dịch đã hoàn tác. Bạn vẫn có thể phải trả phí mạng.",
+  "w6238bda6": "Số tiền khác",
+  "w6340f7b9": "Bạn sẽ xem lại riêng bước phê duyệt USDC và bước mua. Phí mạng được thanh toán bằng MON.",
+  "w9536c234": "Chọn gói",
+  "we089be09": "Chọn số tiền"
 }

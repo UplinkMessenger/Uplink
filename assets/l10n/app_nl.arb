@@ -5294,5 +5294,9 @@
   "w9c37f50f": "USDC goedkeuren",
   "wa9ae34fa": "Vul een USDC-bedrag in waarmee je een geheel aantal Stardust kunt kopen.",
   "wdace2ec3": "Onvoldoende USDC op het hoofdnetwerk van Monad.",
-  "wdaf1ac2d": "De transactie is teruggedraaid. Er kunnen nog wel netwerkkosten gelden."
+  "wdaf1ac2d": "De transactie is teruggedraaid. Er kunnen nog wel netwerkkosten gelden.",
+  "w6238bda6": "Ander bedrag",
+  "w6340f7b9": "Je controleert de USDC-toestemming en de aankoop apart. Je betaalt de netwerkkosten in MON.",
+  "w9536c234": "Kies een pakket",
+  "we089be09": "Kies een bedrag"
 }

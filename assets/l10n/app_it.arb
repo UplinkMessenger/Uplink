@@ -5294,5 +5294,9 @@
   "w9c37f50f": "Autorizza USDC",
   "wa9ae34fa": "Inserisci un importo in USDC che permetta di acquistare un numero intero di Stardust.",
   "wdace2ec3": "USDC insufficienti sulla rete principale Monad.",
-  "wdaf1ac2d": "Transazione annullata. Potrebbero comunque applicarsi commissioni di rete."
+  "wdaf1ac2d": "Transazione annullata. Potrebbero comunque applicarsi commissioni di rete.",
+  "w6238bda6": "Altro importo",
+  "w6340f7b9": "Verificherai separatamente l’autorizzazione USDC e l’acquisto. Le commissioni di rete si pagano in MON.",
+  "w9536c234": "Scegli un pacchetto",
+  "we089be09": "Scegli un importo"
 }

@@ -212,9 +212,13 @@ class _Checkout implements StardustPurchase {
   @override
   Future<int> rate() async {
     _require(active);
-    final result = await chain.saleRate(buyer);
-    _require(active);
-    return result;
+    try {
+      final result = await chain.saleRate(buyer);
+      _require(active);
+      return result;
+    } on SaleProblem {
+      throw StardustPurchaseError('Unavailable'.t);
+    }
   }
 
   @override
@@ -248,6 +252,7 @@ class _Checkout implements StardustPurchase {
       throw StardustPurchaseError('This wallet needs MON for the network fee.'.t);
     } on SaleProblem catch (error) {
       throw StardustPurchaseError(switch (error) {
+        SaleProblem.inactive => 'Unavailable'.t,
         SaleProblem.invalid => 'Enter a USDC amount that buys whole Stardust.'.t,
         SaleProblem.stock => 'There isn’t enough Stardust available. Try a smaller amount later.'.t,
         SaleProblem.funds => 'Not enough USDC on Monad Mainnet.'.t,

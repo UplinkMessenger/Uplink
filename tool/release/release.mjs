@@ -226,7 +226,7 @@ say(telegram.said);
 // (lib/inbox/helper_store.dart; Matt, 2026-12-18: "they should be built alongside releases", "download inside the app").
 const helpers = androidHelpers(ROOT);
 for (const h of helpers) say(`  ${h.name}: ${(h.bytes / 1e6).toFixed(1)} MB, ${h.sha256.slice(0, 12)}`);
-run('flutter', ['build', 'apk', '--release', '--target-platform', 'android-arm64', `--build-name=${versionName}`, `--build-number=${versionCode}`, '--dart-define=GHOST_BUILD=' + versionCode, helpersDefine(helpers), ...telegram.args], { cwd: ROOT });
+run('flutter', ['build', 'apk', '--release', '--target-platform', 'android-arm64', '--dart-define=UPLINK_DIRECT_ANDROID=true', `--build-name=${versionName}`, `--build-number=${versionCode}`, '--dart-define=GHOST_BUILD=' + versionCode, helpersDefine(helpers), ...telegram.args], { cwd: ROOT });
 const built = join(ROOT, 'build/app/outputs/flutter-apk/app-release.apk');
 if (!existsSync(built)) fail(`No APK at ${built}.`);
 // Under 200 MB, Signal's helper and all (Matt, 2026-11-16: "it's okay as long as our app bundle stays under 200mb").

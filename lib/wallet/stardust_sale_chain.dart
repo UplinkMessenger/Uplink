@@ -15,9 +15,14 @@ extension StardustSaleNetwork on UsernameChain {
     final pin = core.stardustSale()!;
     final reads = core.stardustSaleReads(buyer, '1')!;
     final block = await _saleBlock(pin);
-    final raw = await _read(block.head, reads.rate, target: pin.sale);
+    final terms = await Future.wait([
+      _read(block.head, reads.rate, target: pin.sale),
+      _read(block.head, reads.available, target: pin.sale),
+      _read(block.head, reads.pilotRecipient, target: pin.sale),
+    ]);
     _fresh(block.head);
-    return core.stardustSaleRate(raw)!;
+    if (!core.stardustSaleOpen(recipient: terms[2], rate: terms[0], available: terms[1])) throw SaleProblem.inactive;
+    return core.stardustSaleRate(terms[0])!;
   }
 
   Future<core.StardustSaleSnapshot> saleSnapshot(String buyer, String typed, {int? deadline}) async {
@@ -31,7 +36,9 @@ extension StardustSaleNetwork on UsernameChain {
       _read(head, reads.available, target: pin.sale),
       _read(head, reads.balance, target: pin.usdc, relay: true),
       _read(head, reads.allowance, target: pin.usdc, relay: true),
+      _read(head, reads.pilotRecipient, target: pin.sale),
     ]);
+    if (!core.stardustSaleOpen(recipient: terms[4], rate: terms[0], available: terms[1])) throw SaleProblem.inactive;
     final rate = core.stardustSaleRate(terms[0])!;
     final price = core.stardustSalePreview(typed, rate);
     if (price == null) throw SaleProblem.invalid;
@@ -44,6 +51,7 @@ extension StardustSaleNetwork on UsernameChain {
       chain: pin.chain,
       typed: typed,
       rate: terms[0],
+      pilotRecipient: terms[4],
       available: terms[1],
       balance: terms[2],
       allowance: terms[3],
@@ -73,4 +81,4 @@ extension StardustSaleNetwork on UsernameChain {
   }
 }
 
-enum SaleProblem implements Exception { invalid, stock, funds }
+enum SaleProblem implements Exception { invalid, stock, funds, inactive }

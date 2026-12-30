@@ -66,6 +66,8 @@ LucideIcon noteIcon(String note) {
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
   (['username reservation', 'secondary username', 'linked username'], Lucide.atSign),
+  (['portfolio chart', 'balance ledger', 'activity groups changes'], LucideMore.chartColumn),
+  (['receive shows your account', 'usdc recipient', 'stardust purchase', 'buy stardust'], LucideMore.wallet),
   (['wallet needs mon', 'send or withdraw mon', 'mainnet address', 'open wallet below contacts'], LucideMore.wallet),
   (['open plugins from settings'], Lucide.store),
   (['hide chats behind a separate pin'], Lucide.lock),
@@ -293,7 +295,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['you, at the foot of the list'], Lucide.circleUser),
   (['an automod for circles and spaces'], Lucide.shieldCheck),
   (['networks when you want them'], Lucide.download),
-  (['more networks on linux'], Lucide.network),
+  (['more networks on linux', 'on linux x86-64, connect'], Lucide.network),
   (['a security review, and its fixes'], Lucide.lock),
   (['signing out means signed out'], Lucide.logOut),
   (['my files beside a linked phone'], Lucide.folderOpen),

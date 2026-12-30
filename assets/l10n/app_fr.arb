@@ -5294,5 +5294,9 @@
   "w9c37f50f": "Autoriser les USDC",
   "wa9ae34fa": "Saisis un montant en USDC permettant d’acheter un nombre entier de Stardust.",
   "wdace2ec3": "Solde USDC insuffisant sur le réseau principal Monad.",
-  "wdaf1ac2d": "La transaction a été annulée. Des frais de réseau peuvent s’appliquer."
+  "wdaf1ac2d": "La transaction a été annulée. Des frais de réseau peuvent s’appliquer.",
+  "w6238bda6": "Montant libre",
+  "w6340f7b9": "Vous vérifierez séparément l’autorisation USDC et l’achat. Les frais de réseau se paient en MON.",
+  "w9536c234": "Choisir un lot",
+  "we089be09": "Choisir un montant"
 }

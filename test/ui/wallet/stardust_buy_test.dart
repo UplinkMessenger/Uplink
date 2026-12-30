@@ -26,6 +26,7 @@ class _Sale implements StardustPurchase {
   StardustReceipt? pending;
   bool reset = false, approval = false, delayed = false, reverted = false, expired = false, offline = false;
   int rates = 0, checks = 0;
+  int price = 1000;
   bool priceChanged = false;
   final quotes = <String>[];
   final signed = <String>[];
@@ -36,7 +37,7 @@ class _Sale implements StardustPurchase {
   Future<int> rate() async {
     rates++;
     if (offline) throw const FormatException();
-    return 1000;
+    return price;
   }
 
   @override
@@ -51,7 +52,7 @@ class _Sale implements StardustPurchase {
       treasury: _treasury,
       maximumFee: approval || reset ? '0.002' : '0.006',
       expires: expired ? DateTime.utc(2000) : DateTime.now().add(const Duration(minutes: 4)),
-      rate: priceChanged ? 800 : 1000,
+      rate: priceChanged ? 800 : price,
     );
   }
 
@@ -129,11 +130,38 @@ Future<void> _tap(WidgetTester tester, String id) async {
 }
 
 Future<void> _enter(WidgetTester tester, String amount) async {
+  if (_key('custom').evaluate().isNotEmpty) await _tap(tester, 'custom');
   await tester.enterText(find.byType(EditableText), amount);
   await settle(tester);
 }
 
 void main() {
+  testWidgets('pack prices use the live Rust preview and only the selected amount goes to review', (tester) async {
+    final sale = _Sale()..price = 2000;
+    await _open(tester, sale);
+    for (final label in ['1,000 SDUST', '2,000 SDUST', '5,000 SDUST', '10,000 SDUST', '0.50 USDC', '1.00 USDC', '2.50 USDC', '5.00 USDC']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await _tap(tester, 'review');
+    expect(sale.quotes, isEmpty);
+    await _tap(tester, 'pack-5.00');
+    await _tap(tester, 'pack-2.50');
+    expect(sale.quotes, isEmpty);
+    await _tap(tester, 'review');
+    expect(sale.quotes, ['2.50']);
+    expect(sale.signed, isEmpty);
+    expect(find.text('Sign and pay 2.50 USDC'), findsOneWidget);
+    expect(find.text('5,000 SDUST'), findsOneWidget);
+    await _tap(tester, 'edit');
+    await _tap(tester, 'custom');
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, isEmpty);
+    await _enter(tester, '0.717');
+    expect(find.text('1,434 SDUST'), findsOneWidget);
+    await _tap(tester, 'packs');
+    await _tap(tester, 'review');
+    expect(sale.quotes, ['2.50']);
+    expect(sale.signed, isEmpty);
+  });
   testWidgets('the rate is read once, Rust previews the full amount, and only a reviewed purchase signs', (tester) async {
     final sale = _Sale();
     await _open(tester, sale);

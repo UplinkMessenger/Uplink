@@ -4,7 +4,7 @@
 
 The [sponsored username checkout](stardust-usernames.md) has its own deployment and funding requirements. It is disabled by default.
 
-The proposed [USDC sale and inventory policy](stardust-sale.md) is separate from the live token. The sale is not active.
+The [USDC sale and inventory policy](stardust-sale.md) covers the separate, one-time pilot. The bridge limit remains 500,000 SDUST per day.
 
 ## Cutover record
 

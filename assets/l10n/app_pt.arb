@@ -5294,5 +5294,9 @@
   "w9c37f50f": "Autorizar USDC",
   "wa9ae34fa": "Insira um valor em USDC que permita comprar uma quantidade inteira de Stardust.",
   "wdace2ec3": "Saldo de USDC insuficiente na rede principal Monad.",
-  "wdaf1ac2d": "A transação foi revertida. Ainda pode haver cobrança de taxas de rede."
+  "wdaf1ac2d": "A transação foi revertida. Ainda pode haver cobrança de taxas de rede.",
+  "w6238bda6": "Outro valor",
+  "w6340f7b9": "Você vai revisar a autorização de USDC e a compra separadamente. As taxas de rede são pagas em MON.",
+  "w9536c234": "Escolha um pacote",
+  "we089be09": "Escolha um valor"
 }

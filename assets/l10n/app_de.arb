@@ -5294,5 +5294,9 @@
   "w9c37f50f": "USDC freigeben",
   "wa9ae34fa": "Gib einen USDC-Betrag ein, mit dem du eine ganze Anzahl Stardust kaufen kannst.",
   "wdace2ec3": "Nicht genug USDC im Monad-Mainnet.",
-  "wdaf1ac2d": "Die Transaktion wurde rückgängig gemacht. Netzwerkgebühren können trotzdem anfallen."
+  "wdaf1ac2d": "Die Transaktion wurde rückgängig gemacht. Netzwerkgebühren können trotzdem anfallen.",
+  "w6238bda6": "Eigener Betrag",
+  "w6340f7b9": "Du prüfst die USDC-Freigabe und den Kauf getrennt. Die Netzwerkgebühren zahlst du in MON.",
+  "w9536c234": "Paket auswählen",
+  "we089be09": "Betrag auswählen"
 }

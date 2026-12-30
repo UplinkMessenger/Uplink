@@ -5294,5 +5294,9 @@
   "w9c37f50f": "Autorizar USDC",
   "wa9ae34fa": "Introduce un importe en USDC que permita comprar unidades enteras de Stardust.",
   "wdace2ec3": "No tienes suficiente USDC en la red principal de Monad.",
-  "wdaf1ac2d": "La transacción se revirtió. Puede que se apliquen comisiones de red."
+  "wdaf1ac2d": "La transacción se revirtió. Puede que se apliquen comisiones de red.",
+  "w6238bda6": "Otro importe",
+  "w6340f7b9": "Revisarás la autorización de USDC y la compra por separado. Las comisiones de red se pagan en MON.",
+  "w9536c234": "Elige un paquete",
+  "we089be09": "Elige un importe"
 }

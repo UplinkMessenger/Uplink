@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,7 +34,9 @@ class _Buyer implements OwnWallet {
 /// Test-only Rust deployment, synthetic receipts and two fake RPC endpoints.
 /// No request uses a public server or submits real funds.
 class _Sale {
+  static final runtime = File('test/wallet/fixtures/stardust_sale_runtime.hex').readAsStringSync().trim();
   final pin = core.stardustSale()!;
+  String pilot = '0x39fe23cbfab7df7df07940749596dc210bae6d06';
   final owner = _Buyer();
   final app = AppState();
   final phone = ListPhone([])..install();
@@ -103,7 +106,7 @@ class _Sale {
         result = {'hash': _word(3), 'number': '0x64', 'timestamp': hex(DateTime.now().millisecondsSinceEpoch ~/ 1000)};
       case 'eth_getCode':
         expectSync(params.first, pin.sale);
-        result = changedCode ? '0x6000' : '0x60006000fd';
+        result = changedCode ? '0x6000' : runtime;
       case 'eth_call':
         final call = params.first as Map;
         final reads = core.stardustSaleReads(buyer, '5')!;
@@ -114,6 +117,7 @@ class _Sale {
         if (user) expectSync(relay, isTrue);
         result = {
           reads.rate: _word(rate),
+          reads.pilotRecipient: _word(pilot),
           reads.available: _word(BigInt.from(stock) * _unit),
           reads.balance: _word(usdc),
           reads.allowance: _word(allowance),
@@ -157,17 +161,29 @@ void main() {
       expect(core.stardustSalePreview(value, 2000), isNull);
     }
   });
-  if (core.stardustSale() == null) {
-    test('a release without a sale pin cannot open or build payment calls', () {
-      expect(StardustPurchase.current(), isNull);
-      expect(core.stardustSaleReads('0x${'1' * 40}', '5'), isNull);
-    });
-    return;
-  }
-  if (core.stardustSale()!.sale.toLowerCase() != '0x1111111111111111111111111111111111111143') return;
+  test('only the pinned mainnet sale and permanent USDC recipient are supported', () {
+    final pin = core.stardustSale()!;
+    expect(pin.chain, 143);
+    expect(pin.sale, '0x692B0fF75a7583E01C758421850AA4f7E9583d5B');
+    expect(pin.treasury, '0xBEb2836305Ef8a5D8968200e344C8CC709252A45');
+    expect(StardustPurchase.current(), isNull);
+  });
+
   late _Sale f;
   setUp(() => f = _Sale());
   tearDown(() => f.owner.forget());
+
+  test('a paused, empty, or unapproved pilot cannot start payment', () async {
+    final flow = f.open();
+    f.stock = 0;
+    await expectLater(flow.rate(), throwsA(isA<StardustPurchaseError>()));
+    await expectLater(flow.quote('5'), throwsA(isA<StardustPurchaseError>()));
+    f.stock = 50000;
+    f.pilot = '0x0000000000000000000000000000000000000000';
+    await expectLater(flow.rate(), throwsA(isA<StardustPurchaseError>()));
+    await expectLater(flow.quote('5'), throwsA(isA<StardustPurchaseError>()));
+    expect((f.owner.signed, f.sends), (0, 0));
+  });
 
   test('approval and delivery each require fresh review and an independent signature', () async {
     final flow = f.open();

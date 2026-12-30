@@ -5294,5 +5294,9 @@
   "w9c37f50f": "USDC kullanımına izin ver",
   "wa9ae34fa": "Tam sayıda Stardust alabileceğin bir USDC tutarı gir.",
   "wdace2ec3": "Monad ana ağında yeterli USDC yok.",
-  "wdaf1ac2d": "İşlem geri alındı. Ağ ücretleri yine de uygulanabilir."
+  "wdaf1ac2d": "İşlem geri alındı. Ağ ücretleri yine de uygulanabilir.",
+  "w6238bda6": "Özel tutar",
+  "w6340f7b9": "USDC iznini ve satın alma işlemini ayrı ayrı inceleyeceksin. Ağ ücretleri MON ile ödenir.",
+  "w9536c234": "Paket seç",
+  "we089be09": "Tutar seç"
 }

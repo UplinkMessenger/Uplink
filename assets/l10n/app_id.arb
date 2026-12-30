@@ -5294,5 +5294,9 @@
   "w9c37f50f": "Izinkan penggunaan USDC",
   "wa9ae34fa": "Masukkan jumlah USDC yang dapat membeli Stardust dalam satuan utuh.",
   "wdace2ec3": "USDC di jaringan utama Monad tidak cukup.",
-  "wdaf1ac2d": "Transaksi dibatalkan. Biaya jaringan mungkin tetap berlaku."
+  "wdaf1ac2d": "Transaksi dibatalkan. Biaya jaringan mungkin tetap berlaku.",
+  "w6238bda6": "Jumlah lain",
+  "w6340f7b9": "Anda akan meninjau persetujuan USDC dan pembelian secara terpisah. Biaya jaringan dibayar dalam MON.",
+  "w9536c234": "Pilih paket",
+  "we089be09": "Pilih jumlah"
 }
