@@ -9,6 +9,8 @@ import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_relay/market_team_protocol.dart';
 
+import '../support/wallet_harness.dart' show ownWallet, signedText;
+
 String _answer(List<String> team) {
   final result = StringBuffer('0x');
   for (final value in [TeamProtocol.chain, 64, team.length]) {
@@ -27,8 +29,13 @@ void main() {
     final fixture = jsonDecode(File('native/core/vectors/packs_run_v1.json').readAsStringSync()) as Map;
     final review = fixture['review'] as Map;
     final rows = (review['revocations'] as List).cast<List>();
-    final signed = rows.firstWhere((row) => row[1] == true && (row[0] as Map)['v'] == 2).first as Map;
-    final id = signed['plugin'] as String, sha = signed['sha256'] as String;
+    final recorded = rows.firstWhere((row) => row[1] == true && (row[0] as Map)['v'] == 2).first as Map;
+    final id = recorded['plugin'] as String, sha = recorded['sha256'] as String;
+    // Repeat the recorded withdrawal under the current registry's domain.
+    final wallet = ownWallet(6);
+    final address = wallet.address.toLowerCase();
+    final words = TeamProtocol.revoke(id, sha, recorded['at'] as int, recorded['why'] as String);
+    final signed = {...recorded, 'key': address, 'sig': signedText(wallet, words)};
     final root = Directory.systemTemp.createTempSync('pack-history-');
     addTearDown(() => root.deleteSync(recursive: true));
     final saved = File('${root.path}/revoked.json');
@@ -62,7 +69,7 @@ void main() {
       }
     }
 
-    await change((review['team'] as List).cast<String>(), true);
+    await change([address], true);
     answer = 'offline';
     await team.refresh(force: true);
     expect(team.current, isNull);

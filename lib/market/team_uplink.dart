@@ -11,7 +11,7 @@ import '../net/hub_carrier.dart' show NetSigner;
 import '../plugins/pack/review.dart';
 import '../wallet/wallet.dart';
 
-/// The same direct RPC path as on-chain usernames. Only the contract address
+/// The Team Uplink registry on Monad mainnet. Only the contract address
 /// leaves the device. No wallet address or membership result is persisted.
 class TeamRoster extends ChangeNotifier {
   TeamRoster({Future<String> Function()? read, Stopwatch? age}) : _read = read ?? _direct, _age = age ?? Stopwatch();
@@ -61,7 +61,8 @@ class TeamRoster extends ChangeNotifier {
 String? reviewWallet() {
   final wallet = Wallet.instance;
   final chain = wallet.chains.firstOrNull;
-  return chain == null ? null : wallet.addressOn(chain)?.toLowerCase();
+  if (chain == null || chain.id != TeamProtocol.chain) return null;
+  return wallet.addressOn(chain)?.toLowerCase();
 }
 
 /// One visit to Admin. The wallet grants this particular hub key queue access,
@@ -75,7 +76,12 @@ class TeamReviewer {
   final TeamRoster roster;
   final String? Function() _current;
   final Future<String> Function(String) _sign;
-  static Future<String> _walletSign(String words) async => (await Wallet.instance.signMessage(words)).signature;
+  static Future<String> _walletSign(String words) async {
+    final signed = await Wallet.instance.signMessage(words);
+    if (signed.chain.id != TeamProtocol.chain) throw const WalletError('Check your Team Uplink wallet and reopen Admin.');
+    return signed.signature;
+  }
+
   core.MarketAccess _access(String key, DateTime now) => core.marketAccess((
     address: address, wallet: _current(), admins: roster.admins, device: _device, key: key,
     issued: _issued?.millisecondsSinceEpoch, now: now.millisecondsSinceEpoch, lifetime: TeamProtocol.lifetime.inMilliseconds,

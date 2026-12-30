@@ -62,11 +62,11 @@ class _ReviewerWallet extends Wallet {
   }
   bool unavailable = false;
   @override
-  List<WalletChain> get chains => connected ? [OwnChain.chain] : [];
+  List<WalletChain> get chains => connected ? [WalletChain.monad] : [];
   @override
   String addressOn(WalletChain chain) => key.address;
   @override
-  Future<WalletSignature> signMessage(String text) async => WalletSignature(chain: OwnChain.chain, address: key.address, signature: signedText(key, text));
+  Future<WalletSignature> signMessage(String text) async => WalletSignature(chain: WalletChain.monad, address: key.address, signature: signedText(key, text));
 
   void disconnectForTest() {
     connected = false;
@@ -115,7 +115,7 @@ void main() {
     ChainRpc.straight = (url, body) async {
       final request = jsonDecode(body);
       expect(request['params'][0]['to'], TeamProtocol.contract);
-      final data = [10143, 64, 1].map((i) => i.toRadixString(16).padLeft(64, '0')).join();
+      final data = [143, 64, 1].map((i) => i.toRadixString(16).padLeft(64, '0')).join();
       return chainSaid({'result': '0x$data${wallet.key.address.substring(2).padLeft(64, '0')}'});
     };
     return wallet;

@@ -179,7 +179,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
           SettingRow(
             icon: AppIcon(Lucide.shieldCheck, size: 20, color: t.color('app-accent')),
             label: 'Team Uplink',
-            hint: Text('Monad testnet · ${shortAddress(wallet)}'),
+            hint: Text('Monad · ${shortAddress(wallet)}'),
             value: q == null ? null : Text('${q.waiting} to review'),
           ),
         ]),

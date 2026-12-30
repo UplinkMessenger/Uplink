@@ -173,7 +173,7 @@ void main() {
     final wallet = ownWallet(7);
     final address = wallet.address.toLowerCase();
     var current = address;
-    final data = [10143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
+    final data = [143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
     final roster = TeamRoster(read: () async => '0x$data${address.substring(2).padLeft(64, '0')}');
     final team = TeamReviewer(address, roster, current: () => current, sign: (text) async => signedText(wallet, text));
     final sid = relay.store.put(bills());
@@ -245,7 +245,7 @@ void main() {
   test('team wallet preserves hub sign-in for reading and resolving abuse only', () async {
     final wallet = ownWallet(7);
     final address = wallet.address.toLowerCase();
-    final data = [10143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
+    final data = [143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
     final roster = TeamRoster(read: () async => '0x$data${address.substring(2).padLeft(64, '0')}');
     final team = TeamReviewer(address, roster, current: () => address, sign: (text) async => signedText(wallet, text));
     final client = MarketApi(hubUrl: 'https://relay.test', signer: admin, reviewer: team,
@@ -288,7 +288,7 @@ void main() {
   TeamReviewer reviewer(String? Function() refusal) {
     final wallet = ownWallet(7);
     final address = wallet.address.toLowerCase();
-    final data = [10143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
+    final data = [143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
     final roster = TeamRoster(read: () async => '0x$data${address.substring(2).padLeft(64, '0')}');
     return TeamReviewer(
       address,
@@ -384,7 +384,7 @@ void main() {
     await ready(keys: const []);
     final wallet = ownWallet(7);
     final address = wallet.address.toLowerCase();
-    final data = [10143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
+    final data = [143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
     final roster = TeamRoster(read: () async => '0x$data${address.substring(2).padLeft(64, '0')}');
     final signatures = <String>[];
     final team = TeamReviewer(address, roster, current: () => address, sign: (text) async {

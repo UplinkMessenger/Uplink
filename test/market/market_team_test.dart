@@ -1,6 +1,7 @@
 // Marketplace approvals signed by a team wallet (lib/market/team_uplink.dart), with the list of reviewers read from the
 // chain.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
@@ -24,12 +25,13 @@ void main() {
   String roster(int chain) => '0x${[chain, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join()}${address.substring(2).padLeft(64, '0')}';
 
   test('the registry\'s roster is read, and fails closed on another chain or malformed result', () async {
-    final good = roster(10143);
+    expect(TeamProtocol.chain, 143);
+    final good = roster(143);
     expect(TeamProtocol.decode(good), [address]);
     var answer = good;
     final team = TeamRoster(read: () async => answer);
     addTearDown(team.dispose);
-    for (final broken in ['0x', roster(143), '${good}00', good.substring(0, 209)]) {
+    for (final broken in ['0x', roster(10143), '${good}00', good.substring(0, 209)]) {
       expect(() => TeamProtocol.decode(broken), throwsFormatException);
       answer = good;
       await team.refresh(force: true);
@@ -37,6 +39,20 @@ void main() {
       answer = broken;
       await team.refresh(force: true);
       expect(team.admins, isEmpty);
+    }
+  });
+
+  test('pre-migration public releases still require the same file and a current team member', () {
+    final snapshot = jsonDecode(File('native/core/vectors/team_cutover.json').readAsStringSync()) as Map;
+    final rows = (snapshot['approvals'] as List).cast<Map>();
+    expect(rows, hasLength(10));
+    for (final row in rows) {
+      final a = PackApproval.fromJson(row);
+      bool accepts(List<String> team, String sha) =>
+          verifyMarketApproval(a, plugin: a.plugin, version: a.version, sha256: sha, keys: team);
+      expect(accepts([a.key], a.sha256), isTrue, reason: a.plugin);
+      expect(accepts([], a.sha256), isFalse);
+      expect(accepts([a.key], '0' * 64), isFalse);
     }
   });
 
@@ -80,7 +96,7 @@ void main() {
   test('wallet-signed listing installs, reloads, and is withdrawn, with no trust in a changed file or a missing roster', () async {
     final dir = Directory.systemTemp.createTempSync('market-team-');
     addTearDown(() => dir.deleteSync(recursive: true));
-    var rpc = roster(10143);
+    var rpc = roster(143);
     final team = TeamRoster(read: () async => rpc);
     final signer = TeamReviewer(address, team, current: () => address, sign: (s) async => signedText(wallet, s));
     final pack = billsPack(), bytes = packBytes(pack);
