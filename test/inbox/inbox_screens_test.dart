@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/app/native_client.dart';
+import 'package:ghost_messaging/chat/typing.dart' show TypingQuill;
 import 'package:ghost_messaging/inbox/bluesky.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
@@ -42,7 +43,19 @@ class FakeNetwork extends InboxNetwork {
   final Map<String, List<InboxMessage>> _messages;
   final sent = <(String, String)>[];
   final read = <String>[];
+  final typed = <String>[];
+  final _typing = <String, List<String>>{};
   String? watched;
+
+  void setTyping(String chatId, List<String> names) {
+    _typing[chatId] = names;
+    tellAside(() => notifyChat(chatId));
+  }
+
+  @override
+  Future<void> typing(String chatId) async => typed.add(chatId);
+  @override
+  List<String> typingIn(String chatId) => _typing[chatId] ?? const [];
 
   @override
   InboxState get state => InboxState.ready;
@@ -680,5 +693,111 @@ void main() {
     await settle(tester);
     expect(marked('Jo Park'), isTrue);
     expect(marked('Weekend crew'), isFalse);
+  });
+
+  testWidgets('channels show a megaphone icon and replace the composer with a read-only footer unless the user may post', (tester) async {
+    final sheet = await loadSheet(tester);
+    final at = now.subtract(const Duration(minutes: 2));
+    final net = FakeNetwork('telegram', 'Telegram', [
+      InboxChat(network: 'telegram', id: '-6', title: 'Daily News', date: at, snippet: 'Morning update', group: true, channel: true, canSend: false, adminsWrite: true),
+      InboxChat(network: 'telegram', id: '-7', title: 'My Channel', date: at, snippet: 'Draft note', group: true, channel: true, canSend: true, adminsWrite: true),
+      InboxChat(network: 'telegram', id: '-8', title: 'Quiet Group', date: at, snippet: 'Rules', group: true, canSend: false, adminsWrite: true),
+    ], {
+      '-6': [InboxMessage(id: '1', text: 'Morning update', date: at, mine: false, sender: 'Daily News')],
+      '-7': [InboxMessage(id: '1', text: 'Draft note', date: at, mine: true)],
+      '-8': [InboxMessage(id: '1', text: 'Rules', date: at, mine: false, sender: 'Admin')],
+    });
+    Inbox.instance = Inbox.of([net]);
+
+    // List row shows the megaphone icon only on broadcast channels.
+    await pumpScreen(tester, sheet, Column(children: [
+      for (final chat in net.chats) InboxChatRow(chat: chat, onPress: () {}),
+    ]), AppState());
+    expect(find.byKey(const ValueKey('channel-icon')), findsNWidgets(2));
+
+    // Read-only channel: megaphone icon in header, channel subtitle, no composer, read-only footer.
+    await pumpScreen(tester, sheet, InboxChatScreen(network: net, chatId: '-6'), AppState());
+    expect(find.byKey(const ValueKey('chat-channel-icon')), findsOneWidget);
+    expect(find.text('Telegram channel'), findsOneWidget);
+    expect(find.byKey(const ValueKey('group-members')), findsNothing);
+    expect(find.byType(InboxComposer), findsNothing);
+    expect(find.byKey(const ValueKey('inbox-read-only')), findsOneWidget);
+    expect(find.text('Only admins can post here'), findsOneWidget);
+
+    // Writable admin in a channel: megaphone icon, composer shown with the quiet admin line above it.
+    await pumpScreen(tester, sheet, InboxChatScreen(network: net, chatId: '-7'), AppState());
+    expect(find.byKey(const ValueKey('chat-channel-icon')), findsOneWidget);
+    expect(find.byType(InboxComposer), findsOneWidget);
+    expect(find.byKey(const ValueKey('inbox-read-only')), findsNothing);
+    expect(find.byKey(const ValueKey('inbox-read-only-admin')), findsOneWidget);
+
+    // Read-only non-channel group: no channel icon, group subtitle, no composer, read-only footer.
+    await pumpScreen(tester, sheet, InboxChatScreen(network: net, chatId: '-8'), AppState());
+    expect(find.byKey(const ValueKey('chat-channel-icon')), findsNothing);
+    expect(find.text('Telegram group'), findsOneWidget);
+    expect(find.byType(InboxComposer), findsNothing);
+    expect(find.byKey(const ValueKey('inbox-read-only')), findsOneWidget);
+  });
+
+  testWidgets('non-workspace networks show typing indicators in chat and sidebar and send typing from the composer', (tester) async {
+    final sheet = await loadSheet(tester);
+    final at = now.subtract(const Duration(minutes: 1));
+    final signal = FakeNetwork('signal', 'Signal', [
+      InboxChat(network: 'signal', id: 's1', title: 'Ana', date: at, snippet: 'hey'),
+      InboxChat(network: 'signal', id: 's2', title: 'Ben', date: at.subtract(const Duration(minutes: 5)), snippet: 'later'),
+      InboxChat(network: 'signal', id: 's-ro', title: 'Announcements', date: at.subtract(const Duration(minutes: 10)), snippet: 'news', group: true, channel: true, canSend: false, adminsWrite: true),
+    ], {
+      's1': [InboxMessage(id: '1', text: 'hey', date: at, mine: false, sender: 'Ana')],
+      's-ro': [InboxMessage(id: '1', text: 'news', date: at, mine: false, sender: 'Announcements')],
+    });
+    Inbox.instance = Inbox.of([signal]);
+
+    // Sidebar row: quill appears only on the chat where someone is typing.
+    await pumpScreen(tester, sheet, Column(children: [
+      for (final chat in signal.chats) InboxChatRow(key: ValueKey('row-${chat.id}'), chat: chat, onPress: () {}),
+    ]), AppState());
+    expect(find.byType(TypingQuill), findsNothing);
+    signal.setTyping('s1', ['Ana']);
+    await tester.pump();
+    expect(find.descendant(of: find.byKey(const ValueKey('row-s1')), matching: find.byType(TypingQuill)), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('row-s2')), matching: find.byType(TypingQuill)), findsNothing);
+    signal.setTyping('s1', const []);
+    await tester.pump();
+    expect(find.byType(TypingQuill), findsNothing);
+
+    // Open Signal chat: reserved typing line stays the same height with no layout shift, displays typing text and quill, then hides it.
+    await pumpScreen(tester, sheet, InboxChatScreen(network: signal, chatId: 's1'), AppState());
+    final line = find.byKey(const ValueKey('inbox-typing'));
+    expect(line, findsOneWidget);
+    final room = tester.getSize(line);
+    expect(find.text('Ana is typing…'), findsNothing);
+    expect(find.byType(TypingQuill), findsNothing);
+
+    signal.setTyping('s1', ['Ana']);
+    await tester.pump();
+    expect(find.descendant(of: line, matching: find.text('Ana is typing…')), findsOneWidget);
+    expect(find.descendant(of: line, matching: find.byType(TypingQuill)), findsOneWidget);
+    expect(tester.getSize(line).height, room.height);
+
+    signal.setTyping('s1', const []);
+    await tester.pump();
+    expect(find.text('Ana is typing…'), findsNothing);
+    expect(find.byType(TypingQuill), findsNothing);
+    expect(tester.getSize(line).height, room.height);
+
+    // Typing into the composer invokes network.typing(chatId).
+    expect(signal.typed, isEmpty);
+    await tester.enterText(find.byType(EditableText).last, 'hi');
+    await tester.pump();
+    expect(signal.typed, ['s1']);
+
+    // Read-only channel: no typing line and no composer (cannot send typing).
+    signal.typed.clear();
+    signal.setTyping('s-ro', ['Admin']);
+    await pumpScreen(tester, sheet, InboxChatScreen(network: signal, chatId: 's-ro'), AppState());
+    expect(find.byKey(const ValueKey('inbox-typing')), findsNothing);
+    expect(find.text('Admin is typing…'), findsNothing);
+    expect(find.byType(InboxComposer), findsNothing);
+    expect(signal.typed, isEmpty);
   });
 }

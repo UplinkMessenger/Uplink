@@ -189,7 +189,7 @@ class _Chats extends InboxNetwork {
   }
 
   /// Someone is typing, or a receipt says nothing new: told to everyone, and nothing of the chats is otherwise.
-  void typing() => tellAside(notifyListeners);
+  void someoneTyping() => tellAside(notifyListeners);
 
   void marks(String? chat) {
     scam = chat;
@@ -495,7 +495,7 @@ void main() {
 
       zero();
       for (var i = 0; i < 3; i++) {
-        net.typing();
+        net.someoneTyping();
         expect(engine.debugLooking, isFalse, reason: 'not even a look that finds nothing to do');
         await _looked(tester, engine);
         await tester.pump(const Duration(seconds: 1));
@@ -656,26 +656,26 @@ void main() {
       expect(await then('and no longer', () => net.marks(null)), contains('4-10'));
       expect(await then('a chat held back by the Human check', () {
         InboxNetwork.holding = (n) => n.id == 'net' ? _held : const {};
-        net.typing();
+        net.someoneTyping();
       }), isNot(contains('4-10')));
       expect(await then('and passed', () {
         InboxNetwork.holding = null;
-        net.typing();
+        net.someoneTyping();
       }), contains('4-10'));
       expect(await then('a chat archived on another device and brought back, all before the next look', () {
         for (final archived in ['c4', '']) {
           app.set('inbox_net_archived', archived);
-          net.typing();
+          net.someoneTyping();
         }
       }), contains('4-10'));
       expect(await then('a chat archived on another device, and someone typing', () {
         app.set('inbox_net_archived', 'c4');
-        net.typing();
+        net.someoneTyping();
       }), isNot(contains('4-10')));
       expect(await then('a message deleted on another device, and someone typing', () {
         app.set('inbox_net_archived', '');
         app.set('inbox_net_deleted_msg_c0', '0-10');
-        net.typing();
+        net.someoneTyping();
       }), allOf(contains('4-10'), isNot(contains('0-10'))));
       // The followed message can not be had while its chat is muted, and others are found by the text alone.
       expect(await then('the chat of a followed message muted', () => net.mute('c5', true)), contains('4-10'));
@@ -955,12 +955,12 @@ void main() {
       expect(_hits(engine), found, reason: 'its network come up');
       // Whoever wrote it blocked by another device, which tells nobody: noticed with the network's next word, whatever that is.
       await during(engine.refresh, () => app.set('inbox_two_blocked', 'u6'));
-      two.typing();
+      two.someoneTyping();
       await _looked(tester, engine);
       expect(_hits(engine), isNot(found), reason: 'its writer blocked');
       expect(_hits(engine), await _afresh(tester, app));
       await during(engine.refresh, () => app.set('inbox_two_blocked', ''));
-      two.typing();
+      two.someoneTyping();
       await _looked(tester, engine);
       expect(_hits(engine), found, reason: 'and let back in');
       expect(found, await _afresh(tester, app));
@@ -1080,8 +1080,8 @@ void main() {
         expect(_hits(engine), await _afresh(tester, app));
       }
 
-      await once(net.typing);
-      await once(net.typing, broken: 'all');
+      await once(net.someoneTyping);
+      await once(net.someoneTyping, broken: 'all');
       await once(() {
         _leave(tester);
         _return(tester);
@@ -1281,7 +1281,7 @@ void main() {
         ChatMapWarmup.debugTasks = waits = 0;
         asked.clear();
         for (var i = 0; i < 3; i++) {
-          net.typing();
+          net.someoneTyping();
           await tester.pump(const Duration(seconds: 1));
         }
         await round(tester);

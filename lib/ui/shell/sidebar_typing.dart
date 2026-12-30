@@ -3,7 +3,6 @@ import 'package:glacier/glacier.dart';
 
 import '../../friends/groups.dart';
 import '../../inbox/inbox.dart';
-import '../../inbox/workspaces.dart';
 import '../../sms.dart';
 import '../../chat/typing.dart';
 import '../../voice/channels.dart';
@@ -39,11 +38,10 @@ class SidebarTyping extends StatelessWidget {
     return SidebarTyping._(Typing.instance, () => Typing.instance.inChat(chat).map(voice.nameOf).toList());
   }
 
-  static Widget? workspace(InboxNetwork network, String chat) {
-    final workspace = workspacesOf(network);
-    if (workspace == null) return null;
-    return SidebarTyping._(network.changesFor(chat), () => workspace.typingIn(chat));
-  }
+  static Widget inbox(InboxNetwork network, String chat) =>
+      SidebarTyping._(network.changesFor(chat), () => network.typingIn(chat));
+
+  static Widget workspace(InboxNetwork network, String chat) => inbox(network, chat);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(

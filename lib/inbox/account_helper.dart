@@ -848,14 +848,6 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   }
 
   @override
-  Future<void> typing(String chatId) async {
-    if (isUp) LinkedAccount.tell(core.linkedTyping(there!, chatId));
-  }
-
-  @override
-  List<String> typingIn(String chatId) => [for (final who in rows[chatId]?.typing ?? const <String>[]) who.isEmpty ? 'Someone' : who];
-
-  @override
   bool get hasThreads => service.threads;
 
   /// Brings a page of a thread. Gives what the next page is asked for by; empty after the last.

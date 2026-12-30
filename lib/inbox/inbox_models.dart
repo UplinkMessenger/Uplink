@@ -28,6 +28,9 @@ class InboxChat {
     this.flag,
     this.muted = false,
     this.listed = true,
+    this.channel = false,
+    this.canSend = true,
+    this.adminsWrite = false,
   });
 
   /// [InboxNetwork.id] of the network it is on.
@@ -68,6 +71,15 @@ class InboxChat {
   /// Whether the network lists the conversation, even when opened directly.
   final bool listed;
 
+  /// A broadcast channel (such as a Telegram channel): shown with a channel icon, read-only unless the account may post.
+  final bool channel;
+
+  /// Whether this account may send messages in the conversation.
+  final bool canSend;
+
+  /// Whether only admins may post here, even when this account is one of them.
+  final bool adminsWrite;
+
   /// With what a new message or a read changes; the rest (pinned, muted, the stranger marks) as it is.
   InboxChat copyWith({String? title, DateTime? date, String? snippet, int? unread, String? avatar, bool? lastFromMe}) => InboxChat(
     network: network,
@@ -86,6 +98,9 @@ class InboxChat {
     flag: flag,
     muted: muted,
     listed: listed,
+    channel: channel,
+    canSend: canSend,
+    adminsWrite: adminsWrite,
   );
 }
 

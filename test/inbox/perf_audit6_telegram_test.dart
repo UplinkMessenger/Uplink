@@ -271,7 +271,7 @@ void main() {
     expect(tg.state, InboxState.ready);
     _arriving(people: people, groups: groups, archived: archived, channels: channels).forEach(td.say);
     await settle();
-    expect(tg.chats, hasLength(people + groups));
+    expect(tg.chats, hasLength(people + groups + channels));
     expect(tg.archivedChats, hasLength(archived));
     return (tg, td);
   }
@@ -648,7 +648,8 @@ void main() {
       }
       _arriving(people: 0, groups: 0, channels: 2).forEach(td.say);
       await settle();
-      expect(tg.chats, isEmpty);
+      expect(tg.chats, hasLength(2));
+      expect(tg.chats.every((c) => c.channel && !c.canSend), isTrue);
       expect(tg.archivedChats, isEmpty);
     });
   });
@@ -735,8 +736,8 @@ void main() {
       }
       await settle();
       perf('tg3', 'tellings of the whole network as 200 chats, 60 channels and 120 people come once the first pages are in, told one by one', told, 'notifications');
-      expect(told, lessThanOrEqualTo(520), reason: 'a person, a chat and its last message, once each; a channel, never');
-      expect(tg.chats, hasLength(200));
+      expect(told, lessThanOrEqualTo(660), reason: 'a person, a chat or channel and its last message, once each');
+      expect(tg.chats, hasLength(260));
     });
 
     // The same at a start: what comes with the first pages is told together, at most once in 40 ms. Four things are said
@@ -764,10 +765,10 @@ void main() {
         td.say({'@type': 'error', 'code': 404, '@extra': td.sent.lastWhere((r) => r['@type'] == 'loadChats')['@extra']});
         await tester.pump();
       }
-      expect(tg.chats, hasLength(200));
+      expect(tg.chats, hasLength(260));
     });
 
-    test('100 posts in channels, which no list of Uplink\'s shows', () async {
+    test('100 posts in listed channels arrive and stay listed as read-only channels', () async {
       final (tg, td) = await signedIn(channels: 60);
       watched(tg);
       var told = 0;
@@ -779,9 +780,10 @@ void main() {
         }
       }
       perf('tg3', 'tellings of the whole network for 100 posts in channels, each said in 3 updates', told, 'notifications');
-      expect((told, tg.messagesOf('${_channelAt(0)}').length), (0, 0));
-      expect(tg.chats, hasLength(200));
-      expect(tg.chats.map((c) => c.title), isNot(contains(startsWith('Channel'))));
+      expect(tg.chats, hasLength(260));
+      expect(tg.messagesOf('${_channelAt(0)}'), isNotEmpty);
+      expect(tg.chatById('${_channelAt(0)}')!.channel, isTrue);
+      expect(tg.chatById('${_channelAt(0)}')!.canSend, isFalse);
     });
 
     test('an open chat, while 100 messages come to another', () async {
@@ -826,11 +828,15 @@ void main() {
       expect(tg.messagesOf('${_groupAt(0)}'), hasLength(100));
     });
 
-    // A channel is in no list here, and can still be opened (a profile card's, the API's): from then on its posts are
-    // kept and told of as they come, are edited and go.
-    test('a channel opened hears of its posts as any chat does', () async {
-      final (tg, td) = await signedIn(channels: 2);
+    // An unlisted channel is in no list here, and can still be opened (a profile card's, the API's): from then on its
+    // posts are kept and told of as they come, are edited and go.
+    test('an unlisted channel opened hears of its posts as any chat does', () async {
+      final (tg, td) = await signedIn();
       final id = _channelAt(0), other = _channelAt(1);
+      for (final ch in [id, other]) {
+        td.say({'@type': 'updateNewChat', 'chat': _chat(ch, 'Channel $ch', _channel(ch), places: const [])});
+      }
+      await settle();
       final before = td.answer;
       td.answer = (r) => r['@type'] == 'getChatHistory' && r['from_message_id'] == 0 ? {'@type': 'messages', 'messages': [_message(5, id, at: soon, text: 'there before')]} : before(r);
       await tg.load('$id');
