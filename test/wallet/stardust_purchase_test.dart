@@ -35,7 +35,10 @@ class _Buyer implements OwnWallet {
 /// No request uses a public server or submits real funds.
 class _Sale {
   static final runtime = File('test/wallet/fixtures/stardust_sale_runtime.hex').readAsStringSync().trim();
-  final pin = core.stardustSale()!;
+  static final nextRuntime = File('test/wallet/fixtures/stardust_reserve_sale_runtime.hex').readAsStringSync().trim();
+  final next = core.stardustReserveSale()!;
+  bool activated = false;
+  core.StardustSale get pin => activated ? next : core.stardustSale()!;
   String pilot = '0x39fe23cbfab7df7df07940749596dc210bae6d06';
   final owner = _Buyer();
   final app = AppState();
@@ -105,19 +108,28 @@ class _Sale {
       case 'eth_getBlockByNumber':
         result = {'hash': _word(3), 'number': '0x64', 'timestamp': hex(DateTime.now().millisecondsSinceEpoch ~/ 1000)};
       case 'eth_getCode':
-        expectSync(params.first, pin.sale);
-        result = changedCode ? '0x6000' : runtime;
+        expectSync(params.first, anyOf(pin.sale, next.sale));
+        result = changedCode
+            ? '0x6000'
+            : params.first == next.sale
+            ? nextRuntime
+            : runtime;
       case 'eth_call':
         final call = params.first as Map;
-        final reads = core.stardustSaleReads(buyer, '5')!;
+        final reads = core.stardustSaleReads(sale: pin.sale, buyer: buyer, typed: '5')!;
         expectSync(params.last, {'blockHash': _word(3), 'requireCanonical': true});
         final data = call['data'] as String;
+        if (data == core.stardustSaleActivation()) {
+          expectSync(call['to'], next.sale);
+          result = _word(activated ? 1 : 0);
+          break;
+        }
         final user = data == reads.allowance || data == reads.balance;
         expectSync(call['to'], user ? pin.usdc : pin.sale);
         if (user) expectSync(relay, isTrue);
         result = {
           reads.rate: _word(rate),
-          reads.pilotRecipient: _word(pilot),
+          reads.recipient: _word(activated ? pin.treasury : pilot),
           reads.available: _word(BigInt.from(stock) * _unit),
           reads.balance: _word(usdc),
           reads.allowance: _word(allowance),
@@ -185,6 +197,34 @@ void main() {
     expect((f.owner.signed, f.sends), (0, 0));
   });
 
+  test('a change of sale invalidates the quote and requires a new review', () async {
+    final flow = f.open();
+    final old = await flow.quote('5');
+    expect(old.contract, core.stardustSale()!.sale);
+    f.activated = true;
+    f.stock = 1500000;
+    await expectLater(flow.submit(old, () => true), throwsA(isA<StardustPurchaseError>()));
+    expect((f.owner.signed, f.sends), (0, 0));
+    final approval = await flow.quote('5');
+    expect(approval.contract, f.next.sale);
+    expect(approval.approval, isTrue);
+    expect((await flow.submit(approval, () => true)).pending, isFalse);
+    f.allowance = f.usdc;
+    final buy = await flow.quote('5');
+    expect(buy.contract, f.next.sale);
+    expect((await flow.submit(buy, () => true)).reverted, isFalse);
+    expect((f.owner.signed, f.sends, f.updates), (2, 2, 1));
+  });
+  test('the reserve cannot fall back to pilot inventory after activation', () async {
+    f.activated = true;
+    final flow = f.open();
+    for (final amount in [0, 1500001]) {
+      f.stock = amount;
+      await expectLater(flow.rate(), throwsA(isA<StardustPurchaseError>()));
+      await expectLater(flow.quote('5'), throwsA(isA<StardustPurchaseError>()));
+    }
+    expect((f.owner.signed, f.sends), (0, 0));
+  });
   test('approval and delivery each require fresh review and an independent signature', () async {
     final flow = f.open();
     expect(await flow.rate(), 2000);

@@ -179,8 +179,9 @@ class _Checkout implements StardustPurchase {
     try {
       final data = jsonDecode(_saved) as Map;
       final hash = data['hash'] as String;
-      if (!_hash.hasMatch(hash) || data['sale'] != core.stardustSale()!.sale) return null;
+      if (!_hash.hasMatch(hash)) return null;
       final order = core.stardustSaleReplay(
+        sale: data['sale'] as String,
         buyer: buyer,
         typed: data['usdc'] as String,
         rate: data['rate'] as int,
@@ -239,7 +240,7 @@ class _Checkout implements StardustPurchase {
         sdust: _amount(order),
         rate: order.price.rate,
         maximumFee: coinsWords(BigInt.parse(review!.maximumFee)),
-        contract: core.stardustSale()!.sale,
+        contract: order.sale,
         treasury: core.stardustSale()!.treasury,
         expires: DateTime.fromMillisecondsSinceEpoch((order.deadline - 4) * 1000, isUtc: true),
         approval: order.action != 'buy',
@@ -266,7 +267,7 @@ class _Checkout implements StardustPurchase {
       _key,
       jsonEncode({
         'hash': sent.hash,
-        'sale': core.stardustSale()!.sale,
+        'sale': sent.order.sale,
         'usdc': sent.order.price.usdc,
         'rate': sent.order.price.rate,
         'deadline': sent.order.deadline,
