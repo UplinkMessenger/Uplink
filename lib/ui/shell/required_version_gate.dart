@@ -169,7 +169,7 @@ class _RequiredVersionGateState extends State<RequiredVersionGate> {
     void restart() => unawaited(desk == null ? _requestUpdate() : desk.restart());
     return switch (gate.step) {
       core.WindowUpdate.progress => (said: 'Downloading the update'.t, progress: desk == null ? UpdateNotice.instance.update.progress : desk.progress, label: null, act: null, download: show),
-      core.WindowUpdate.restart => (said: null, progress: null, label: 'Relaunch now', act: restart, download: show),
+      core.WindowUpdate.restart => (said: null, progress: null, label: desk == null && UpdateNotice.instance.needsInstallPermission ? 'Allow installing updates' : 'Relaunch now', act: restart, download: show),
       core.WindowUpdate.wait => (said: null, progress: null, label: null, act: null, download: show),
       core.WindowUpdate.retry => (said: desk?.problem, progress: null, label: 'Try again', act: check, download: show),
       core.WindowUpdate.offer => (said: null, progress: null, label: 'Update now', act: check, download: show),
@@ -181,7 +181,7 @@ class _RequiredVersionGateState extends State<RequiredVersionGate> {
     _requesting = true;
     try {
       if (_gate.install) {
-        await Sms.instance.updateInstall();
+        await UpdateNotice.instance.install();
       } else {
         await Sms.instance.updateCheck(install: true);
       }

@@ -220,6 +220,43 @@ void main() {
     }
   });
 
+  testWidgets('a downloaded phone update opens install permission when Android requires it', (tester) async {
+    final sheet = await loadSheet(tester);
+    final actions = <String>[];
+    var allowed = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method == 'update') return {'phase': 'ready', 'available': '1.0.3', 'canInstall': allowed};
+      if (['allowInstalls', 'updateInstall', 'updateCheck'].contains(call.method)) actions.add(call.method);
+      return null;
+    });
+    await pumpScreen(tester, sheet, const Center(child: UpdateCard()), AppState());
+    await settle(tester);
+    expect(find.text('Uplink 1.0.3 is ready'), findsOneWidget);
+    expect(UpdateNotice.instance.update.canInstall, isFalse);
+    final act = find.byKey(const ValueKey('update-card-act'));
+    await tester.tap(act);
+    await tester.pump();
+    expect(actions, ['allowInstalls']);
+
+    Future<void> returnFromSettings() async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+    }
+
+    await returnFromSettings();
+    expect(find.text('Open settings'), findsOneWidget);
+    await tester.tap(find.text('Uplink 1.0.3 is ready'));
+    await tester.pump();
+    expect(actions, ['allowInstalls', 'allowInstalls']);
+    allowed = true;
+    await returnFromSettings();
+    expect(find.text('Open settings'), findsNothing);
+    await tester.tap(find.text('Relaunch now'));
+    await tester.pump();
+    expect(actions, ['allowInstalls', 'allowInstalls', 'updateInstall']);
+  });
+
   testWidgets('on a phone, the card at the top of the list, as before', (tester) async {
     final sheet = await loadSheet(tester);
     ListPhone([ListPhone.conversation(1, '+15551230001', 'See you at 7', name: 'Maya Chen')]).install();

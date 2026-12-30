@@ -62,6 +62,10 @@ class UpdateNotice extends ChangeNotifier with WidgetsBindingObserver {
       _from = updates;
       _sub = updates.stream.listen(_heard);
     }
+    _refresh();
+  }
+
+  void _refresh() {
     Sms.instance.update().then((u) {
       _heard(u);
       tell();
@@ -70,7 +74,10 @@ class UpdateNotice extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) tell();
+    if (state != AppLifecycleState.resumed) return;
+    tell();
+    // Android can grant permission in Settings without the downloaded update changing phase.
+    if (needsInstallPermission) _refresh();
   }
 
   void _heard(UpdateState u) {
@@ -95,8 +102,11 @@ class UpdateNotice extends ChangeNotifier with WidgetsBindingObserver {
   /// Whether there is something to say that hasn't been put away, and has come in ([tell]).
   bool shownIn(AppState app) => _stands = core.windowBanner(visible: updateWords(_update) != null, told: _told, available: _update.available, dismissed: app.choice('update_dismissed', ''));
 
-  /// Update now, or Relaunch now once it is in place.
-  void act() => _update.phase == 'ready' ? Sms.instance.updateInstall() : Sms.instance.updateCheck(install: true);
+  bool get needsInstallPermission => _update.phase == 'ready' && !_update.canInstall;
+
+  Future<void> install() => needsInstallPermission ? Sms.instance.allowInstalls() : Sms.instance.updateInstall();
+
+  void act() => _update.phase == 'ready' ? install() : Sms.instance.updateCheck(install: true);
 
   /// A test's or a picture's: as if the app had said [u].
   @visibleForTesting
@@ -152,8 +162,10 @@ class _UpdateCardState extends State<UpdateCard> {
   Widget build(BuildContext context) {
     final app = AppState.of(context);
     final t = context.tokens;
-    final show = UpdateNotice.instance.shownIn(app);
+    final notice = UpdateNotice.instance;
+    final show = notice.shownIn(app);
     final busy = _update.phase == 'downloading' || _update.phase == 'installing';
+    final action = notice.needsInstallPermission ? 'Open settings'.t : _update.phase == 'ready' ? 'Relaunch now'.t : 'Update now'.t;
     const white = Color(0xFFFFFFFF);
     return AnimatedSize(
       duration: const Duration(milliseconds: 220),
@@ -180,27 +192,29 @@ class _UpdateCardState extends State<UpdateCard> {
                       Padding(
                         padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(2)),
                         child: Row(children: [
-                          Container(
-                            width: t.lenOf('2rem'),
-                            height: t.lenOf('2rem'),
-                            decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x33FFFFFF)),
-                            alignment: Alignment.center,
-                            child: IconChange(busy ? Lucide.download : Lucide.sparkles, size: 16, color: white, wash: false),
-                          ),
-                          SizedBox(width: t.space(2)),
-                          Expanded(child: Passage(place: _update.phase, at: const ['available', 'downloading', 'installing', 'ready'].indexOf(_update.phase), axis: Axis.vertical, reach: 8, child: Text(said ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: white, height: 1.25)))),
-                          if (!busy)
-                            GlacierPressable(
-                              key: const ValueKey('update-card-act'),
-                              onPressed: UpdateNotice.instance.act,
-                              semanticLabel: _update.phase == 'ready' ? 'Relaunch now' : 'Update now',
-                              builder: (context, state) => Container(
-                                margin: EdgeInsetsDirectional.only(start: t.space(2)),
-                                padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                                decoration: BoxDecoration(color: white.withValues(alpha: state.buttonOpacity()), borderRadius: BorderRadius.circular(t.lenOf('1rem'))),
-                                child: Text(_update.phase == 'ready' ? 'Relaunch now'.t : 'Update now'.t, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: const Color(0xFF4F3FC4))),
+                          Expanded(child: GlacierPressable(
+                            key: const ValueKey('update-card-act'),
+                            onPressed: busy ? null : notice.act,
+                            button: !busy,
+                            builder: (context, state) => Row(children: [
+                              Container(
+                                width: t.lenOf('2rem'),
+                                height: t.lenOf('2rem'),
+                                decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x33FFFFFF)),
+                                alignment: Alignment.center,
+                                child: IconChange(busy ? Lucide.download : Lucide.sparkles, size: 16, color: white, wash: false),
                               ),
-                            ),
+                              SizedBox(width: t.space(2)),
+                              Expanded(child: Passage(place: _update.phase, at: const ['available', 'downloading', 'installing', 'ready'].indexOf(_update.phase), axis: Axis.vertical, reach: 8, child: Text(said ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: white, height: 1.25)))),
+                              if (!busy)
+                                Container(
+                                  margin: EdgeInsetsDirectional.only(start: t.space(2)),
+                                  padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
+                                  decoration: BoxDecoration(color: white.withValues(alpha: state.buttonOpacity()), borderRadius: BorderRadius.circular(t.lenOf('1rem'))),
+                                  child: Text(action, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: const Color(0xFF4F3FC4))),
+                                ),
+                            ]),
+                          )),
                           // Put away at any time, a download going on behind it or not: it stays away for this
                           // version and comes back for the next.
                           IconTap(icon: Lucide.x, label: 'Not now', size: 18, box: t.lenOf('2.5rem'), color: white, onPressed: () => UpdateNotice.instance.dismiss(app)),

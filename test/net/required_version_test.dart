@@ -123,6 +123,12 @@ void main() {
       await t.tap(find.text('Try again'));
       await t.pump();
       expect(checks, hasLength(3));
+      notice.debugSet(const UpdateState(phase: 'ready', canInstall: false));
+      await t.pump();
+      await t.tap(find.text('Allow installing updates'));
+      await t.pump();
+      expect(calls.where((c) => c.method == 'allowInstalls'), hasLength(1));
+      expect(calls.where((c) => c.method == 'updateInstall'), isEmpty);
       notice.debugSet(const UpdateState(phase: 'ready'));
       await t.pump();
       await t.tap(find.text('Relaunch now'));
