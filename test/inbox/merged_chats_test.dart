@@ -12,7 +12,7 @@ import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
-import 'package:ghost_messaging/sms.dart' show Conversation;
+import 'package:ghost_messaging/sms.dart' show Conversation, Sms;
 import 'package:ghost_messaging/ui/chat/conversations.dart';
 import 'package:ghost_messaging/ui/chat/chat_rows.dart' show ChatSelection;
 import 'package:ghost_messaging/ui/assistant/mcp_image_panel.dart' show McpImageKind, McpImagePanel;
@@ -239,6 +239,59 @@ void main() {
   });
 
   group('the merged chat', () {
+    test('an open combined timeline picks up a returning service and releases a removed one', () async {
+      final merged = MergedChats.instance;
+      final person = ChatLinks.instance.link('telegram:t-kev', 'discord:d-kev');
+      discord.online = false;
+      var loads = 0;
+      discord.loadHistory = () async { loads++; };
+      void listen() {}
+      merged.addListener(listen);
+      addTearDown(() {
+        merged.watching = null;
+        merged.removeListener(listen);
+      });
+      merged.watching = person;
+      await merged.load(person);
+      expect(discord.watched, isNull);
+      await discord.reconnect();
+      expect(discord.watched, 'd-kev');
+      discord.hear('d-kev', 'back online');
+      expect(merged.messagesOf(person).last.text, 'back online');
+      expect(loads, 1);
+      ChatLinks.instance.unlink('discord:d-kev');
+      expect(discord.watched, isNull);
+      expect(telegram.watched, isNull);
+    });
+
+    testWidgets('a linked Uplink history arriving after open follows full device refreshes', (t) async {
+      final merged = MergedChats.instance;
+      final person = ChatLinks.instance.link('telegram:t-kev', 'discord:d-kev');
+      ChatLinks.instance.link('telegram:t-kev', 'text:kevin');
+      final row = ListPhone.conversation(7, 'kevin', 'first');
+      final phone = ListPhone([row])..install();
+      void receive(int id, String body) {
+        phone.messages[7] = [
+          {'id': id, 'kind': 'net', 'address': 'kevin', 'body': body, 'date': now.millisecondsSinceEpoch + id, 'outgoing': false},
+        ];
+      }
+      merged.watching = person;
+      addTearDown(() => merged.watching = null);
+      await merged.load(person);
+      receive(1, 'first');
+      merged.noteTexts([_conversation(row)]);
+      await t.pump();
+      expect(merged.messagesOf(person).last.text, 'first');
+      receive(2, 'synced');
+      Sms.instance.changes.add(-1);
+      await t.pump();
+      expect(merged.messagesOf(person).last.text, 'synced');
+      receive(3, 'live');
+      Sms.instance.changes.add(7);
+      await t.pump();
+      expect(merged.messagesOf(person).last.text, 'live');
+    });
+
     test('one chat for the person: the first linked one\'s name, the newest words, the unread summed; the rest stand alone', () {
       ChatLinks.instance.link('telegram:t-kev', 'discord:d-kev');
       final merged = MergedChats.instance;
@@ -1322,6 +1375,40 @@ void main() {
   });
 
   group('screens', () {
+    testWidgets('one Messages row rises and changes its preview as each linked service speaks', (t) async {
+      final signal = _Net('signal', 'Signal', [
+        InboxChat(network: 'signal', id: 's-kev', title: 'Kevin S', date: ago(28), snippet: 'original'),
+      ], {})..listStore = app;
+      Inbox.instance = Inbox.of([telegram, discord, signal]);
+      final links = ChatLinks.instance;
+      links.link('telegram:t-kev', 'discord:d-kev');
+      links.link('telegram:t-kev', 'signal:s-kev');
+      links.link('telegram:t-kev', 'text:kevin');
+      final phone = ListPhone([ListPhone.conversation(7, 'kevin', 'before', minutes: 40)])..install();
+      telegram.hear('t-jo', 'other unread', at: ago(3));
+      await pumpScreen(t, await loadSheet(t), const ConversationsScreen(), app);
+      double y(String name) => t.getTopLeft(find.text(name)).dy;
+      expect(y('Kevin Ortiz'), greaterThan(y('Jo Park')));
+      for (final (service, chat) in [(signal, 's-kev'), (discord, 'd-kev'), (telegram, 't-kev')]) {
+        final words = 'update via ${service.name}';
+        service.hear(chat, words, at: now.add(Duration(seconds: service == signal ? 1 : service == discord ? 2 : 3)));
+        await settle(t);
+        expect(y('Kevin Ortiz'), lessThan(y('Jo Park')));
+        expect(find.text(words), findsOneWidget);
+      }
+      phone.conversations.single
+        ..['date'] = now.add(const Duration(seconds: 4)).millisecondsSinceEpoch
+        ..['snippet'] = 'native update'
+        ..['unread'] = true;
+      Sms.instance.changes.add(7);
+      await t.pump(const Duration(milliseconds: 500));
+      await settle(t);
+      expect(find.text('native update'), findsOneWidget);
+      expect(y('Kevin Ortiz'), lessThan(y('Jo Park')));
+      expect(find.text('Kevin S'), findsNothing);
+      expect(find.text('kevo'), findsNothing);
+    });
+
     Future<void> showList(WidgetTester tester, {TextDirection? direction}) async {
       ListPhone([ListPhone.conversation(1, '+15551230001', 'Sounds good', name: 'Maya Chen', minutes: 4)]).install();
       final sheet = await loadSheet(tester);
