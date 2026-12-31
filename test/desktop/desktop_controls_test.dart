@@ -482,7 +482,19 @@ void main() {
 
   testWidgets('desktops without embedded Google verification offer a phone link', (tester) async {
     await show(tester, 'gmessages');
-    expect(find.byKey(const ValueKey('gm-link-phone')), PlatformInfo.isWindows || PlatformInfo.isLinux ? findsOneWidget : findsNothing);
+    final linkPhone = find.byKey(const ValueKey('gm-link-phone'));
+    if (PlatformInfo.isWindows || PlatformInfo.isLinux) {
+      await tester.ensureVisible(linkPhone);
+      await tester.tap(linkPhone);
+      await settle(tester);
+      expect(find.byType(PairWizard), findsOneWidget);
+      expect(link.attempt, isNull);
+      Navigator.of(tester.element(find.byType(PairWizard))).pop();
+      await settle(tester);
+      expect(linkPhone, findsOneWidget);
+    } else {
+      expect(linkPhone, findsNothing);
+    }
   });
 
   testWidgets('RCS through the phone can be supplemented with local setup', (tester) async {
@@ -492,6 +504,13 @@ void main() {
     await tap(tester, 'Set up this computer as well');
     final signIn = tester.widget<GoogleSignInFlow>(find.byType(GoogleSignInFlow));
     expect(signIn.onVerifiedPair != null, PlatformInfo.isMacOS);
+    // Simulate a sandbox that cannot inspect browser installations. Never launch a real browser.
+    final opened = await IOOverrides.runZoned(
+      signIn.onOpenPrivate!,
+      createDirectory: (_) => throw const FileSystemException('Access denied'),
+      createFile: (_) => throw const FileSystemException('Access denied'),
+    );
+    expect(opened, isFalse);
     final ops = <String>[];
     GmWeb.instance.standIn = (op, _) async {
       ops.add(op);
