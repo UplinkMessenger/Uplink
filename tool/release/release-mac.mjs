@@ -216,6 +216,10 @@ run('ditto', [join(ROOT, 'native/torrents/LICENSE-rqbit'), join(app, 'Contents/R
 // (native/bridges/gmessages/SOURCE_URL names where), since the AGPL asks that of every copy given out.
 const sidecarSource = join(ROOT, 'native/bridges/gmessages/SOURCE_URL');
 const helper = join(app, 'Contents/Helpers/gmsidecar');
+// A downloaded helper needs the same browser step as one carried in the app.
+if (existsSync(sidecarSource)) {
+  run('sh', [join(ROOT, 'tool/build/gmessages-verification.sh'), join(app, 'Contents/Resources')], { cwd: ROOT });
+}
 if (existsSync(sidecarSource) && !fetched('gm')) {
   say('> Building the Google Messages sidecar');
   run('sh', [join(ROOT, 'tool/build/build-gmsidecar.sh'), 'mac'], { cwd: ROOT });

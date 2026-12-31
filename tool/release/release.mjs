@@ -262,6 +262,12 @@ const out = join(ROOT, 'build/release');
 mkdirSync(out, { recursive: true });
 copyFileSync(built, join(out, APK));
 const contents = capture('unzip', ['-Z1', built]).split('\n');
+if (existsSync(join(ROOT, 'native/bridges/gmessages/SOURCE_URL'))) {
+  for (const file of ['lib/arm64-v8a/libgmsidecar.so', 'assets/messages-verification.js',
+    'assets/messages-verification-LICENSE.txt', 'assets/messages-verification-SOURCE.txt']) {
+    if (!contents.includes(file)) fail('Google Messages is missing ' + file + ' in the Android package.');
+  }
+}
 if (!contents.includes('lib/arm64-v8a/libuplink_core.so')) fail('The APK is without the core (native/core/dart/hook/build.dart).');
 for (const h of helpers) if (contents.some((f) => f.endsWith('/' + h.file))) fail(`The APK carries ${h.name}'s helper, which it is to fetch.`);
 const apkChunks = writeChunkMap(join(out, APK), out);

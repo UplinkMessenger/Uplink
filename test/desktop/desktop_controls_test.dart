@@ -12,6 +12,8 @@ import 'package:ghost_messaging/desktop/cache.dart';
 import 'package:ghost_messaging/desktop/desk.dart';
 import 'package:ghost_messaging/desktop/desk_texts.dart';
 import 'package:ghost_messaging/desktop/gm_web.dart';
+import 'package:ghost_messaging/gm/google_signin_flow.dart';
+import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/main.dart' show DeskHome;
 import 'package:ghost_messaging/desktop/remote.dart';
@@ -461,11 +463,18 @@ void main() {
     expect(section('gmessages').summary!(model), 'Connected');
   });
 
+  testWidgets('desktops without embedded Google verification offer a phone link', (tester) async {
+    await show(tester, 'gmessages');
+    expect(find.byKey(const ValueKey('gm-link-phone')), PlatformInfo.isWindows || PlatformInfo.isLinux ? findsOneWidget : findsNothing);
+  });
+
   testWidgets('RCS through the phone can be supplemented with local setup', (tester) async {
     Sms.calls = calls;
     await show(tester, 'gmessages');
     expect(find.text('On, through your phone'), findsOneWidget);
     await tap(tester, 'Set up this computer as well');
+    final signIn = tester.widget<GoogleSignInFlow>(find.byType(GoogleSignInFlow));
+    expect(signIn.onVerifiedPair != null, PlatformInfo.isMacOS);
     final ops = <String>[];
     GmWeb.instance.standIn = (op, _) async {
       ops.add(op);

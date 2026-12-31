@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../platform.dart';
+import '../../platform_info.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
@@ -95,7 +96,7 @@ class DeskSettings extends ChangeNotifier {
           group: 'computer',
           when: (m) => GmWeb.instance.available,
           summary: (m) => GmWeb.instance.paired ? (GmWeb.instance.connected ? 'Connected' : 'Paired') : 'Not paired',
-          page: (context, m) => [const _GmPage()],
+          page: (context, m) => [_GmPage(linked: link.phone != null)],
         ),
       ];
 
@@ -180,7 +181,8 @@ String _updateShort(MacUpdates u) {
 /// Pairing with Google Messages, as messages.google.com is paired: a QR
 /// code to scan in Google Messages on the phone, and how it stands once paired.
 class _GmPage extends StatefulWidget {
-  const _GmPage();
+  const _GmPage({required this.linked});
+  final bool linked;
 
   @override
   State<_GmPage> createState() => _GmPageState();
@@ -199,13 +201,17 @@ class _GmPageState extends State<_GmPage> {
   @override
   void initState() {
     super.initState();
-    if (Sms.remote) {
-      _asking = true;
-      RcsShare.ofPhone().then((s) {
-        if (mounted) setState(() => _phone = s);
-      }).whenComplete(() {
-        if (mounted) setState(() => _asking = false);
-      });
+    if (Sms.remote) _checkPhone();
+  }
+
+  Future<void> _checkPhone() async {
+    if (_asking) return;
+    setState(() => _asking = true);
+    try {
+      final status = await RcsShare.ofPhone();
+      if (mounted) setState(() => _phone = status);
+    } finally {
+      if (mounted) setState(() => _asking = false);
     }
   }
 
@@ -284,6 +290,28 @@ class _GmPageState extends State<_GmPage> {
             ),
           ]
           else ...[
+            if ((PlatformInfo.isWindows || PlatformInfo.isLinux) && !_here)
+              PaneSection(
+                title: 'Verify with your Android phone',
+                description: const Tr('If Google asks for a security check, open Uplink on Android. In Settings, open Google Messages connection, finish verification and approve the matching emoji.'),
+                children: [
+                  if (!widget.linked)
+                    SettingRow(
+                      key: const ValueKey('gm-link-phone'),
+                      icon: _icon(LucideMore.qrCode),
+                      label: 'Link an Android phone',
+                      hint: const Tr('Your texts and RCS chats will appear here while your phone is online.'),
+                      onPress: () => push<void>(context, (_) => const GhostPage(title: 'Link an Android phone', body: PairWizard())),
+                    )
+                  else
+                    SettingRow(
+                      icon: _icon(Lucide.rotateCcw),
+                      label: 'Check the connection on your phone',
+                      hint: const Tr('Once you finish setup on Android, check here for your RCS chats.'),
+                      onPress: _checkPhone,
+                    ),
+                ],
+              ),
             // Google-account pairing, all in one place (lib/gm/google_signin_flow.dart): QR pairing is gone from Google
             // Messages signed in to an account.
             PaneSection(
@@ -293,7 +321,13 @@ class _GmPageState extends State<_GmPage> {
               children: [
                 SettingRowBox(child: Padding(
                   padding: EdgeInsets.symmetric(vertical: t.space(2)),
-                  child: GoogleSignInFlow(onPair: gm.pairGoogle, onOpenPrivate: () => openPrivately(googleSignInUrl), emoji: gm.emoji, problem: gm.problem),
+                  child: GoogleSignInFlow(
+                    onPair: gm.pairGoogle,
+                    onVerifiedPair: PlatformInfo.isMacOS ? gm.pairGoogleVerified : null,
+                    onOpenPrivate: () => openPrivately(googleSignInUrl),
+                    emoji: gm.emoji,
+                    problem: gm.problem,
+                  ),
                 )),
               ],
             ),

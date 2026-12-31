@@ -41,6 +41,7 @@ if [ "$want" = android ] || [ "$want" = all ]; then
   dest="$root/android/app/src/main/jniLibs/arm64-v8a"
   mkdir -p "$dest"
   CGO_ENABLED=1 CC="$cc" GOOS=android GOARCH=arm64 go build $flags -o "$dest/libgmsidecar.so" .
+  sh "$root/tool/build/gmessages-verification.sh" "$out/android/assets"
   echo "ok $dest/libgmsidecar.so"
   # arm64 alone: the phones this is for, and the emulators on an Apple-silicon Mac. (An x86_64 copy went into
   # 0.7.32's APK although the app's abiFilters say arm64: what is in jniLibs is packed as it is.)

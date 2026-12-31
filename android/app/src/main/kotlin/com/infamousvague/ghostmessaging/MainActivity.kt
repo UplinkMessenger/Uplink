@@ -90,7 +90,7 @@ open class MainActivity : FlutterActivity() {
          */
         private val NEEDS_SCREEN = setOf(
             "requestDefault", "requestSms", "requestPermissions", "pickImages", "pickFiles", "saveFile", "deskScan",
-            "lockBioAsk", "voiceStart", "bridgeAccess", "askBattery",
+            "lockBioAsk", "voiceStart", "bridgeAccess", "askBattery", "gmWebPairGoogle",
         )
         // Request codes: which of Android's screens an answer in onActivityResult or a permission result is from.
         private const val ROLE_REQUEST = 41
@@ -154,6 +154,7 @@ open class MainActivity : FlutterActivity() {
     private var scanResult: MethodChannel.Result? = null
     private var micResult: MethodChannel.Result? = null
     private var saveResult: MethodChannel.Result? = null
+    private var messagesCheck: GmVerification? = null
     private var googleAuthorization: GoogleAuthorization? = null
     private var saveFrom: File? = null
 
@@ -361,10 +362,27 @@ open class MainActivity : FlutterActivity() {
                 "gmWebState" -> { if (GmWeb.available(this)) GmWeb.start(applicationContext); result.success(GmWeb.state(this)) }
                 "gmWebPair" -> bg { GmWeb.start(applicationContext); GmWeb.pair(); GmWeb.state(applicationContext) }
                 "gmWebUnpair" -> bg { GmWeb.unpair(); GmWeb.state(applicationContext) }
-                "gmWebPairGoogle" -> bg {
-                    GmWeb.start(applicationContext)
-                    val why = GmWeb.pairGoogle(call.argument<Map<String, String>>("cookies") ?: emptyMap())
-                    GmWeb.state(applicationContext) + mapOf("error" to why)
+                "gmWebPairGoogle" -> {
+                    val login = call.argument<Map<String, String>>("cookies") ?: emptyMap()
+                    fun pair(verification: String?) = bg {
+                        GmWeb.start(applicationContext)
+                        val why = GmWeb.pairGoogle(login, verification)
+                        GmWeb.state(applicationContext) + mapOf("error" to why)
+                    }
+                    if (messagesCheck != null) {
+                        result.success(mapOf("error" to "Finish the Google check already open."))
+                    } else if (!GmVerification.available(this)) {
+                        // Older WebView releases have no isolated profiles. Never touch the default profile.
+                        pair(null)
+                    } else {
+                        val check = GmVerification(this) { verification, error ->
+                            messagesCheck = null
+                            if (verification != null) pair(verification)
+                            else result.success(GmWeb.state(applicationContext) + mapOf("error" to error))
+                        }
+                        messagesCheck = check
+                        check.begin(login)
+                    }
                 }
                 "openGmChannel" -> result.success(GmBridge.openChannel(this, call.argument<String>("id")!!, call.argument<String>("conversation")))
                 "requestSms" -> requestSms(result)
@@ -902,6 +920,7 @@ open class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        messagesCheck?.close()
         googleAuthorization?.close()
         // The engine goes on without the screen (provideFlutterEngine): what a computer asks of Dart still reaches it.
         try { contentResolver.unregisterContentObserver(contactsWatcher) } catch (_: Exception) {}

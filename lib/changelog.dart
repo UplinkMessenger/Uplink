@@ -25,6 +25,11 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('1.0.7', '2026-12-30', [
+    'Google Messages can now complete Google’s extra security check on Mac and Android before you approve the matching emoji.',
+    'On Windows and Linux, link your Android phone to see texts and RCS chats after verifying on the phone.',
+    'Google Messages setup hides pasted sign-in requests, clears them after submission and explains what went wrong if pairing stops.',
+  ]),
   ReleaseNotes('1.0.6', '2026-12-30', [
     'New messages on any linked service bring the conversation back to the top of Recent and update its preview.',
     'When usernames match across apps, you can link chats from the conversation. Choose the accounts you recognize or dismiss the suggestion.',

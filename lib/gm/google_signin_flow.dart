@@ -7,6 +7,7 @@ import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
+import '../l10n/words.dart';
 import '../ui/common/common.dart';
 import '../inbox/curl_sync.dart';
 import '../inbox/sign_in_page.dart';
@@ -367,7 +368,10 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
         if (method == _Method.pasted && failure != null) alert(failure),
       ], current: _pasted.text.isNotEmpty),
       card(4, 'Tap the emoji on your phone', [
-        text('Google Messages on your phone asks you to choose an emoji. Uplink shows here which one.'),
+        if (widget.onPhone)
+          text('After you sign in, tap Verify if prompted. Wait for the emoji, then tap the matching one in Google Messages. You can switch back to Uplink to see your conversations.'.t)
+        else
+          text('Google Messages on your phone asks you to choose an emoji. Uplink shows here which one.'),
       ]),
     ]);
   }

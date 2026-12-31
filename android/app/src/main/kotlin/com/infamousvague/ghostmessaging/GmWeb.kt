@@ -471,9 +471,11 @@ object GmWeb {
     fun pair(): Boolean = try { problem = null; ask("pair"); true } catch (e: Exception) { problem = e.message; false }
 
     /** Pairs by Google account from a signed-in browser's cookies (lib/gm/google_signin.dart); an emoji follows. */
-    fun pairGoogle(cookies: Map<String, String>): String? = try {
+    fun pairGoogle(cookies: Map<String, String>, verification: String? = null): String? = try {
         problem = null; emoji = null
-        ask("pair_google", mapOf("cookies" to JSONObject(cookies as Map<*, *>)))
+        val args = mapOf("cookies" to JSONObject(cookies as Map<*, *>))
+        if (verification == null) ask("pair_google", args)
+        else ask("pair_google_verified", args + ("verification" to verification))
         null
     } catch (e: Exception) { e.message }
 

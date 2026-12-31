@@ -85,7 +85,12 @@ android {
     // The direct network's core (native/p2p; lib/net/p2p/node_ffi.dart, P2pCore.kt), built by tool/build/build-p2p.sh android
     // into the app's build folder in the same way: taken in where it is there; without it the app has no direct route
     // and is otherwise the same.
-    sourceSets { getByName("main") { jniLibs.srcDir("../../build/p2p/android") } }
+    sourceSets {
+        getByName("main") {
+            jniLibs.srcDir("../../build/p2p/android")
+            assets.srcDir("../../build/gmsidecar/android/assets")
+        }
+    }
 
     // voicefx (native/voicefx): RNNoise and the microphone's gain, for calls (VoiceFx.kt).
     externalNativeBuild {
@@ -143,6 +148,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    implementation("androidx.webkit:webkit:1.14.0")
     // WebRTC's classes, for VoiceFx.kt's hook into flutter_webrtc's capture processing: compiled against only, since
     // flutter_webrtc brings the library itself. The same version flutter_webrtc 1.6.3 uses.
     compileOnly("io.github.webrtc-sdk:android:150.7871.04")
