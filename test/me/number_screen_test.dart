@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/people/me.dart';
 
@@ -97,6 +98,26 @@ void main() {
     expect(find.textContaining('doesn\'t look like a whole phone number'), findsOneWidget);
     expect(asked, isEmpty);
     expect(find.text('Check the code'), findsNothing);
+  });
+
+  testWidgets('custom relays allow manual verification and reject short codes locally', (tester) async {
+    final original = Net.homeHub;
+    addTearDown(() => Net.homeHub = original);
+    Net.homeHub = 'wss://chat.example.org/hub';
+    await open(tester);
+    await press(tester, 'Text me a code');
+    final code = find.byType(EditableText).at(1);
+    await tester.enterText(code, '123');
+    await press(tester, 'Check the code');
+    expect(find.text('Type the code from the text.'), findsOneWidget);
+    await tester.enterText(code, '482913');
+    await settle(tester);
+    expect(find.text('Type the code from the text.'), findsNothing);
+    expect(asked, hasLength(1));
+    await press(tester, 'Check the code');
+    expect(asked.last, {'dir': 'code', 'p': 'phone', 'handle': number, 'code': '482913'});
+    expect(Me.instance.number, number);
+    await rest(tester);
   });
 
   testWidgets('the code is read from our text as it arrives, and checked without a press', (tester) async {

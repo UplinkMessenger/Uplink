@@ -494,6 +494,25 @@ void main() {
     });
   }
 
+  testWidgets('custom relay sign-in waits for explicit submission even with a complete code', (tester) async {
+    final original = Net.homeHub;
+    addTearDown(() => Net.homeHub = original);
+    Net.homeHub = 'wss://chat.example.org/hub';
+    session.replies.add(AccountNeedsCode(automatic: true));
+    await drawSettings(tester, const SignInScreen(username: 'maya'));
+    await submit(tester);
+    final field = find.byType(EditableText);
+    await tester.enterText(field, '123');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.text('Type the code from the text.'), findsOneWidget);
+    await tester.enterText(field, '12345');
+    await settle(tester);
+    expect(session.logins, [('maya', false)]);
+    await press(tester, find.text('Verify and sign in'));
+    expect(session.started, 1);
+  });
+
   testWidgets('keyboard submission of an incomplete verification code keeps the attempt local', (tester) async {
     session.replies.add(AccountNeedsCode(automatic: true));
     await drawSettings(tester, const SignInScreen(username: 'maya'));

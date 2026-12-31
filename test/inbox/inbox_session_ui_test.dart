@@ -45,6 +45,11 @@ class _Phone implements SmsCalls {
 }
 
 class _Telegram extends Telegram {
+  void rejectCode(String reason) {
+    error = reason;
+    advance(InboxStep.code);
+  }
+
   @override
   int? codeDigits;
   @override
@@ -302,6 +307,19 @@ void main() {
     }
     expect(n.fields, ['+15550100199', '12345', 'sample']);
     expect(find.byType(TelegramSignInScreen), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('Telegram hides the previous code error while editing a new attempt', (t) async {
+    final n = _Telegram()..codeDigits = 5;
+    await launch(t, n);
+    n.rejectCode('That code expired');
+    await settle(t);
+    expect(find.text('That code expired'), findsOneWidget);
+    await t.enterText(find.byType(EditableText), '12');
+    await settle(t);
+    expect(find.text('That code expired'), findsNothing);
+    expect(n.fields, isEmpty);
     await close(t);
   });
 

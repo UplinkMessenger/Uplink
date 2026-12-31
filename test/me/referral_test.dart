@@ -62,6 +62,16 @@ void main() {
     expect(find.text('1,050 stardust locked'), findsOneWidget);
   });
 
+  testWidgets('the locked gift counts account age and phone verification from their own dates', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final gift = LockedSouls.from(welcome)!;
+    final locked = LockedSouls(n: gift.n, parts: gift.parts, age: gift.age, since: gift.since, phoneSince: DateTime.utc(2026, 12, 5));
+    await h.shoot(tester, GhostPage(title: 'Stardust', body: LockedSoulsCard(locked: locked, now: DateTime.utc(2026, 12, 8, 12))), 'souls-locked-dates');
+    expect(find.descendant(of: find.byKey(const ValueKey('souls-locked-account')), matching: find.text('23 days')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('souls-locked-phone')), matching: find.text('27 days')), findsOneWidget);
+    expect(find.byKey(const ValueKey('souls-locked-verify')), findsNothing);
+  });
+
   testWidgets('the Stardust sheet shows what is locked and what it waits for, and a way to invite friends', (tester) async {
     final h = await SpaceHarness.load(tester);
     Me.instance.seedSouls(0);
