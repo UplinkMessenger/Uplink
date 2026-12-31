@@ -1,8 +1,8 @@
 {
   "repo": "core",
-  "run": "52863228370",
-  "sha": "1486abf3b6dac8e375ae0acefd0c0468ffc726ea",
-  "ended": "2026-12-31T00:19:50.000Z",
+  "run": "52891052600",
+  "sha": "445a4f9203a00be08cefd42db868571c15180e93",
+  "ended": "2026-12-31T04:44:15.000Z",
   "conclusion": "success",
   "rows": [
     {
