@@ -378,11 +378,29 @@ Future<void> showSoulsGifts(BuildContext context, List<SoulsGift> gifts) {
   );
 }
 
+// The desktop title strip sits outside the navigator's modal barrier. Keep
+// the exact route per window, even if the strip rebuilds at a different width.
+final _soulsPanels = Expando<Route<void>>();
+
 /// What souls are, how many this person has, and their badges. Over the whole app, as Share feedback's drawer is, not
 /// in the list's column it was pressed in (GMFB-76, Matt, Android 0.12.48: "Viewing souls from the sidebar on mobile
 /// limits the popup to the sidebar instead it should open over the whole app like the share feedback modal does").
-Future<void> showSouls(BuildContext context) {
-  return showPanel<void>(context, (_) => const SoulsSheet(), popover: true);
+Future<void> showSouls(BuildContext context) async {
+  final nav = Navigator.of(context, rootNavigator: true);
+  final open = _soulsPanels[nav];
+  if (open != null && open.isActive) {
+    // Remove just this panel, even mid-animation. A new click can reopen it
+    // immediately without stacking it over a departing copy.
+    nav.removeRoute(open);
+    return;
+  }
+  final panel = panelRoute<void>(context, (_) => const SoulsSheet(), popover: true);
+  _soulsPanels[nav] = panel;
+  try {
+    await nav.push<void>(panel);
+  } finally {
+    if (_soulsPanels[nav] == panel) _soulsPanels[nav] = null;
+  }
 }
 
 /// Balance and actions for [showSouls].

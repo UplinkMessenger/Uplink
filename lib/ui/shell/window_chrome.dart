@@ -189,12 +189,20 @@ class _WindowDragAreaState extends State<WindowDragArea> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (e) {
+        if (e.kind != PointerDeviceKind.mouse) return;
+        // A title-bar control owns the whole press, including any movement
+        // before release. Never pair that press with a click on the ground.
+        if (_onButton(e.position)) {
+          _down = null;
+          _lastUp = null;
+          return;
+        }
         // A right click opens the window menu, as on Windows' own title bar.
-        if (e.kind == PointerDeviceKind.mouse && e.buttons == kSecondaryMouseButton && MacChrome.windowsButtons && !_onButton(e.position)) {
+        if (e.buttons == kSecondaryMouseButton && MacChrome.windowsButtons) {
           MacChrome.menu();
           return;
         }
-        if (e.kind != PointerDeviceKind.mouse || e.buttons != kPrimaryMouseButton) return;
+        if (e.buttons != kPrimaryMouseButton) return;
         _down = e.position;
         _dragged = false;
       },

@@ -5,6 +5,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
+import 'package:glacier/glacier.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
 import 'package:ghost_messaging/ui/shell/window_chrome.dart' show MacChrome, WindowFrame;
 import 'package:ghost_messaging/desktop/ui/desk_title_bar.dart';
 import 'package:ghost_messaging/desktop/ui/windows_caption.dart';
@@ -21,6 +24,101 @@ import '../support/space_call_harness.dart';
 const _words = ['abandon', 'ability', 'able', 'about', 'above', 'absent', 'absorb', 'abstract', 'absurd', 'abuse', 'access', 'accident'];
 
 void main() {
+  testWidgets('Stardust toggles one panel above the app and never drags or zooms the Mac window', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final nav = GlobalKey<NavigatorState>();
+    final app = AppState();
+    final wasStrip = MacChrome.stripEnabled, wasWindows = MacChrome.windowsButtons;
+    MacChrome.stripEnabled = true;
+    MacChrome.windowsButtons = false;
+    const channel = MethodChannel('ghost_desktop/window');
+    final requests = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      requests.add(call.method);
+      return null;
+    });
+    addTearDown(() {
+      MacChrome.stripEnabled = wasStrip;
+      MacChrome.windowsButtons = wasWindows;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      tester.view.reset();
+    });
+    tester.view.physicalSize = const Size(1100, 700);
+    tester.view.devicePixelRatio = 1;
+    // The real strip sits outside the navigator, above the modal barrier.
+    await tester.pumpWidget(AppScope(
+      state: app,
+      child: WidgetsApp(
+        navigatorKey: nav,
+        color: const Color(0xff141414),
+        pageRouteBuilder: <T>(s, b) => PageRouteBuilder<T>(settings: s, pageBuilder: (c, _, _) => b(c)),
+        builder: (context, child) => GlacierTheme(
+          sheet: h.sheet,
+          attrs: ghostAttrs(app, 'desktop'),
+          child: Overlay.wrap(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            DeskTitleBar(navigator: nav),
+            Expanded(child: child!),
+          ])),
+        ),
+        home: const SizedBox.expand(),
+      ),
+    ));
+    await tester.pump();
+    final chip = find.byKey(const ValueKey('souls'));
+    final sheet = find.byKey(const ValueKey('souls-sheet'));
+    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    Future<void> click(Finder target, {double dx = 0}) async {
+      await mouse.down(tester.getCenter(target));
+      if (dx != 0) await mouse.moveBy(Offset(dx, 0));
+      await mouse.up();
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    await click(chip);
+    expect(sheet, findsOneWidget);
+    expect(find.byKey(const ValueKey('action-popover')), findsOneWidget);
+    await click(chip);
+    expect(nav.currentState!.canPop(), isFalse);
+    await click(chip);
+    expect(sheet, findsOneWidget);
+    await click(chip);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(sheet, findsNothing);
+    // Closing with the barrier must leave the chip ready to open again.
+    await click(chip);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tapAt(const Offset(24, 140), kind: ui.PointerDeviceKind.mouse);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(sheet, findsNothing);
+    await click(chip);
+    expect(sheet, findsOneWidget);
+    nav.currentState!.push(PageRouteBuilder<void>(
+      opaque: false,
+      pageBuilder: (_, _, _) => const Text('Another panel'),
+    ));
+    await tester.pump();
+    await click(chip);
+    // Flutter keeps routes below an incoming page mounted until its
+    // transition ends, even when they have been removed from the stack.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(find.text('Another panel'), findsOneWidget);
+    expect(sheet, findsNothing);
+    nav.currentState!.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(nav.currentState!.canPop(), isFalse);
+    await click(chip, dx: 5);
+    expect(requests, isNot(contains('drag')));
+    expect(requests, isNot(contains('zoom')));
+    await click(find.byKey(const ValueKey('desk-title')));
+    await click(find.byKey(const ValueKey('desk-title')));
+    expect(requests.where((method) => method == 'zoom'), hasLength(1));
+    await mouse.removePointer();
+  });
+
   testWidgets('the strip is across the top with room for the window buttons, and Share feedback opens the form below it', (tester) async {
     final h = await SpaceHarness.load(tester);
     final nav = GlobalKey<NavigatorState>();

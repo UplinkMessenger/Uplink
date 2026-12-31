@@ -103,16 +103,28 @@ Future<T?> showPanel<T>(
   int slideMs = 220,
   Color? scrim,
 }) {
+  // Touch pickers can belong to the current chat navigator.
+  final nav = Navigator.of(context, rootNavigator: context.tokens.desktopMenus || !localOnTouch);
+  return nav.push<T>(panelRoute<T>(context, builder, popover: popover, dismissible: dismissible, slideMs: slideMs, scrim: scrim));
+}
+
+/// A trigger outside the navigator can retain the route to toggle its own panel.
+PageRoute<T> panelRoute<T>(
+  BuildContext context,
+  WidgetBuilder builder, {
+  bool popover = false,
+  bool dismissible = true,
+  int slideMs = 220,
+  Color? scrim,
+}) {
   final touch = !context.tokens.desktopMenus;
   if (!touch && popover) {
     final point = RightClick.inOverlay(context, RightClick.take());
-    return _pushMenu<T>(context, _MenuOrigin.capture(context, point: point), builder);
+    return _menuRoute<T>(context, _MenuOrigin.capture(context, point: point), builder);
   }
 
-  // Keep dialogs above the navigation pill. Touch pickers can belong to
-  // the current chat navigator, which also receives the picker's result.
   final motion = UiMotion.of(context);
-  return Navigator.of(context, rootNavigator: !touch || !localOnTouch).push<T>(PageRouteBuilder<T>(
+  return PageRouteBuilder<T>(
     opaque: false,
     barrierDismissible: dismissible,
     barrierColor: scrim ?? context.tokens.sheetScrim,
@@ -126,7 +138,7 @@ Future<T?> showPanel<T>(
         child: child,
       );
     },
-  ));
+  );
 }
 
 Alignment panelAlignment(BuildContext context) => context.tokens.desktopMenus ? Alignment.center : Alignment.bottomCenter;
@@ -569,9 +581,12 @@ class _MenuOrigin {
   }
 }
 
-Future<T?> _pushMenu<T>(BuildContext context, _MenuOrigin origin, WidgetBuilder builder, {bool beside = false}) {
+Future<T?> _pushMenu<T>(BuildContext context, _MenuOrigin origin, WidgetBuilder builder, {bool beside = false}) =>
+    Navigator.of(context, rootNavigator: true).push<T>(_menuRoute<T>(context, origin, builder, beside: beside));
+
+PageRoute<T> _menuRoute<T>(BuildContext context, _MenuOrigin origin, WidgetBuilder builder, {bool beside = false}) {
   final still = Pace.still(context);
-  return Navigator.of(context, rootNavigator: true).push<T>(PageRouteBuilder<T>(
+  return PageRouteBuilder<T>(
     opaque: false,
     barrierDismissible: true,
     barrierColor: const Color(0x00000000),
@@ -582,7 +597,7 @@ Future<T?> _pushMenu<T>(BuildContext context, _MenuOrigin origin, WidgetBuilder 
       child: _OutOfOrigin(child: builder(context)),
     ),
     transitionsBuilder: (context, a, _, child) => _MenuOpening(at: origin.point, by: a, child: child),
-  ));
+  );
 }
 
 /// A menu opens from what was pressed: it comes out of the corner nearest to it, and goes back in the same way.

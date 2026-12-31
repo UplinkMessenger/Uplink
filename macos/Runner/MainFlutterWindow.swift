@@ -30,6 +30,28 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
   private var barHeight: CGFloat = 56
   private var lightsX: CGFloat = 20
 
+  // AppKit can zoom or minimize on mouse-up even when a Flutter button
+  // received both clicks. Let WindowDragArea decide whether the strip was
+  // empty. Its explicit "zoom" request arrives after event dispatch.
+  private var dispatchingStripClick = false
+
+  override func sendEvent(_ event: NSEvent) {
+    let previous = dispatchingStripClick
+    defer { dispatchingStripClick = previous }
+    dispatchingStripClick = MainFlutterWindow.ownTopBar && event.type == .leftMouseUp
+      && event.clickCount > 1 && event.locationInWindow.y >= frame.height - barHeight
+      && event.locationInWindow.x > (standardWindowButton(.zoomButton)?.frame.maxX ?? 0)
+    super.sendEvent(event)
+  }
+
+  override func performZoom(_ sender: Any?) {
+    if !dispatchingStripClick { super.performZoom(sender) }
+  }
+
+  override func performMiniaturize(_ sender: Any?) {
+    if !dispatchingStripClick { super.performMiniaturize(sender) }
+  }
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
