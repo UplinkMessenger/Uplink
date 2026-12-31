@@ -14,10 +14,10 @@ import 'package:ghost_messaging/ui/common/common.dart' show Avatar;
 import 'package:ghost_messaging/ui/common/agent_badge.dart';
 import 'package:ghost_messaging/ui/common/assistant_badge.dart' show claudeClay, codexBlue;
 import 'package:ghost_messaging/ui/chat/flat_line.dart';
+import 'package:ghost_messaging/ui/chat/mention_highlight.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:glacier/glacier.dart' show GlacierContext;
 
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart' show FakeHub, FakeRoute;
@@ -160,7 +160,8 @@ void main() {
     expect(line.accentTint, claudeClay);
     expect(find.byKey(const ValueKey('claude-mark')), findsOneWidget);
     expect(Directionality.of(t.element(find.byType(FlatLine))), TextDirection.ltr);
-    expect(_lineWash(t, find.byType(FlatLine)), t.element(find.byType(FlatLine)).tokens.color('app-accent').withValues(alpha: .10));
+    expect(find.descendant(of: find.byType(FlatLine), matching: find.byType(MentionHighlight)), findsOneWidget);
+    expect(_lineWash(t, find.byType(FlatLine)), isNull, reason: 'The agent tint must not show through the mention highlight.');
     expect(find.text('on behalf of Lee'), findsOneWidget);
     await t.tap(find.byType(AgentDelegationChip));
     await settle(t);

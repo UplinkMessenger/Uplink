@@ -11,11 +11,11 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner
 import 'package:ghost_messaging/ui/common/common.dart' show GhostPage, UnreadBadge;
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/chat/mention_field.dart';
+import 'package:ghost_messaging/ui/chat/mention_highlight.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/mention_alerts.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:glacier/glacier.dart' show GlacierContext;
 
 import '../support/circle_records.dart';
 import '../support/list_harness.dart' show settle;
@@ -226,7 +226,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('a message that mentions you stands out, its mention drawn in the accent, and a press on it says who', (tester) async {
+  testWidgets('a message that mentions you is highlighted and pressing another name opens the mention actions', (tester) async {
     final h = await SpaceHarness.load(tester);
     final at = DateTime(2026, 11, 19, 9).millisecondsSinceEpoch;
     final (:room, route: _) = _room(messages: (me) => [
@@ -235,11 +235,9 @@ void main() {
         ]);
     await room.open();
     await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'space-mentions-drawn');
-    // The row that mentions you is on a wash of the accent; the other is not.
-    final wash = tester.element(find.byType(HangoutChat)).tokens.color('app-accent').withValues(alpha: 0.10);
-    Finder washed(String words) => find.ancestor(of: _drawn(words), matching: find.byWidgetPredicate((w) => w is Container && w.color == wash));
-    expect(washed('@Me can you look at this?'), findsOneWidget);
-    expect(washed('Ask @Maya Chen too'), findsNothing);
+    Finder highlighted(String words) => find.ancestor(of: _drawn(words), matching: find.byType(MentionHighlight));
+    expect(highlighted('@Me can you look at this?'), findsOneWidget);
+    expect(highlighted('Ask @Maya Chen too'), findsNothing);
     // Maya's name in Kevin's words is a mention, read as one.
     final rich = tester.widget<Text>(_drawn('Ask @Maya Chen too'));
     final spans = <InlineSpan>[];
