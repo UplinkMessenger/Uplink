@@ -25,6 +25,13 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('1.0.6', '2026-12-30', [
+    'New messages on any linked service bring the conversation back to the top of Recent and update its preview.',
+    'When usernames match across apps, you can link chats from the conversation. Choose the accounts you recognize or dismiss the suggestion.',
+    'Emoji-only messages now use the same large size across chats and spaces. Reactions in linked text conversations stay with the message they belong to.',
+    'Mentions are easier to spot, and My files and Archived have more room in the Messages sidebar.',
+    'Click Stardust again to close its panel. On Mac, using the title bar buttons no longer zooms the window.',
+  ]),
   ReleaseNotes('1.0.5', '2026-12-30', [
     'Type or paste your Uplink verification code. Each digit has its own space, and we check the code as soon as you enter the last digit.',
     'Telegram sign-in now shows the right number of spaces for your code. You can also enter a word or phrase when Telegram sends one.',
