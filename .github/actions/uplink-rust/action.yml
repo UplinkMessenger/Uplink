@@ -20,8 +20,6 @@ runs:
       if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.rebuild != 'true'
       shell: bash
       working-directory: ${{ inputs.crate }}
-      env:
-        CRATE: ${{ inputs.crate }}
       run: |
         set -euo pipefail
         # Without a known image, build locally and do not fill the cache.
@@ -29,7 +27,10 @@ runs:
         test -s Cargo.lock
         workflow=${GITHUB_WORKFLOW_REF#"$GITHUB_REPOSITORY/"}
         {
-          git rev-parse "HEAD:$CRATE" "HEAD:${workflow%@*}" HEAD:.github/actions/uplink-rust
+          # The crate can be a submodule root (p2p) or a folder in one (deepfilter).
+          # Only the app checkout contains the workflow and this action.
+          git rev-parse 'HEAD:./'
+          git -C "$GITHUB_WORKSPACE" rev-parse "HEAD:${workflow%@*}" HEAD:.github/actions/uplink-rust
           rustc -vV
           cargo -V
           printf '%s\n' "${ImageOS:-}" "$ImageVersion"
