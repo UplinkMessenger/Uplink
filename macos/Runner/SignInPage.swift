@@ -20,6 +20,13 @@ final class SignInPageFactory: NSObject, FlutterPlatformViewFactory {
 struct SignInPageRules {
   let url: String, site: String, hosts: [String], needed: [String], taken: [String], kept: [String]
   let done: String?, script: String?, detour: [String: String]
+  let verifyGoogleMessages: Bool
+
+  static func messagesCheckPage(_ url: URL?) -> Bool {
+    guard let url, url.scheme == "https", url.host == "messages.google.com",
+          url.port == nil || url.port == 443, url.user == nil, url.password == nil else { return false }
+    return url.path == "/web/config"
+  }
 
   init(_ a: [String: Any]) {
     func list(_ k: String) -> [String] { a[k] as? [String] ?? [] }
@@ -28,6 +35,7 @@ struct SignInPageRules {
     hosts = list("hosts"); needed = list("needed"); taken = list("taken"); kept = list("kept")
     done = a["done"] as? String
     script = a["script"] as? String
+    verifyGoogleMessages = a["verifyGoogleMessages"] as? Bool == true && site == "google.com" && script == nil
     detour = a["detour"] as? [String: String] ?? [:]
   }
 
@@ -51,7 +59,8 @@ struct SignInPageRules {
 
 /// A service's own page in a web view that remembers nothing: the person signs in on it, and once the page has the
 /// sign-in, its cookies and what the page keeps of it are given to the app and the page is emptied. What the person types
-/// is never read: a script runs only where [SignInPageRules.done] matches, past the sign-in, in a world the page can't see.
+/// is never read. Generic page rules run after sign-in in an isolated world. The optional Messages check
+/// runs the connector's bundled browser step in the Messages config page itself after sign-in.
 ///
 /// The page is told it is Safari on this Mac, which is the engine it is in; the session is then used under that name
 /// (native/bridges/ACCOUNT_HELPERS.md, `agent`).
@@ -64,6 +73,7 @@ final class SignInPageView: NSView, WKNavigationDelegate, WKUIDelegate {
   private var watching: [NSKeyValueObservation] = []
   private var timer: Timer?
   private var asking = false, over = false, focused = false
+  private var checking = false
   /// The sign-in as it was at the last look: taken once it has stood still for a moment.
   private var last: ([String: String], [String: String])?
   private weak var before: NSResponder?
@@ -184,6 +194,11 @@ final class SignInPageView: NSView, WKNavigationDelegate, WKUIDelegate {
     guard !over else { return }
     defer { last = now }
     guard let now, let last, now.1 == last.1, rules.needed.allSatisfy({ now.0[$0] == last.0[$0] }) else { return }
+    if rules.verifyGoogleMessages {
+      guard let w = front, !w.isLoading else { return }
+      verifyMessages(w, signedIn: now.0)
+      return
+    }
     asking = true
     front?.callAsyncJavaScript("return navigator.userAgent", arguments: [:], in: nil, in: .world(name: "uplink")) { [weak self] r in
       guard let self, !self.over else { return }
@@ -192,6 +207,48 @@ final class SignInPageView: NSView, WKNavigationDelegate, WKUIDelegate {
       self.stop()
       self.channel.invokeMethod("signedIn", arguments: ["cookies": now.0, "values": now.1, "agent": agent])
     }
+  }
+
+  // The connector’s unmodified browser step runs once in this sign-in,
+  // only on the Google Messages config page. Nothing from the page or
+  // the helper can select which script is loaded.
+  private func verifyMessages(_ web: WKWebView, signedIn: [String: String]) {
+    guard !checking, !over else { return }
+    checking = true
+    asking = true
+    timer?.invalidate()
+    channel.invokeMethod("checkingGoogle", arguments: nil)
+    guard SignInPageRules.messagesCheckPage(web.url),
+          let asset = Bundle.main.url(forResource: "messages-verification", withExtension: "js"),
+          let step = try? String(contentsOf: asset, encoding: .utf8), !step.isEmpty else {
+      return checkFailed()
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 35) { [weak self] in self?.checkFailed() }
+    web.callAsyncJavaScript("return " + step, arguments: [:], in: nil, in: .page) { [weak self, weak web] result in
+      guard let self, !self.over else { return }
+      guard let web, web === self.front, SignInPageRules.messagesCheckPage(web.url),
+            case .success(let value) = result, let fields = value as? [String: String],
+            let reply = fields["botguard_token"], !reply.isEmpty, reply.utf8.count <= 256 * 1024,
+            let details = try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any],
+            details["error"] == nil else { return self.checkFailed() }
+      // Nothing is saved if the user leaves or changes accounts during verification.
+      self.store.httpCookieStore.getAllCookies { [weak self, weak web] all in
+        guard let self, !self.over else { return }
+        let current = self.ours(all)
+        guard let web, web === self.front, SignInPageRules.messagesCheckPage(web.url),
+              self.rules.needed.allSatisfy({ current[$0] == signedIn[$0] }) else {
+          return self.checkFailed()
+        }
+        self.stop()
+        self.channel.invokeMethod("signedIn", arguments: ["cookies": current, "values": ["verification": reply]])
+      }
+    }
+  }
+
+  private func checkFailed() {
+    guard !over else { return }
+    stop()
+    channel.invokeMethod("googleCheckFailed", arguments: nil)
   }
 
   /// Leaves the page and forgets it. The session is not signed out of: the app has it now, or nobody does.
@@ -225,6 +282,11 @@ final class SignInPageView: NSView, WKNavigationDelegate, WKUIDelegate {
   // MARK: where the page may go
 
   func webView(_ w: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    if checking && !over && action.targetFrame?.isMainFrame != false {
+      decisionHandler(.cancel)
+      checkFailed()
+      return
+    }
     guard let url = action.request.url else { return decisionHandler(.cancel) }
     let scheme = url.scheme?.lowercased() ?? ""
     let web = scheme == "https" || ["about", "blob", "data"].contains(scheme)

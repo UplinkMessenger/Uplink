@@ -21,7 +21,7 @@ import '../kit/semantic_colors.dart';
 /// phone. The same on a computer (lib/desktop/ui/desk_settings.dart) and on the phone (lib/ui/inbox/gm_web_screen.dart),
 /// whose helpers pair the same way (native/bridges/gmessages `pair_google`).
 class GoogleSignInFlow extends StatefulWidget {
-  const GoogleSignInFlow({super.key, required this.onPair, this.onOpenPrivate, this.emoji, this.problem, this.onPhone = false, this.synced});
+  const GoogleSignInFlow({super.key, required this.onPair, this.onVerifiedPair, this.onOpenPrivate, this.emoji, this.problem, this.onPhone = false, this.synced});
 
   /// The Google sign-in the browser extension synced to this account (GMFB-10, @kevin: "Getting rcs is annoying due to
   /// the workaround we are using so maybe making a chrome extension to automate is a better solution"): it does steps
@@ -30,6 +30,10 @@ class GoogleSignInFlow extends StatefulWidget {
 
   /// Hands the cookies to the helper; an error's words, or null once it is asked.
   final Future<String?> Function(Map<String, String> cookies) onPair;
+
+  /// Only for a bundle containing the Google Messages browser verification step.
+  /// The result can only come from this foreground sign-in, never a paste or sync.
+  final Future<String?> Function(Map<String, String> cookies, String verification)? onVerifiedPair;
 
   /// Opens [googleSignInUrl] in a private window of a browser on this computer; false where none could be.
   final Future<bool> Function()? onOpenPrivate;
@@ -87,6 +91,8 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
   /// no browser ties the sign-in to itself, as Chrome does.
   Future<void> _here() async {
     PageSignIn? got;
+    var verificationFailed = false;
+    final verify = widget.onVerifiedPair != null;
     await SignInWindow.open(
       context,
       Builder(
@@ -98,6 +104,10 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
             page: googlePage,
             needed: googleCookiesNeeded,
             taken: googleCookieNames.toSet(),
+            onGoogleCheckFailed: !verify ? null : () {
+              verificationFailed = true;
+              SignInWindow.leave(context);
+            },
             onSignedIn: (page) {
               got = page;
               SignInWindow.leave(context);
@@ -107,7 +117,18 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
         ),
       ),
     );
-    if (got case final page? when mounted) await _submit(page.cookies, _Method.embedded);
+    if (!mounted) return;
+    final page = got;
+    if (page == null && !verificationFailed) return;
+    final verification = verify ? page?.values['verification'] : null;
+    if (page == null || (verify && (verification == null || verification.isEmpty))) {
+      setState(() {
+        _method = _Method.embedded;
+        _error = 'The security check in the Google window didn’t finish. No pairing request was sent.';
+      });
+      return;
+    }
+    await _submit(page.cookies, _Method.embedded, verification: verification);
   }
 
   Future<void> _pairSynced() async {
@@ -138,7 +159,7 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
     await _submit((jsonDecode(login.kept) as Map).cast<String, String>(), _Method.pasted);
   }
 
-  Future<void> _submit(Map<String, String> cookies, _Method method) async {
+  Future<void> _submit(Map<String, String> cookies, _Method method, {String? verification}) async {
     if (_asking) return;
     setState(() {
       _error = null;
@@ -147,7 +168,7 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
     });
     String? error;
     try {
-      final why = await widget.onPair(cookies);
+      final why = verification == null ? await widget.onPair(cookies) : await widget.onVerifiedPair!(cookies, verification);
       error = method == _Method.synced && why != null
           ? '$why The sign-in may have ended: set up Google Messages again in the extension, or do the steps below.'
           : why;
@@ -273,7 +294,10 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Sign in to Google here', style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
             SizedBox(height: t.space(1)),
-            text('Google\'s own page opens in Uplink. Sign in with the Google account Google Messages on your phone uses, then tap the emoji on your phone.'),
+            if (widget.onVerifiedPair != null)
+              text('Use the Google account on your phone. Keep this window open while Google verifies your sign-in. Then tap the matching emoji in Google Messages on your phone.')
+            else
+              text('Google\'s own page opens in Uplink. Sign in with the Google account Google Messages on your phone uses, then tap the emoji on your phone.'),
             button(_asking ? 'Asking Google…' : 'Sign in to Google', _asking ? null : _here, filled: true),
             if (method == _Method.embedded && failure != null) alert(failure),
             SizedBox(height: t.space(2)),

@@ -68,6 +68,7 @@ void main() {
     await settle(t);
     await settle(t);
     expect(asked?['url'], googleSignInUrl);
+    expect(asked?.containsKey('verifyGoogleMessages'), isFalse);
     expect(asked?['needed'], googleCookiesNeeded);
     final sent = const StandardMethodCodec().encodeMethodCall(const MethodCall('signedIn', {'cookies': _google, 'values': <String, String>{}, 'agent': 'x'}));
     await t.binding.defaultBinaryMessenger.handlePlatformMessage('${SignInPageView.viewType}/7', sent, (_) {});
@@ -97,6 +98,67 @@ void main() {
     await settle(t);
     expect(find.text('Use the Google sign-in from your browser'), findsOneWidget);
   });
+
+  for (final outcome in ['accepted', 'error', 'missing', 'cancelled']) {
+    testWidgets('Google browser check $outcome keeps the regular pairing path separate', (t) async {
+      SignInPage.here = true;
+      addTearDown(() {
+        SignInPage.here = false;
+        SignInPageView.viewForTest = null;
+      });
+      var opened = false;
+      SignInPageView.viewForTest = (args, created) => Builder(
+        builder: (context) {
+          expect(args['verifyGoogleMessages'], isTrue);
+          if (!opened) created(19);
+          opened = true;
+          return const SizedBox.expand();
+        },
+      );
+      var attempts = 0;
+      await showFlow(
+        t,
+        GoogleSignInFlow(
+          synced: () async => null,
+          onPair: (_) => fail('must never silently retry using cookies alone'),
+          onVerifiedPair: (cookies, check) async {
+            expect(cookies, _google);
+            expect(check, 'synthetic');
+            attempts++;
+            return null;
+          },
+        ),
+      );
+      await t.tap(find.text('Sign in to Google'));
+      await settle(t);
+      await settle(t);
+      Future<void> send(MethodCall event) async {
+        final data = const StandardMethodCodec().encodeMethodCall(event);
+        await t.binding.defaultBinaryMessenger.handlePlatformMessage('${SignInPageView.viewType}/19', data, (_) {});
+        await settle(t);
+      }
+      expect(opened, isTrue);
+      await send(const MethodCall('checkingGoogle'));
+      expect(find.text('Google is verifying this sign-in…'), findsOneWidget);
+      expect(attempts, 0);
+      if (outcome == 'cancelled') {
+        await t.tap(find.byKey(const ValueKey('sign-in-page-other-way')));
+        await settle(t);
+      } else if (outcome == 'error') {
+        await send(const MethodCall('googleCheckFailed'));
+      } else {
+        await send(MethodCall('signedIn', {
+          'cookies': _google,
+          'values': {if (outcome == 'accepted') 'verification': 'synthetic'},
+        }));
+      }
+      await settle(t);
+      expect(attempts, outcome == 'accepted' ? 1 : 0);
+      expect(find.textContaining('No pairing request'), ['missing', 'error'].contains(outcome) ? findsOneWidget : findsNothing);
+      expect(find.textContaining('synthetic'), findsNothing);
+      expect(find.byKey(const ValueKey('sign-in-page-host')), findsNothing);
+    });
+  }
 
   for (final phone in [false, true]) {
     testWidgets('delayed Google denial stays by the submitted request (phone: $phone)', (t) async {
@@ -139,6 +201,42 @@ void main() {
       expect(t.widget<EditableText>(field).controller.text, isEmpty);
     });
   }
+
+  testWidgets('a challenge appears only for the current pairing and goes away on denial', (t) async {
+    final challenge = ValueNotifier<String?>(null);
+    addTearDown(challenge.dispose);
+    const blocked = 'Google requires a security check before it can show a pairing emoji.';
+    ListPhone(const []).install();
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      SingleChildScrollView(
+        child: ValueListenableBuilder<String?>(
+          valueListenable: challenge,
+          builder: (context, emoji, _) => GoogleSignInFlow(
+            synced: () async => null,
+            onPair: (_) async => null,
+            emoji: emoji,
+            problem: emoji == null ? blocked : null,
+          ),
+        ),
+      ),
+      AppState(),
+      size: const Size(760, 2400),
+    );
+    await settle(t);
+    expect(find.text(blocked), findsOneWidget);
+    expect(find.text('🦊'), findsNothing);
+    challenge.value = '🦊';
+    await settle(t);
+    expect(find.text('🦊'), findsOneWidget);
+    expect(find.text(blocked), findsNothing);
+    expect(find.text('Pair'), findsNothing);
+    challenge.value = null;
+    await settle(t);
+    expect(find.text('🦊'), findsNothing);
+    expect(find.text(blocked), findsOneWidget);
+  });
 
   testWidgets('a failed helper call lets the user try again and keeps exception details out of the form', (t) async {
     var calls = 0;

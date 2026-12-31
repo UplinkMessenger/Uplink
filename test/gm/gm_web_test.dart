@@ -115,6 +115,27 @@ void main() {
     expect(gm.convFor([standIn]), 'c4', reason: 'what is written to the phone\'s row goes to the one conversation');
   });
 
+  test('verification belongs only to the interactive Google request and never to the cookie map', () async {
+    final requests = <Map<String, Object?>>[];
+    gm.standIn = (op, args) async {
+      asked.add(op);
+      requests.add(args.cast<String, Object?>());
+      return {};
+    };
+    final cookies = {'SID': 'local fixture'};
+    expect(await gm.pairGoogleVerified(cookies, ''), isNotNull);
+    expect(asked, isEmpty);
+    expect(await gm.pairGoogleVerified(cookies, 'check fixture'), isNull);
+    expect(await gm.pairGoogle(cookies), isNull);
+    expect(asked, ['pair_google_verified', 'pair_google']);
+    expect(requests, [
+      {'cookies': {'SID': 'local fixture'}, 'verification': 'check fixture'},
+      {'cookies': {'SID': 'local fixture'}},
+    ]);
+    gm.standIn = (op, args) async => throw Exception('private details');
+    expect(await gm.pairGoogleVerified(cookies, 'check fixture'), isNot(contains('private details')));
+  });
+
   test('not paired, the phone\'s list stands as it is', () {
     gm.paired = false;
     final phone = [{'id': 7, 'date': 1, 'people': const [], 'snippet': 'x'}];

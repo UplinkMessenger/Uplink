@@ -321,13 +321,14 @@ class GmWeb extends ChangeNotifier {
   /// Starts pairing by QR code: the code comes as [qr], then "paired" or why not.
   Future<void> pair() => _pair(null);
 
-  Future<void> _pair(Map<String, String>? cookies) async {
+  Future<void> _pair(Map<String, String>? cookies, {String? verification}) async {
     final request = core.gmPairing(cookies != null);
     problem = null;
     if (request.clearEmoji) emoji = null;
     notifyListeners();
     await _ready();
-    await ask(request.op, {'cookies': ?cookies});
+    // Keep the one-time result separate from cookies, which can sync.
+    await ask(verification == null ? request.op : 'pair_google_verified', {'cookies': ?cookies, 'verification': ?verification});
   }
 
   /// Pairs by Google account. The helper displays an emoji challenge on the phone.
@@ -337,6 +338,17 @@ class GmWeb extends ChangeNotifier {
       return null;
     } catch (e) {
       return '$e';
+    }
+  }
+
+  /// The interactive Mac check must still be approved on the phone.
+  Future<String?> pairGoogleVerified(Map<String, String> cookies, String verification) async {
+    if (verification.isEmpty) return 'Google verification did not finish.';
+    try {
+      await _pair(cookies, verification: verification);
+      return null;
+    } catch (_) {
+      return 'Uplink couldn’t start pairing after the Google security check. Please try again.';
     }
   }
 
