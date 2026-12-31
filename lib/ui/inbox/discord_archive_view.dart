@@ -27,6 +27,7 @@ import '../../voice/voice.dart';
 import '../common/boned.dart';
 import '../common/common.dart';
 import '../chat/flat_line.dart';
+import '../chat/message_emoji.dart';
 import '../people/me.dart' show NetworkMark;
 import '../chat/merged_chat_ui.dart' show viaMark;
 import '../chat/skeleton.dart';
@@ -254,6 +255,7 @@ class _DiscordArchiveViewState extends State<DiscordArchiveView> {
     final who = _index?.people[m.from];
     final name = (who?.name ?? '').isNotEmpty ? who!.name : (who?.handle ?? 'Someone'.t);
     final style = pageText(t, t.fontSize('md'), color: t.color('app-ink'));
+    final after = <InlineSpan>[if (m.edited != null) editedMark(style, t.color('app-ink'))];
     return FlatLine(
       key: ValueKey('discord-archive-${m.id}'),
       name: name,
@@ -272,7 +274,8 @@ class _DiscordArchiveViewState extends State<DiscordArchiveView> {
             ink: t.color('app-ink'),
           ),
         if (m.text.isNotEmpty)
-          LinkedText(m.text, ink: t.color('app-ink'), style: style, after: [if (m.edited != null) editedMark(style, t.color('app-ink'))]),
+          (m.files.isEmpty ? largeMessageEmoji(context, m.text, after: after) : null) ??
+              LinkedText(m.text, ink: t.color('app-ink'), style: style, after: after),
         for (final f in m.files) _file(context, f, maxWidth),
         if (m.pinned)
           Row(mainAxisSize: MainAxisSize.min, children: [

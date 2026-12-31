@@ -92,6 +92,10 @@ Future<void> showMessageChoices(BuildContext context, {
   return _pushMenu<void>(context, origin, (_) => _ChoiceMenu(header: header, choices: choices, messageGroups: groups));
 }
 
+/// A compact menu anchored to its trigger on both desktop and touch.
+Future<T?> showAnchoredMenu<T>(BuildContext trigger, WidgetBuilder builder) =>
+    _pushMenu<T>(trigger, _MenuOrigin.capture(trigger), builder);
+
 /// Forms need room for editing. Pickers and call controls belong beside their
 /// trigger instead. Both use the original bottom sheet on touch layouts.
 Future<T?> showPanel<T>(

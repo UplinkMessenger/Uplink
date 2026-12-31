@@ -28,6 +28,9 @@ class ChatLinks extends ChangeNotifier {
   /// Whether a link made now is kept: there are choices to keep it in.
   bool get keeps => _app != null;
 
+  /// Match the phone conversation's choice even when it is shown with other services.
+  bool get foldReactions => _app?.foldReactions ?? true;
+
   static const key = 'inbox_links';
 
   /// The address of a chat on another network, and of a conversation with one person kept with the phone's messages.
@@ -84,6 +87,28 @@ class ChatLinks extends ChangeNotifier {
     _write(result.kept);
     return result.person;
   }
+
+  /// Make one account change for the whole picker. Never absorb other chats
+  /// linked on another device while the picker was open.
+  String? linkSelected(String address, List<String> others) {
+    if (!keeps || others.isEmpty || personOf(address) != null ||
+        others.any((id) => id == address || personOf(id) != null)) {
+      return null;
+    }
+    var next = _raw;
+    late String person;
+    for (final other in others) {
+      final result = chatLink(kept: next, chat: address, other: other, now: _now);
+      next = result.kept;
+      person = result.person;
+    }
+    // Keep replies on the conversation from which linking was requested.
+    _write(chatChosen(kept: next, person: person, chat: address, now: _now));
+    return person;
+  }
+
+  void dismissSuggestions(String address, List<String> others, {bool dismissed = true}) =>
+      _write(chatLinkDismissed(kept: _raw, chat: address, others: others, dismissed: dismissed, now: _now));
 
   /// Takes [address] out of whoever it was linked to. A person left with one chat has no one else to be: that one is
   /// let go too, and the chat stands on its own again.

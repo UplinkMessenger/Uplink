@@ -12,6 +12,7 @@ import '../../sms.dart' show Sms;
 import '../common/common.dart' show dayHeading, messageOpacity;
 import '../dialup/bevel.dart';
 import '../people/photo_stack.dart';
+import 'message_emoji.dart';
 import 'translated_card.dart' show ShownView, translationMark;
 import 'thread.dart' show LinkedText;
 
@@ -226,10 +227,11 @@ class _MessageLineState extends State<MessageLine> {
     } else if (w.body.isEmpty) {
       words = Text.rich(TextSpan(children: [TextSpan(text: '$name:', style: nameStyle), ...after]), style: text);
     } else {
+      final jumbo = w.media.isEmpty ? messageEmojiStyle(context, w.body) : null;
       words = LinkedText(
         w.body,
         ink: ink,
-        style: w.italic ? text.copyWith(fontStyle: FontStyle.italic) : text,
+        style: jumbo ?? (w.italic ? text.copyWith(fontStyle: FontStyle.italic) : text),
         before: [
           TextSpan(text: name, style: nameStyle.copyWith(fontStyle: FontStyle.normal), recognizer: w.onNameTap == null ? null : _nameTap, mouseCursor: w.onNameTap == null ? null : SystemMouseCursors.click),
           TextSpan(text: ': ', style: nameStyle.copyWith(fontStyle: FontStyle.normal)),

@@ -19,7 +19,6 @@ import '../account/verification_code.dart';
 import '../../chat/composer_handoff.dart';
 import '../../analytics/analytics.dart';
 import '../../app/app_seen.dart';
-import '../../chat/effects.dart' show emojiOnly;
 import 'dart:io';
 
 import 'package:flutter/services.dart' show HapticFeedback, TextCapitalization, TextInputAction, TextInputType, rootBundle;
@@ -101,6 +100,7 @@ import '../chat/conversations.dart' show ConversationRow;
 import 'group_drawer.dart' show showGroupDrawer;
 import 'group_members.dart' show showGroupMembers;
 import '../chat/merged_chat_ui.dart';
+import '../chat/link_prompts.dart';
 import '../../inbox/merged_chats.dart';
 import '../chat/day_chapter.dart';
 import '../chat/flat_line.dart';
@@ -125,6 +125,7 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/message_menu.dart';
 import '../plugins_page/torrent_actions.dart';
 import '../dialup/bevel.dart' show DialupColors, isDialup;
+import '../chat/message_emoji.dart';
 import '../chat/message_line.dart';
 import '../chat/translated_card.dart';
 import '../chat/jump_to_latest.dart';
@@ -254,10 +255,10 @@ Choice dontAskAgainChoice(AppState app, VoidCallback delete) => Choice('Delete, 
     }, danger: true, hint: 'Sliding deletes straight away. Ask again in Settings › Writing.');
 
 /// Opens [chat] in the pane beside the list, or over it on a phone.
-void openInboxChat(BuildContext context, InboxNetwork network, InboxChat chat,{String? message,String? root,String? response}) {
+void openInboxChat(BuildContext context, InboxNetwork network, InboxChat chat,{String? message,String? root,String? response, Key? pageKey}) {
   // Asked for now, so that they are here by the frame that draws them.
   network.messagesOf(chat.id);
-  final page = InboxChatScreen(network: network, chatId: chat.id, fallback: chat,showMessage:message,showRoot:root,response:response);
+  final page = InboxChatScreen(key: pageKey, network: network, chatId: chat.id, fallback: chat,showMessage:message,showRoot:root,response:response);
   final shell = AppShell.maybeOf(context);
   if (shell != null) {
     shell.show(page, showing: 'inbox:${network.id}:${chat.id}');
@@ -833,11 +834,15 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
                   }
                 : null;
 
-        final page = WindowTitle(name: chat?.title ?? _n.name, child: GhostPage(
+        final suggest = chat != null && !channel && linkable(chat);
+        final page = WindowTitle(name: chat?.title ?? _n.name, child: LinkPrompts(
+          address: suggest ? chatAddressOf(_n, chat) : null,
+          child: GhostPage(
           title: chat?.title ?? _n.name,
           rule: true,
           // A workspace's chat (Slack's; lib/inbox/workspaces.dart): its members, its pins, and plugins' buttons.
           actions: [
+            if (suggest) const LinkPromptAction(),
             if (_n case final ClaudeNetwork assistant)
               GlacierPressable(
                 key: const ValueKey('task-layout'), semanticLabel: 'Task layout'.t,
@@ -976,7 +981,7 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
             ]),
           ),
           // A workspace channel's topic over its messages (lib/ui/workspace/workspace_pages.dart).
-          body: ListenableBuilder(
+          body: LinkPromptBody(child: ListenableBuilder(
             listenable: _updates,
             builder: (context, _) {
               final chat = _n.chatById(widget.chatId) ?? widget.fallback;
@@ -1201,8 +1206,8 @@ class _InboxChatScreenState extends State<_InboxChatScreenContent> with WidgetsB
                 ),
                 ));
             },
-          ),
-        ));
+          )),
+        )));
         // A thread open beside the chat where there is no shell to hold it in its aside (a test of this screen).
         final root = _threadRoot;
         if (root == null || threadPlaceOf(this.context) == ThreadPlace.page) return page;
@@ -1257,6 +1262,8 @@ extension on _InboxChatScreenState {
                 nameColor: m.mine ? c.nameMine : (group ? c.nameFor(m.sender) : c.nameTheirs),
                 mine: m.mine,
                 body: shown?.bubble ?? m.shownText,
+                reactions: [for (final r in m.reactions) r.emoji],
+                onReactionsTap: () => _messageMenu(m),
                 // A group's lines as a circle's are: a mention or a name pressed for its profile card, and an edit said.
                 mentions: group ? _mentionsIn(m, shown?.bubble ?? m.text,_n) : const [],
                 mentionStyle: mentionStyle(context.tokens, on: c.ink),
@@ -1342,13 +1349,18 @@ core.InboxLine _lineOf(InboxMessage m) => _lines[m] ??= core.inboxLine((
 void prepareInboxWords(InboxNetwork network, Iterable<InboxMessage> messages) =>
     MessageFormat.prepare<InboxMessage>(messages, (m) => m.text, (m) => _mentionsIn(m, m.text, network));
 
+// A linked chat's current writer can differ from the service that owns this
+// message. A visible reaction is not necessarily one that adapter can toggle.
+bool _canReactTo(InboxNetwork network, InboxMessage message) =>
+    network.canReact && (network is! MergedChats || network.originOf(message)?.network?.canReact == true);
+
 core.MessageFacts _inboxMessageFacts(InboxNetwork network, String chatId, InboxMessage m, {
   required bool writable, required bool reply, required bool thread, required bool edit,
 }) => (
     stage: _lineOf(m).stage,
     facts: [
       if (!writable) core.MessageFact.readOnly,
-      if (network.canReact) core.MessageFact.react,
+      if (_canReactTo(network, m)) core.MessageFact.react,
       if (reply && (network is MergedChats || network.canReply)) core.MessageFact.reply,
       if (network.replyIsThread) core.MessageFact.replyIsThread,
       if (thread) core.MessageFact.thread,
@@ -1483,6 +1495,23 @@ class InboxFace extends StatelessWidget {
       },
     );
   }
+}
+
+/// Linked phone replies carry their quote in the body. Size only the answer,
+/// keeping the original text intact for quoting, copying and reactions.
+Widget? _inboxEmoji(BuildContext context, InboxMessage m, String text, List<InlineSpan> after) {
+  if (m.media.isNotEmpty || m.cards.isNotEmpty || m.event) return null;
+  final reply = (m.via == 'uplink' || m.via == 'sms') && m.replyTo == null && text.startsWith('> ')
+      ? core.readAnswer(text)
+      : null;
+  final emoji = largeMessageEmoji(context, reply?.text ?? text, after: after);
+  if (emoji == null || reply == null) return emoji;
+  final t = context.tokens;
+  return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+    FlatQuote(who: '', text: reply.quote, ink: t.color('app-ink')),
+    SizedBox(height: t.space(1)),
+    emoji,
+  ]);
 }
 
 /// [m]'s words, with their links and mentions pressable, in a bubble or on the page.
@@ -1655,7 +1684,7 @@ class InboxLine extends StatelessWidget {
     final t = context.tokens;
     final m = message;
     final going = _lineOf(m).stage == core.Stage.sending, failed = _lineOf(m).stage == core.Stage.failed;
-    final react = network.canReact && inboxMessageSent(m);
+    final react = _canReactTo(network, m) && inboxMessageSent(m);
     final name = _nameIn(m, unnamed: unnamed);
     final from = network is MergedChats ? (network as MergedChats).originOf(m) : null;
     // A card where the network says something of its people (InboxNetwork.hasProfiles); elsewhere a press does nothing.
@@ -1700,10 +1729,10 @@ class InboxLine extends StatelessWidget {
     final m = message;
     final ink = t.color('app-ink');
     final text = shown?.bubble ?? m.shownText;
-    final emojiCount = (m.via ?? network.id) == 'slack' && m.media.isEmpty && m.cards.isEmpty &&
-        AppState.of(context).bigEmoji ? emojiOnly(text) : 0;
     final style = pageText(t, t.chatTextSize, color: ink, height: 1.4);
     final edited = m.edited ? editedMark(style, ink, key: ValueKey('edited-${m.id}'), onTap: onEditedTap) : null;
+    final after = <InlineSpan>[?edited, if (shown != null) translationMark(shown, ink)];
+    final jumbo = _inboxEmoji(context, m, text, after);
     final quoted = (m.replyText ?? '').trim();
     final media = _inboxMedia(network, m, ink, card: true);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -1717,11 +1746,10 @@ class InboxLine extends StatelessWidget {
           padding: EdgeInsets.only(bottom: i + 1 < media.length ? t.space(1) : text.isEmpty ? 0 : FlatLine.captionGap(context)),
           child: item,
         ),
-      if (emojiCount >= 1 && emojiCount <= 3) ...[
-        Text(text.trim(), style: pageText(t, t.lenOf(emojiCount == 1 ? '5rem' : '4rem'), color: ink, height: 1.2)),
-        if (edited != null) Text.rich(TextSpan(children: [edited]), style: style),
-      ] else if (text.isNotEmpty)
-        _InboxWords(chatId:chatId,network: network, message: m, text: text, shown: shown, ink: ink, style: style, after: [?edited, if (shown != null) translationMark(shown, ink)])
+      if (jumbo != null)
+        jumbo
+      else if (text.isNotEmpty)
+        _InboxWords(chatId:chatId,network: network, message: m, text: text, shown: shown, ink: ink, style: style, after: after)
       else if (edited != null)
         Text.rich(TextSpan(children: [edited]), style: style),
       // An app's cards (Slack's alerts: lib/ui/inbox/inbox_cards.dart).
@@ -1765,6 +1793,7 @@ class _InboxBubble extends StatelessWidget {
     final cardsOnly = text.isEmpty && m.media.isEmpty && m.replyTo == null && m.cards.isNotEmpty;
     // A sticker or photo alone has no bubble behind it.
     final mediaOnly = isStickerAlone(m) || (photos && media.length == 1 && text.isEmpty && m.replyTo == null);
+    final jumbo = _inboxEmoji(context, m, text, [if (shown != null) translationMark(shown, t.color('app-ink'))]);
     final bubble = cardsOnly
         ? ConstrainedBox(constraints: BoxConstraints(maxWidth: maxWidth), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: inboxCards(context, m)))
         : mediaOnly
@@ -1772,8 +1801,8 @@ class _InboxBubble extends StatelessWidget {
           : ConstrainedBox(
             constraints: BoxConstraints(maxWidth: photos ? PhotoStack.maxAcross(context) : maxWidth),
             child: BoneWhole(child: Container(
-              padding: t.chatBubblePadding,
-              decoration: BoxDecoration(
+              padding: jumbo == null ? t.chatBubblePadding : null,
+              decoration: jumbo == null ? BoxDecoration(
                 // The conversation's own colours (lib/appearance/backgrounds.dart): a white bubble on the light page has a line round it.
                 color: m.mine ? mineBg : theirBubble(t, onBackground: false),
                 border: chatBubbleRim(t, m.mine, mineBg),
@@ -1783,13 +1812,15 @@ class _InboxBubble extends StatelessWidget {
                   topRight: m.mine && !first ? tight : round,
                   bottomRight: m.mine && !last ? tight : round,
                 ),
-              ),
+              ) : null,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 // The message it answers, quoted at its head.
-                if (m.replyTo != null) HoverTarget(child: GestureDetector(onTap:()=>_quoteJump(context,network,chatId,m.replyTo!),child:InboxQuote(sender: m.replySender, text: m.replyText, ink: m.mine ? mineInk : t.color('app-ink')))),
+                if (m.replyTo != null) HoverTarget(child: GestureDetector(onTap:()=>_quoteJump(context,network,chatId,m.replyTo!),child:InboxQuote(sender: m.replySender, text: m.replyText, ink: m.mine && jumbo == null ? mineInk : t.color('app-ink')))),
                 for (final item in media) Padding(padding: EdgeInsets.only(bottom: text.isEmpty ? 0 : t.space(2)), child: item),
                 // Links underlined and opened by a press, as in a conversation of texts.
-                if (text.isNotEmpty)
+                if (jumbo != null)
+                  jumbo
+                else if (text.isNotEmpty)
                   _InboxWords(
                     shown: shown,
                     chatId:chatId,network: network,

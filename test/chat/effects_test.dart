@@ -73,6 +73,9 @@ void main() {
     expect(emojiOnly('🎉 🍿'), 2);
     expect(emojiOnly('👍🏽'), 1);
     expect(emojiOnly('👨‍👩‍👧'), 1);
+    expect(emojiOnly('1️⃣ #️⃣ *️⃣'), 3);
+    expect(emojiOnly('🏳️‍🌈 2️⃣'), 2);
+    expect(emojiOnly('1 2️⃣'), 0);
     expect(emojiOnly('ok 👍'), 0);
     expect(emojiOnly('123'), 0);
   });

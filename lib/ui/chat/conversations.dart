@@ -1939,6 +1939,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         if (!graphite) return content;
         return SafeArea(top: false, child: Container(
           margin: const EdgeInsets.symmetric(horizontal: 9),
+          padding: EdgeInsets.symmetric(vertical: t.space(2)),
           decoration: BoxDecoration(border: Border(top: BorderSide(color: t.color('app-rule')))),
           child: content,
         ));

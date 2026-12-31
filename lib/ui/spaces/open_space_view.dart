@@ -18,6 +18,7 @@ import '../../voice/hangout.dart' show HangoutRoom;
 import '../../voice/open_space.dart';
 import '../../voice/voice.dart';
 import '../../wallet/wallet.dart';
+import '../chat/message_emoji.dart';
 import '../common/common.dart';
 import '../network/connecting_banner.dart';
 import '../chat/composer_box.dart';
@@ -588,7 +589,7 @@ class _BubbleStack extends StatelessWidget {
                 child: Text.rich(
                   TextSpan(children: [
                     TextSpan(text: b.from == OpenSpace.meId ? 'You' : b.name, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'))),
-                    TextSpan(text: '  ${b.text}'),
+                    TextSpan(text: '  ${b.text}', style: messageEmojiStyle(context, b.text)),
                   ]),
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,

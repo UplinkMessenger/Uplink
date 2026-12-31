@@ -338,6 +338,28 @@ void main() {
     expect(image.center.dx, closeTo(frame.center.dx, 0.01));
   });
 
+  testWidgets('Large emoji uses one scale across flat, group and bubble chats', (tester) async {
+    await load(tester);
+    double? single;
+    for (final (id, group) in [('slack', false), ('signal', false), ('telegram', true), ('discord', false), ('sms', false)]) {
+      final said = [
+        InboxMessage(id: 'one', text: '👩🏽‍🚀', date: _at(1), mine: true),
+        InboxMessage(id: 'three', text: '👍🏽 🎉 😃', date: _at(2), mine: false),
+        InboxMessage(id: 'four', text: '🎉🎉🎉🎉', date: _at(3), mine: false),
+        InboxMessage(id: 'mixed', text: 'Go 🎉', date: _at(4), mine: true),
+      ];
+      final net = _Net(id, id, [InboxChat(network: id, id: 'c', title: 'Maya', date: _at(4), group: group)], {'c': said});
+      await _show(tester, InboxChatScreen(network: net, chatId: 'c'));
+      double height(String s) => tester.getSize(find.text(s)).height;
+      single ??= height('👩🏽‍🚀');
+      expect(height('👩🏽‍🚀'), single, reason: id);
+      expect(height('👍🏽 🎉 😃'), lessThan(single), reason: id);
+      expect(height('👍🏽 🎉 😃'), greaterThan(height('Go 🎉') * 2), reason: id);
+      expect(height('🎉🎉🎉🎉'), closeTo(height('Go 🎉'), 1), reason: id);
+      expect(_ground(find.text('👩🏽‍🚀')), findsNothing, reason: id);
+    }
+  });
+
   testWidgets('Slack DMs follow Large emoji and count composed emoji as one', (tester) async {
     await load(tester);
     for (final enabled in [true, false]) {

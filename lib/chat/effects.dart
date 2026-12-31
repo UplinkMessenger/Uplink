@@ -28,12 +28,18 @@ SentWith sentWith(String body) {
   return core.sentWith(body);
 }
 
+final _keycap = RegExp(r'[0-9#*]\uFE0F?\u20E3');
+final _spaces = RegExp(r'\s');
+
 /// How many emoji [text] is, when it is emoji and nothing else (spaces aside); 0 otherwise.
 int emojiOnly(String text) {
-  // No emoji begins with one of the plain letters, as most messages do.
   final first = text.trimLeft();
-  if (first.isEmpty || first.codeUnitAt(0) < 0xA9) return 0;
-  final t = first.replaceAll(RegExp(r'\s'), '');
+  if (first.isEmpty) return 0;
+  // Keycaps are the only emoji starting with ASCII. Normalize complete
+  // keycaps for the classifier without accepting a bare digit, # or *.
+  if (first.codeUnitAt(0) < 0xA9 && _keycap.matchAsPrefix(first) == null) return 0;
+  final symbols = first.contains('\u20E3') ? first.replaceAll(_keycap, '🔢') : first;
+  final t = symbols.replaceAll(_spaces, '');
   return core.onlyEmoji(t, 64) ? t.characters.length : 0;
 }
 

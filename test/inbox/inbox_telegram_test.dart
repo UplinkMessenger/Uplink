@@ -661,8 +661,10 @@ void main() {
     await settle();
     final person = tg.directContact(tg.chatById('60')!)!;
     expect((person.id, person.handle, person.number), ('42', '@jo', '+15550102'));
+    expect(tg.peerHandle('60'), '@jo');
     for (final id in ['61', '62', '63']) {
       expect(tg.directContact(tg.chatById(id)!), isNull);
+      expect(tg.peerHandle(id), isNull);
     }
   });
 

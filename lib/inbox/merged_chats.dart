@@ -18,6 +18,7 @@ import '../voice/voice.dart' show VoiceChannel;
 import '../friends/friends.dart';
 import '../sms.dart';
 import '../chat/sending.dart';
+import '../chat/open_chat.dart' show OpenChat;
 import 'account_helper.dart' show AccountHelper;
 import 'chat_links.dart';
 import 'inbox.dart';
@@ -128,6 +129,9 @@ class MergedChats extends InboxNetwork {
   /// Each one-person conversation the list holds, by its person's address: told by the list as it reads them
   /// (lib/ui/chat/conversations.dart), since the phone's store is read there.
   final Map<String, Conversation> _texts = {};
+  // One-person threads can arrive after an external DM is already open.
+  // Refresh suggestions without making an unlinked thread redraw the inbox.
+  final textPeers = ValueNotifier<int>(0);
 
   /// The list read its conversations: those with one person are kept, by address. Says whether any linked one changed.
   bool noteTexts(Iterable<Conversation> conversations) {
@@ -146,10 +150,17 @@ class MergedChats extends InboxNetwork {
       );
     }
     final plan = core.mergedPhones([for (final c in batch) snapshot(c)]);
+    var changedPeers = false;
     for (final index in plan.keep) {
       final c = batch[index];
-      _texts[c.people.first.address] = c;
+      final address = c.people.first.address;
+      final had = _texts[address];
+      if (address.startsWith('@') && (had?.id != c.id || had?.blocked != c.blocked || had?.archived != c.archived)) {
+        changedPeers = true;
+      }
+      _texts[address] = c;
     }
+    if (changedPeers) scheduleMicrotask(() => textPeers.value++);
     if (plan.changed) _changedSoon();
     return plan.changed;
   }
@@ -502,6 +513,7 @@ class MergedChats extends InboxNetwork {
   /// they are drawn here (made again as a picture of theirs is brought down).
   final Map<String, List<Message>> _textRaw = {};
   final Map<String, List<InboxMessage>> _textMessages = {};
+  final Map<String, bool> _textFolds = {};
 
   /// Where each file of a conversation of texts is to be had, by its number here: a part of a text the phone keeps
   /// (its id), or a file on a card a friend sent ([FileCard]: its space and the file). And where each is on this
@@ -541,6 +553,11 @@ class MergedChats extends InboxNetwork {
   @override
   List<InboxMessage> messagesOf(String chatId) {
     final members = membersOf(chatId);
+    for (final m in members) {
+      if (m.network == null && _textFolds[m.address] != ChatLinks.instance.foldReactions) {
+        _remakeText(m.address);
+      }
+    }
     // A network's member by its own chat's stamp ([InboxNetwork.stampFor]): by the whole network's, a word in any other
     // chat there had every message of these put together again, and every row of the open page drawn again (the sixth
     // performance audit, list35). With it what changes without telling anyone: which list of them it hands out
@@ -647,7 +664,7 @@ class MergedChats extends InboxNetwork {
 
   /// A text of [address]'s conversation as a message of a network's is: its pictures and files as media, a friend's
   /// card of files ([FileCard]) as the files it names.
-  InboxMessage fromText(String address, Message m) {
+  InboxMessage fromText(String address, Message m, {List<InboxReaction> reactions = const []}) {
     final card = m.attachments.isEmpty ? FileCard.of(m.body, by: m.outgoing ? 'me' : m.address, at: m.date.millisecondsSinceEpoch) : null;
     InboxMedia media(int key, Object source, {required String kind, String? mime, String? name, int size = 0, int width = 0, int height = 0}) {
       final id = _fileOf(address, key);
@@ -664,6 +681,7 @@ class MergedChats extends InboxNetwork {
       date: m.date,
       mine: m.outgoing,
       state: row.state,
+      reactions: reactions,
       media: card != null
           ? [
               for (final (i, f) in card.files.indexed)
@@ -682,7 +700,23 @@ class MergedChats extends InboxNetwork {
   void _remakeText(String address) {
     final raw = _textRaw[address];
     if (raw == null) return;
-    _textMessages[address] = [for (final i in _smsRows(raw)) fromText(address, raw[i])];
+    final messages = [for (final i in _smsRows(raw)) raw[i]];
+    final fold = ChatLinks.instance.foldReactions;
+    // Match the original words (including quoted replies) within this source only.
+    // Keep the raw messages intact for lookups, reloads and the setting's off state.
+    final changes = <String, core.TextReactionRow>{
+      if (fold)
+        for (final row in core.mergedTextReactions([for (final m in messages) OpenChat.said(m, flat: true)])) row.key: row,
+    };
+    _textMessages[address] = [
+      for (final m in messages)
+        if (changes[m.key]?.attached != true)
+          fromText(address, m, reactions: [
+            for (final r in changes[m.key]?.tallies ?? const <core.ThreadTally>[])
+              InboxReaction(emoji: r.emoji, count: r.count, mine: r.mine),
+          ]),
+    ];
+    _textFolds[address] = fold;
   }
 
   /// The file of a conversation of texts numbered [id] here, brought to this device: a part read from the phone and

@@ -408,6 +408,17 @@ abstract class LinkedAccount extends InboxNetwork {
   @protected
   final people = <String, LinkedFace>{};
 
+  /// The other participant's service username, never the room title or our
+  /// own account name. Some services use the peer id as the DM id.
+  String? peerHandle(String chatId) {
+    final row = rows[chatId];
+    if (row == null || !row.personal) return null;
+    final phone = there == LinkedService.signal || there == LinkedService.whatsApp;
+    final who = row.who ?? (phone ? chatId : null);
+    if (who == null || who == myServiceId) return null;
+    return orNull(people[who]?.handle ?? '');
+  }
+
   void _show(LinkedNews it) {
     final had = news, was = _state;
     news = it;

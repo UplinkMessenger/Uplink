@@ -76,6 +76,7 @@ import '../chat/composer_box.dart';
 import '../dialup/bevel.dart';
 import '../dialup/parts.dart' show DialupPanel;
 import '../dialup/retro_button.dart';
+import '../chat/message_emoji.dart';
 import '../chat/message_line.dart';
 import '../chat/translated_card.dart';
 import '../../plugins/plugin.dart' show MessageFacts;
@@ -2277,24 +2278,28 @@ extension on _Message {
 
   /// The words, with their links and mentions pressable; a translation's as they are (the mentions are counted in the
   /// words as they came).
-  Widget _words(Tokens t, ShownView? shown, TextStyle style, Color ink) {
+  Widget _words(BuildContext context, ShownView? shown, TextStyle style, Color ink) {
+    final t = context.tokens;
     // Record call's line that came with no card to draw (from a build before its notes): its icon where the emoji was
     // (GMFB-43). Such a line has no mentions to count again.
     final mark = shown == null && message.mentions.isEmpty ? recordingWordsOf(message.text) : null;
+    final text = mark?.words ?? shown?.bubble ?? message.text;
+    final after = <InlineSpan>[
+      if (message.edited != null) editedMark(style, ink),
+      if (shown != null) translationMark(shown, ink),
+      if (room.heldOwn.contains(message.id)) heldMark(style, ink),
+    ];
+    final jumbo = mark == null && message.files.isEmpty && message.cards.isEmpty
+        ? largeMessageEmoji(context, text, after: after)
+        : null;
     // Changed under your eyes: light passes over the words once, so what is different does not go unseen.
-    return wordsLanding(shown, also: message.edited, ink: ink, child: LinkedText(
-        mark?.words ?? shown?.bubble ?? message.text,
+    return wordsLanding(shown, also: message.edited, ink: ink, child: jumbo ?? LinkedText(
+        text,
         source: message,
         ink: ink,
         style: style,
         before: [if (mark != null) noteIconSpan(t, mark, style)],
-        // Changed by its writer since.
-        after: [
-          if (message.edited != null) editedMark(style, ink),
-          if (shown != null) translationMark(shown, ink),
-          // This person's own, held by the automod as it went: others see it once a moderator lets it through.
-          if (room.heldOwn.contains(message.id)) heldMark(style, ink),
-        ],
+        after: after,
         mentions: shown == null ? message.mentions : const [],
         mentionStyle: mentionStyle(t),
         onMention: onMention,
@@ -2432,7 +2437,7 @@ extension on _Message {
         SpaceChatFiles(channel: room.channel, room: room, message: m, mine: false, maxWidth: maxWidth, ground: theirBubble(t, onBackground: false), ink: ink, rim: t.messageStroke(false) ?? theirRim(t)),
         if (m.text.isNotEmpty) SizedBox(height: FlatLine.captionGap(context)),
       ],
-      if (m.text.isNotEmpty) _words(t, shown, pageText(t, t.chatTextSize, color: ink, height: 1.4), ink),
+      if (m.text.isNotEmpty) _words(context, shown, pageText(t, t.chatTextSize, color: ink, height: 1.4), ink),
       // Every link's card, a Notion one read with the circle's own Notion where it has that, and a GIF's or a picture's
       // link as the picture (lib/ui/chat/link_cards.dart).
       ...linkCardsUnder(context, m.text, work: (link) => circleNotion(context, room.channel, link)),

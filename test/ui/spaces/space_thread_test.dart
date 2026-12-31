@@ -24,6 +24,23 @@ import '../../support/space_store.dart';
 /// the message says how many and who wrote last, and pressing it opens the thread with its replies and a box: its page on
 /// a phone, a panel beside the chat in a wide window. And one message snoozed, back pinned at the top of the chat.
 void main() {
+  testWidgets('a space and its replies both enlarge emoji-only messages', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    final room = h.room();
+    await tester.pump();
+    final at = room.messages.last.at;
+    await room.says(HangoutMessage(id: 'root', from: 'c', name: 'Riley', text: '🚀', at: at + 1));
+    await room.says(HangoutMessage(id: 'answer', from: 'a', name: 'Maya', text: '👍🏽', at: at + 2, thread: 'root'));
+    await h.shoot(tester, HangoutChat(room: room), 'emoji-space', size: SpaceHarness.phone);
+    final size = tester.widget<Text>(find.text('🚀')).style!.fontSize!;
+    expect(size, greaterThan(40));
+    await tester.tap(find.text('1 reply'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    expect(tester.widget<Text>(find.text('👍🏽')).style!.fontSize, size);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('the chat shows a thread\'s line, not its replies; the line opens the thread', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
