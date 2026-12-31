@@ -463,6 +463,23 @@ void main() {
     expect(section('gmessages').summary!(model), 'Connected');
   });
 
+  testWidgets('Connect opens the desktop Google Messages pairing page from the rail', (tester) async {
+    Sms.calls = calls;
+    Sms.standalone = true;
+    GmWeb.instance
+      ..carried = true
+      ..qr = 'desktop-pairing';
+    await mount(tester, const DeskShell());
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('rail-connect')));
+    await settle(tester);
+    final entry = find.byKey(const ValueKey('setup-app-gmessages'));
+    await tester.ensureVisible(entry);
+    await tester.tap(entry);
+    await settle(tester);
+    expect(tester.widget<QrView>(find.byType(QrView)).data, 'desktop-pairing');
+  });
+
   testWidgets('desktops without embedded Google verification offer a phone link', (tester) async {
     await show(tester, 'gmessages');
     expect(find.byKey(const ValueKey('gm-link-phone')), PlatformInfo.isWindows || PlatformInfo.isLinux ? findsOneWidget : findsNothing);

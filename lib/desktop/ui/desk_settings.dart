@@ -17,6 +17,7 @@ import '../../ui/inbox/gm_guide_screen.dart';
 import '../../ui/chat/jump_to_latest.dart' show ScrollMemory;
 import '../../ui/settings/settings.dart';
 import '../../ui/settings/settings_panes.dart' show aboutLicences, versionTapped;
+import '../../gm/connection.dart';
 import '../../gm/google_signin.dart';
 import '../../gm/google_signin_flow.dart';
 import '../../gm/rcs_share.dart';
@@ -88,14 +89,14 @@ class DeskSettings extends ChangeNotifier {
         ),
         // Google Messages on this computer (lib/desktop/gm_web.dart), where this copy carries its helper.
         SettingsSection(
-          id: 'gmessages',
+          id: GoogleMessagesConnection.id,
           where: SettingsWhere.computer,
           label: 'Google Messages',
           icon: const AppIcon(Lucide.link, size: 18),
           hue: 'green',
           group: 'computer',
           when: (m) => GmWeb.instance.available,
-          summary: (m) => GmWeb.instance.paired ? (GmWeb.instance.connected ? 'Connected' : 'Paired') : 'Not paired',
+          summary: (m) => GmWeb.instance.pairingStatus,
           page: (context, m) => [_GmPage(linked: link.phone != null)],
         ),
       ];

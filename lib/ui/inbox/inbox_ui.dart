@@ -37,6 +37,7 @@ import '../../art/app_icon.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../appearance/backgrounds.dart';
+import '../../gm/connection.dart';
 import '../../inbox/bluesky.dart';
 import '../../inbox/alerts.dart';
 import '../../claude/claude_network.dart' show ClaudeNetwork;
@@ -65,6 +66,8 @@ import '../assistant/claude_ui.dart' show ClaudeFace;
 import '../assistant/assistant_tasks.dart';
 import '../assistant/local_picker.dart';
 import 'connection_status.dart';
+import 'gm_web_screen.dart';
+import 'google_messages_mark.dart';
 import 'inbox_cards.dart';
 import '../../plugins/plugin.dart' show MessageFacts;
 import '../../friends/presence.dart' show Presence;
@@ -2493,7 +2496,7 @@ List<SettingsSection> inboxSettingsSections() => [
 /// (lib/inbox/connection_check.dart), then the others, off until switched on. Each row opens its network's own page.
 List<Widget> _connections(BuildContext context) => [
       ListenableBuilder(
-        listenable: Listenable.merge([Inbox.instance.switches, HelperStore.instance, ...Inbox.instance.networks]),
+        listenable: Listenable.merge([Inbox.instance.switches, HelperStore.instance, GoogleMessagesConnection.desktop, ...Inbox.instance.networks]),
         builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _connectionsBody(context)),
       ),
     ];
@@ -2508,6 +2511,8 @@ List<Widget> _connectionsBody(BuildContext context) {
   final off = rows(groups.off);
   final pluginRows = rows(groups.plugins);
   final soon = rows(groups.soon);
+  final gm = GoogleMessagesConnection.desktop;
+  final android = NativeClient.current == NativeClient.android;
   Widget row(InboxNetwork n, {String? hint}) {
     final card = loginCard(n);
     final words = card.signedOut ? n.error : hint ?? _news(n, card);
@@ -2530,6 +2535,16 @@ List<Widget> _connectionsBody(BuildContext context) {
         children: [if (groups.checks) const LinksRow(key: ValueKey('connections-check')), for (final n in on) row(n)],
       ),
     if (off.isNotEmpty) PaneSection(title: on.isEmpty ? 'Official networks' : 'Add a connection', description: on.isEmpty ? intro : null, children: [for (final n in off) row(n)]),
+    if (!Sms.browser && (android || (Sms.computer && gm?.available == true)))
+      PaneSection(title: 'Text messages', children: [
+        SettingRow(
+          key: const ValueKey('connection-gmessages'),
+          icon: const GoogleMessagesMark(size: 20),
+          label: 'Google Messages',
+          hint: android ? null : Text(gm!.pairingStatus.t),
+          onPress: () => push<void>(context, (_) => android ? const GmWebScreen() : const SettingsSectionScreen(GoogleMessagesConnection.id)),
+        ),
+      ]),
     if (DiscordProfileCheck.available) const DiscordProfileCheck(),
     if (pluginRows.isNotEmpty)
       PaneSection(title: 'Plugins', description: on.isEmpty && off.isEmpty ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [intro, SizedBox(height: 8), pluginIntro]) : pluginIntro, children: [for (final n in pluginRows) row(n, hint: _pluginHint(n))]),

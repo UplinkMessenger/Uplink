@@ -8,6 +8,7 @@ import 'package:ghost_messaging/app/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/gm/connection.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
@@ -20,7 +21,7 @@ import 'package:ghost_messaging/ui/people/me.dart' show NetworkMark;
 import 'package:ghost_messaging/ui/account/desk_setup.dart';
 import 'package:ghost_messaging/ui/account/desk_setup_steps.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_signin_helper.dart' show HelperSignInScreen;
-import 'package:ghost_messaging/ui/inbox/inbox_ui.dart' show addInboxSettings;
+import 'package:ghost_messaging/ui/inbox/inbox_ui.dart' show addInboxSettings, inboxSettingsSections;
 import 'package:ghost_messaging/ui/settings/settings.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart' show AppShell, AppShellState;
 import 'package:glacier/glacier.dart';
@@ -100,6 +101,17 @@ class _Helper with MapHelper {
 class _Computer extends Fake implements SmsCalls {
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async => null;
+}
+
+class _Messages extends ChangeNotifier implements GoogleMessagesConnection {
+  @override
+  bool available = false;
+  @override
+  bool paired = false;
+  @override
+  bool connected = false;
+
+  void refresh() => notifyListeners();
 }
 
 Finder _key(String key) => find.byKey(ValueKey(key));
@@ -445,6 +457,60 @@ void main() {
     expect(_key('connect-window'), findsNothing);
     expect(AppShellState.live!.settingsOpen, isTrue);
     expect(AppShellState.live!.settingsSection.value, 'phone');
+  });
+
+  testWidgets('Connect separates Google Messages pairing from linked Android texts', (tester) async {
+    final gm = _Messages();
+    GoogleMessagesConnection.desktop = gm;
+    List<SettingsSection> section() => [
+      SettingsSection(id: 'gmessages', label: 'Google Messages', icon: const SizedBox(), hue: 'blue', group: 'computer', page: (_, _) => const [Text('Pair here')]),
+    ];
+    SettingsSources.add(section);
+    addInboxSettings();
+    addTearDown(() {
+      SettingsSources.remove(inboxSettingsSections);
+      SettingsSources.remove(section);
+      GoogleMessagesConnection.desktop = null;
+      gm.dispose();
+    });
+    Sms.phoneTexts = true;
+    await shell(tester, [_Net('discord')]);
+    await open(tester);
+    const tile = 'setup-app-gmessages';
+    expect(_key(tile), findsNothing);
+    gm
+      ..available = true
+      ..refresh();
+    await settle(tester);
+    expect(_in('setup-app-$androidTexts', find.text('Connected')), findsOneWidget);
+    expect(_in(tile, find.text('Google Messages')), findsOneWidget);
+    expect(_in(tile, find.text('Connect')), findsOneWidget);
+    await tester.tap(_key(tile));
+    await settle(tester);
+    expect(_key('connect-window'), findsNothing);
+    expect(AppShellState.live!.settingsSection.value, 'gmessages');
+    expect(find.text('Pair here'), findsOneWidget);
+    await open(tester);
+    gm
+      ..paired = true
+      ..refresh();
+    await settle(tester);
+    expect(_in(tile, find.text('Paired')), findsOneWidget);
+    gm
+      ..connected = true
+      ..refresh();
+    await settle(tester);
+    expect(_in(tile, find.text('Connected')), findsOneWidget);
+    await tester.tap(_key(tile));
+    await settle(tester);
+    expect(_key('connect-window'), findsNothing);
+
+    AppShellState.live!.settings('connections');
+    await settle(tester);
+    expect(_in('connection-gmessages', find.text('Connected')), findsOneWidget);
+    await tester.tap(_key('connection-gmessages'));
+    await settle(tester);
+    expect(find.text('Pair here'), findsOneWidget);
   });
 
   // Linked before a computer kept an account of its own, it is the phone's (lib/desktop/main.dart), with no texts laid

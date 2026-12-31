@@ -11,6 +11,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
+import '../../gm/connection.dart';
 import '../../inbox/connection_check.dart';
 import '../../inbox/helper_store.dart';
 import '../../inbox/inbox.dart';
@@ -28,11 +29,14 @@ import '../shell/shell.dart' show AppShellState;
 /// Whether the rail has it: on a computer. A browser has none of the networks, and a phone its own ways in.
 bool get connectHere => core.loginOnDesktop(Sms.computer, Sms.browser);
 
-/// What can be connected on this device: the best known first, as setting up shows them, then the others by the order
-/// Settings has them in. One this build has no way in to is left out.
+const _googleMessages = (id: GoogleMessagesConnection.id, name: 'Google Messages');
+
+/// Keep both ways to connect texts together. Direct pairing needs the desktop helper.
 List<SetupApp> connectApps() => core.loginApps(
-  known: setupApps,
+  known: const [...setupApps, _googleMessages],
   networks: [
+    if (GoogleMessagesConnection.desktop case final gm? when connectHere && gm.available)
+      (app: _googleMessages, available: true, ready: gm.paired),
     for (final n in Inbox.instance.networks)
       (app: (id: n.id, name: n.name), available: n.canConnect, ready: n.state == InboxState.ready),
   ],
@@ -139,10 +143,10 @@ class _AppsState extends State<_Apps> {
   }
 
   Future<void> _press(String id) async {
-    if (id == androidTexts) {
-      // A phone is linked with a code to scan, on a page of its own in Settings.
+    if (id == androidTexts || id == GoogleMessagesConnection.id) {
+      // These are separate native settings pages, not inbox plugins.
       widget.onClose();
-      return AppShellState.live?.settings('phone');
+      return AppShellState.live?.settings(id == androidTexts ? 'phone' : GoogleMessagesConnection.id);
     }
     final n = Inbox.instance.named(id);
     if (n == null || !_busy.add(id)) return;
@@ -185,7 +189,7 @@ class _AppsState extends State<_Apps> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(36, 2, 36, 32),
             child: ListenableBuilder(
-              listenable: Listenable.merge([Inbox.instance.switches, HelperStore.instance, ...Inbox.instance.networks]),
+              listenable: Listenable.merge([Inbox.instance.switches, HelperStore.instance, GoogleMessagesConnection.desktop, ...Inbox.instance.networks]),
               builder: (context, _) => SetupApps(apps: connectApps(), busy: _busy, status: _status, onPressed: _press),
             ),
           ),

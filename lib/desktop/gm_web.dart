@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import '../gm/connection.dart';
 import '../inbox/account_helper.dart' show AccountHelper;
 import '../inbox/helper_start.dart';
 import '../inbox/helper_store.dart';
@@ -19,7 +20,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 ///
 /// Its conversations are folded into what the desktop shows (lib/desktop/remote.dart): each under a thread number
 /// of its own below [threadBase], and a conversation the phone also has (the same people) is shown once, from here.
-class GmWeb extends ChangeNotifier {
+class GmWeb extends ChangeNotifier implements GoogleMessagesConnection {
   GmWeb._();
   static final instance = GmWeb._();
 
@@ -59,10 +60,13 @@ class GmWeb extends ChangeNotifier {
 
   /// The sidecar is on this computer (built with the app), or this build can fetch it for this computer
   /// (lib/inbox/helper_store.dart); without it there is nothing to pair.
+  @override
   bool get available => _binary != null || HelperStore.instance.offers('gm');
 
   /// Paired with the phone's Google Messages, and connected to it now, as the sidecar last said.
+  @override
   bool paired = false;
+  @override
   bool connected = false;
 
   /// Another web session has Google Messages for now (the phone's own connection, android GmWeb.kt, which takes it

@@ -9,6 +9,7 @@ import 'package:glacier/glacier.dart';
 import '../../app_state.dart';
 import '../../appearance/appearance.dart';
 import '../../art/app_icon.dart';
+import '../../gm/connection.dart';
 import '../../inbox/inbox.dart';
 import '../../kit/graphite.dart';
 import '../../kit/semantic_colors.dart';
@@ -21,6 +22,7 @@ import '../../sms.dart';
 import '../../app/sounds.dart';
 import '../../inbox/connection_check.dart';
 import '../common/common.dart' show GhostSpinner;
+import '../inbox/google_messages_mark.dart';
 import '../inbox/connection_status.dart' show LinkMark, linkSignedOut, linkWords;
 import '../people/me.dart' show NetworkMark;
 import '../motion/motion.dart';
@@ -121,7 +123,9 @@ const androidTexts = 'texts';
 
 /// Whether [id]'s chats are here: it is signed in to, or a phone's texts come through, whichever way it was linked
 /// ([Sms.texts]).
-bool setupConnected(String id) => setupSelection([id], const []).active.isNotEmpty;
+bool setupConnected(String id) => id == GoogleMessagesConnection.id
+    ? GoogleMessagesConnection.desktop?.paired == true
+    : setupSelection([id], const []).active.isNotEmpty;
 
 core.SetupSelection setupSelection(List<String> apps, List<String> picked) => core.accountSetupApps((
   apps: apps, picked: picked, ready: [for (final n in Inbox.instance.ready) n.id], phone: Sms.texts,
@@ -172,7 +176,14 @@ class _AppTile extends StatelessWidget {
     final net = busy ? null : Inbox.instance.named(app.id);
     final link = net == null ? LinkState.none : ConnectionCheck.instance.stateOf(net);
     final out = net != null && !connected && linkSignedOut(net);
-    final said = out ? 'Signed out'.t : link != LinkState.none ? linkWords(link) : connected ? 'Connected'.t : status;
+    final google = app.id == GoogleMessagesConnection.id;
+    final said = switch (app.id) {
+      GoogleMessagesConnection.id when connected && GoogleMessagesConnection.desktop?.connected == false => 'Paired'.t,
+      _ when out => 'Signed out'.t,
+      _ when link != LinkState.none => linkWords(link),
+      _ when connected => 'Connected'.t,
+      _ => status,
+    };
     final style = pageText(t, t.lenOf('0.78125rem'), color: t.color('app-ink-2'));
     final list = me.networks;
     final index = core.accountSetupIndex([for (final n in list) n.id], app.id);
@@ -182,7 +193,7 @@ class _AppTile extends StatelessWidget {
       selected: picked,
       child: GlacierPressable(
         semanticLabel: [name, ?said].join(', '),
-        onPressed: connected || busy ? null : onPressed,
+        onPressed: busy || (connected && !google) ? null : onPressed,
         builder: (context, state) => GlacierFocusRing(
           visible: state.focused,
           radius: radius,
@@ -201,7 +212,11 @@ class _AppTile extends StatelessWidget {
                   Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     IconTheme.merge(
                       data: IconThemeData(color: ink),
-                      child: app.id == androidTexts ? AppIcon(Lucide.smartphone, size: 30, color: t.online, wash: false) : NetworkMark(network, size: 30, tint: NetworkMark.colorOn(t, app.id, t.color('app-paper-2'))),
+                      child: switch (app.id) {
+                        androidTexts => AppIcon(Lucide.smartphone, size: 30, color: t.online, wash: false),
+                        GoogleMessagesConnection.id => const GoogleMessagesMark(size: 30),
+                        _ => NetworkMark(network, size: 30, tint: NetworkMark.colorOn(t, app.id, t.color('app-paper-2'))),
+                      },
                     ),
                     const Spacer(),
                     _Mark(on: on, busy: busy),

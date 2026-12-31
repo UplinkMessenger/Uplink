@@ -3,12 +3,14 @@ import 'dart:async' show Timer;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../gm/connection.dart';
 import '../../kit/settings_type.dart';
 import '../../ui/settings/settings.dart';
 import '../../ui/shell/shell.dart';
 import '../../ui/tldr/tldr_dashboard.dart' show TldrSwitch;
 import '../../ui/shell/update_banner.dart';
 import '../desk.dart';
+import '../gm_web.dart';
 import '../link/link.dart' show PhoneLink;
 import 'desk_settings.dart';
 import 'wizard.dart';
@@ -71,6 +73,7 @@ class _DeskShellState extends State<DeskShell> {
     // the Mac app's after them.
     final scope = DeskScope.of(context);
     final settings = _settings = DeskSettings(link: scope.link, calls: scope.calls, updates: scope.updates, envPeers: scope.envPeers);
+    GoogleMessagesConnection.desktop = GmWeb.instance;
     SettingsSources.add(_first, first: true, watch: settings.watch);
     SettingsSources.add(_after, of: settings.aside);
   }
@@ -79,6 +82,7 @@ class _DeskShellState extends State<DeskShell> {
   void dispose() {
     SettingsSources.remove(_first);
     SettingsSources.remove(_after);
+    GoogleMessagesConnection.desktop = null;
     _coming?.cancel();
     _link.removeListener(_linkSaid);
     _settings?.dispose();

@@ -5,11 +5,13 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/connection_check.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/ui/inbox/connect_apps.dart';
 import 'package:ghost_messaging/ui/inbox/connection_status.dart';
+import 'package:ghost_messaging/ui/inbox/gm_web_screen.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart';
 
@@ -80,6 +82,27 @@ void main() {
   });
 
   Finder inRow(String id, Finder f) => find.descendant(of: find.byKey(ValueKey('connection-$id')), matching: f);
+
+  for (final device in [NativeClient.android, NativeClient.iphone, NativeClient.browser]) {
+    testWidgets('only Android offers direct Google Messages on mobile and web ($device)', (tester) async {
+      final previous = NativeClient.overrideForTest;
+      NativeClient.overrideForTest = device;
+      addTearDown(() => NativeClient.overrideForTest = previous);
+      Inbox.instance = Inbox.of([]);
+      await pumpScreen(tester, await loadSheet(tester), const SettingsSectionScreen('connections'), AppState());
+      await settle(tester);
+      final row = inRow('gmessages', find.text('Google Messages'));
+      if (device == NativeClient.android) {
+        expect(row, findsOneWidget);
+        await tester.tap(row);
+        await settle(tester);
+        expect(find.byType(GmWebScreen), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      } else {
+        expect(row, findsNothing);
+      }
+    });
+  }
 
   Future<void> shoot(WidgetTester tester, String name) async {
     if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/$name.png'));
