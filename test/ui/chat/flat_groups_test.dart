@@ -361,6 +361,30 @@ void main() {
     }
   });
 
+  for (final transcript in [false, true]) {
+    testWidgets('tapping the reaction on a text opens the original message menu (transcript: $transcript)', (tester) async {
+      await load(tester);
+      if (transcript) {
+        final original = _sheet;
+        addTearDown(() => _sheet = original);
+        _sheet = TokenSheet.kept([...original.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]);
+      }
+      final sms = _Net('sms', 'Texts', [InboxChat(network: 'sms', id: 'c', title: 'Maya', date: _at(1))], {
+        'c': [
+          InboxMessage(id: 'one', text: 'Are we meeting?', date: _at(0), mine: false, reactions: const [InboxReaction(emoji: '😂')]),
+          InboxMessage(id: 'two', text: 'Later today', date: _at(1), mine: true),
+        ],
+      });
+      await _show(tester, InboxChatScreen(network: sms, chatId: 'c'));
+      await tester.tap(find.text('😂'));
+      await _settle(tester);
+      await tester.tap(find.text('Reply'));
+      await _settle(tester);
+      expect(find.text('Are we meeting?'), findsNWidgets(transcript ? 1 : 2));
+      expect(find.text('Later today'), findsNWidgets(transcript ? 0 : 1));
+    });
+  }
+
   testWidgets('a pixel theme keeps the large emoji treatment in a group chat', (tester) async {
     await load(tester);
     final original = _sheet;
@@ -370,10 +394,11 @@ void main() {
     });
     final pixels = TokenSheet.parse(':root { --app-emoji: pixel; }');
     _sheet = TokenSheet.kept([..._sheet.rules, ...pixels.rules]);
-    final net = _slack(said: [InboxMessage(id: 'one', text: '🎉', date: _at(1), mine: false)]);
+    final net = _slack(said: [InboxMessage(id: 'one', text: '🎉', date: _at(1), mine: false, edited: true)]);
     await _show(tester, InboxChatScreen(network: net, chatId: 'c'));
     expect(find.byType(PixelEmoji), findsOneWidget);
     expect(tester.getSize(find.byType(PixelEmoji)).height, greaterThan(40));
+    expect(find.byKey(const ValueKey('edited-one')), findsOneWidget);
   });
 
   testWidgets('Slack DMs follow Large emoji and count composed emoji as one', (tester) async {
