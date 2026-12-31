@@ -24,12 +24,25 @@ import 'package:ghost_messaging/ui/chat/thread.dart' show ThreadScreen;
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap, RightClick;
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/people/me.dart' show NetworkMark;
+import 'package:ghost_messaging/ui/shell/shell.dart' show AppShell;
 import 'package:ghost_messaging/vault/vault_screen.dart' show VaultScreen;
 
 import '../support/chat_vault.dart';
 import '../support/list_harness.dart';
 import '../support/mcp_images.dart';
 import '../support/space_call_harness.dart' show SpaceHarness;
+
+/// Readable selections with a rejected write, as when the local account closes.
+class _ReadOnlyLinks extends Fake implements ChatLinks {
+  @override
+  bool get keeps => true;
+  @override
+  String get kept => '{}';
+  @override
+  String? personOf(String address) => null;
+  @override
+  String? linkSelected(String address, List<String> others) => null;
+}
 
 /// Only the rows a linked helper handed us. No sign-in, storage or transport.
 class _SignalRows extends Signal {
@@ -269,6 +282,48 @@ void main() {
       await settle(t);
       expect(ChatLinks.instance.people, isEmpty);
       expect(banner, findsOneWidget);
+    });
+
+    testWidgets('a changed handle between rendering and tapping cannot link a stale match', (t) async {
+      await open(t);
+      discord.handles['d-kev'] = 'someone_else';
+      await t.tap(find.text('Link chats'));
+      await settle(t);
+      expect(find.text('These chats have changed. Check the accounts again.'), findsOneWidget);
+      expect(ChatLinks.instance.people, isEmpty);
+    });
+
+    testWidgets('a refused write leaves the DM open and reports that the link failed', (t) async {
+      await open(t);
+      final original = ChatLinks.instance;
+      ChatLinks.instance = _ReadOnlyLinks();
+      try {
+        await t.tap(find.text('Link chats'));
+      } finally {
+        ChatLinks.instance = original;
+      }
+      await settle(t);
+      expect(find.text("Couldn't link these chats on this device"), findsOneWidget);
+      expect(banner, findsOneWidget);
+      expect(original.people, isEmpty);
+    });
+
+    testWidgets('undo in the desktop shell returns to the source chat without an inbox selector', (t) async {
+      ListPhone([]).install();
+      await pumpScreen(t, await loadSheet(t), const AppShell(), app, size: const Size(1200, 800), platform: 'desktop');
+      await settle(t);
+      expect(banner, findsNothing);
+      expect(button, findsNothing);
+      await t.tap(find.text('Kevin Ortiz').first);
+      await settle(t);
+      await t.tap(find.text('Link chats'));
+      await settle(t);
+      expect(ChatLinks.instance.personOf(first), isNotNull);
+      await t.tap(find.text('Undo'));
+      await settle(t);
+      expect(ChatLinks.instance.people, isEmpty);
+      expect(banner, findsOneWidget);
+      expect(find.text('on telegram now'), findsWidgets);
     });
 
     testWidgets('all four services can be selected together without linking on open', (t) async {

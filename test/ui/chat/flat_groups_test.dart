@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/pixel_emoji.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
@@ -358,6 +359,21 @@ void main() {
       expect(height('🎉🎉🎉🎉'), closeTo(height('Go 🎉'), 1), reason: id);
       expect(_ground(find.text('👩🏽‍🚀')), findsNothing, reason: id);
     }
+  });
+
+  testWidgets('a pixel theme keeps the large emoji treatment in a group chat', (tester) async {
+    await load(tester);
+    final original = _sheet;
+    addTearDown(() {
+      _sheet = original;
+      PixelEmoji.forget();
+    });
+    final pixels = TokenSheet.parse(':root { --app-emoji: pixel; }');
+    _sheet = TokenSheet.kept([..._sheet.rules, ...pixels.rules]);
+    final net = _slack(said: [InboxMessage(id: 'one', text: '🎉', date: _at(1), mine: false)]);
+    await _show(tester, InboxChatScreen(network: net, chatId: 'c'));
+    expect(find.byType(PixelEmoji), findsOneWidget);
+    expect(tester.getSize(find.byType(PixelEmoji)).height, greaterThan(40));
   });
 
   testWidgets('Slack DMs follow Large emoji and count composed emoji as one', (tester) async {
