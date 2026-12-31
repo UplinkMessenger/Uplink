@@ -75,7 +75,8 @@ void main() {
     await settle(t);
     expect(paired, [_google]);
     expect(find.byKey(const ValueKey('sign-in-page-host')), findsNothing, reason: 'the window is closed');
-    expect(find.text('Google said no'), findsWidgets);
+    expect(find.text('Google said no'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('gm-page')), matching: find.text('Google said no')), findsOneWidget);
 
     await t.tap(find.text('Sign in to Google'));
     await settle(t);
@@ -96,6 +97,48 @@ void main() {
     await settle(t);
     expect(find.text('Use the Google sign-in from your browser'), findsOneWidget);
   });
+
+  for (final phone in [false, true]) {
+    testWidgets('delayed Google denial stays by the submitted request (phone: $phone)', (t) async {
+      SignInPage.here = true;
+      addTearDown(() => SignInPage.here = false);
+      const denied = 'Google needs an extra security check for this sign-in.';
+      final result = ValueNotifier<String?>(null);
+      addTearDown(result.dispose);
+      ListPhone(const []).install();
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        SingleChildScrollView(
+          child: ValueListenableBuilder<String?>(
+            valueListenable: result,
+            builder: (context, problem, _) => GoogleSignInFlow(
+              onPhone: phone,
+              synced: () async => null,
+              onPair: (cookies) async {
+                expect(cookies, _google);
+                return null;
+              },
+              problem: problem,
+            ),
+          ),
+        ),
+        AppState(),
+        size: const Size(760, 2400),
+      );
+      await settle(t);
+      final field = find.byType(EditableText);
+      await t.enterText(field, _google.entries.map((e) => '${e.key}=${e.value}').join('; '));
+      await t.pump();
+      await t.tap(find.text('Pair'));
+      await settle(t);
+      result.value = denied;
+      await settle(t);
+      expect(find.text(denied), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('gm-page')), matching: find.text(denied)), findsNothing);
+      expect(t.widget<EditableText>(field).controller.text, isEmpty);
+    });
+  }
 
   testWidgets('a failed helper call lets the user try again and keeps exception details out of the form', (t) async {
     var calls = 0;
@@ -199,6 +242,8 @@ void main() {
     expect(find.textContaining('missing HSID'), findsOneWidget);
     expect(calls, 1);
     await submit(_google);
+    expect(t.widget<EditableText>(field).obscureText, isTrue);
+    expect(t.widget<EditableText>(field).controller.text, isEmpty);
     expect(calls, 2);
     expect(find.textContaining('missing HSID'), findsNothing);
     expect(t.takeException(), isNull);

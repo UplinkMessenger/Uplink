@@ -47,11 +47,15 @@ class GoogleSignInFlow extends StatefulWidget {
   State<GoogleSignInFlow> createState() => _GoogleSignInFlowState();
 }
 
+enum _Method { embedded, synced, pasted }
+
 class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
   final _pasted = TextEditingController();
 
   /// What is wrong with what was pasted, or why the helper would not pair.
   String? _error;
+  // The helper may report the result long after the button press.
+  _Method? _method;
 
   /// The helper has the cookies and has not answered yet.
   bool _asking = false;
@@ -103,12 +107,12 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
         ),
       ),
     );
-    if (got case final page? when mounted) await _submit(page.cookies);
+    if (got case final page? when mounted) await _submit(page.cookies, _Method.embedded);
   }
 
   Future<void> _pairSynced() async {
     final entry = _synced;
-    if (entry != null) await _submit(entry.cookies, synced: true);
+    if (entry != null) await _submit(entry.cookies, _Method.synced);
   }
 
   @override
@@ -120,6 +124,7 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
   /// Reads the cookies out of what was pasted and hands them to the helper; says which are missing where some are.
   Future<void> _pair() async {
     if (_asking) return;
+    _method = _Method.pasted;
     final login = core.gmLogin(_pasted.text);
     if (!login.ready) {
       setState(() => _error = login.empty
@@ -127,19 +132,23 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
           : 'It\'s missing ${login.missing.join(', ')}. Make sure you copied the "config" request, signed in, and pasted all of it.');
       return;
     }
-    await _submit((jsonDecode(login.kept) as Map).cast<String, String>());
+    // The request contains a complete Google sign-in. Never leave it on
+    // screen while waiting for pairing or if the helper reports a failure.
+    _pasted.clear();
+    await _submit((jsonDecode(login.kept) as Map).cast<String, String>(), _Method.pasted);
   }
 
-  Future<void> _submit(Map<String, String> cookies, {bool synced = false}) async {
+  Future<void> _submit(Map<String, String> cookies, _Method method) async {
     if (_asking) return;
     setState(() {
       _error = null;
+      _method = method;
       _asking = true;
     });
     String? error;
     try {
       final why = await widget.onPair(cookies);
-      error = synced && why != null
+      error = method == _Method.synced && why != null
           ? '$why The sign-in may have ended: set up Google Messages again in the extension, or do the steps below.'
           : why;
     } catch (_) {
@@ -243,9 +252,19 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
     }
 
     final pasting = _opened || _pasted.text.isNotEmpty;
+    final failure = _error ?? widget.problem;
+    final embedded = SignInPage.here && !widget.onPhone;
     final synced = _synced;
+    final method = _method ?? (embedded ? _Method.embedded : _Method.pasted);
+    Widget alert(String detail) => Padding(
+      padding: EdgeInsets.only(top: t.space(3)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: EdgeInsetsDirectional.only(end: t.space(2), top: 2), child: AppIcon(Lucide.triangleAlert, size: 16, color: t.danger)),
+        Expanded(child: Text(detail, style: pageText(t, t.fontSize('sm'), color: t.danger, height: 1.4))),
+      ]),
+    );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (SignInPage.here && !widget.onPhone)
+      if (embedded)
         Container(
           key: const ValueKey('gm-page'),
           margin: EdgeInsets.only(bottom: t.space(3)),
@@ -256,8 +275,7 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
             SizedBox(height: t.space(1)),
             text('Google\'s own page opens in Uplink. Sign in with the Google account Google Messages on your phone uses, then tap the emoji on your phone.'),
             button(_asking ? 'Asking Google…' : 'Sign in to Google', _asking ? null : _here, filled: true),
-            if (_error ?? widget.problem case final why?)
-              Padding(padding: EdgeInsets.only(top: t.space(3)), child: Text(why, style: pageText(t, t.fontSize('sm'), color: t.danger, height: 1.4))),
+            if (method == _Method.embedded && failure != null) alert(failure),
             SizedBox(height: t.space(2)),
             text('Or sign in with a browser, as below.', small: true),
           ]),
@@ -282,12 +300,13 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
               Row(children: [
                 button(_asking ? 'Asking Google…' : 'Use the Google sign-in from your browser', _asking ? null : _pairSynced, filled: true),
               ]),
+              if (method == _Method.synced && failure != null) alert(failure),
             ] else
               text('The Uplink keys extension for Chrome signs in to Google in a private window and hands the sign-in to all your devices: add it from uplinkmessenger.com/docs/browser-extension, open it, and choose Set up Google Messages. This page then has a button for it.', small: true),
           ]),
         ),
       if (widget.onPhone)
-        text('Google only lets this be done in a computer\'s browser (it needs the browser\'s developer tools). Do steps 1 and 2 on a computer, then get the copied text to this phone (email or a note to yourself) and paste it in step 3. Or simpler: pair Uplink on your computer instead (Settings › Google Messages there).'),
+        text('Use a private browser window on a computer for the first two steps. The copied request can sign someone in to your Google account. Keep it private. Never email it or share a screenshot.'),
       card(1, 'Sign in to Google in a private window', [
         text('Open this link in a private (incognito) window and sign in with the Google account Google Messages on your phone uses. A private window keeps the browser from changing the sign-in afterwards. Don\'t go anywhere else in that window.'),
         Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
@@ -305,9 +324,11 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
       card(3, 'Paste it here', [
         GlacierInput(
           controller: _pasted,
+          type: GlacierInputType.password,
           placeholder: "curl 'https://messages.google.com/web/config' …",
           ariaLabel: 'The copied request',
           autoCorrect: false,
+          spellCheck: false,
           autoCapitalize: TextCapitalization.none,
           size: GlacierFieldSize.md,
           onChange: (_) => setState(() => _error = null),
@@ -319,14 +340,7 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
           SizedBox(width: t.space(3)),
           Expanded(child: Text('Then close the private window. Don\'t sign out in it.', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
         ]),
-        if (_error != null || widget.problem != null)
-          Padding(
-            padding: EdgeInsets.only(top: t.space(3)),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Padding(padding: EdgeInsetsDirectional.only(end: t.space(2), top: 2), child: AppIcon(Lucide.triangleAlert, size: 16, color: t.danger)),
-              Expanded(child: Text(_error ?? widget.problem!, style: pageText(t, t.fontSize('sm'), color: t.danger, height: 1.4))),
-            ]),
-          ),
+        if (method == _Method.pasted && failure != null) alert(failure),
       ], current: _pasted.text.isNotEmpty),
       card(4, 'Tap the emoji on your phone', [
         text('Google Messages on your phone asks you to choose an emoji. Uplink shows here which one.'),
