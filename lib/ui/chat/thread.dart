@@ -110,6 +110,7 @@ import '../dialup/bevel.dart' show isBevelChrome;
 import 'markdown_field.dart';
 import 'media_menu.dart';
 import 'mention_field.dart' show mentionStyle;
+import 'mention_highlight.dart';
 import 'message_hover_bar.dart';
 import 'message_line.dart';
 import 'message_popover.dart';
@@ -4133,9 +4134,15 @@ class _LinkedTextState extends State<LinkedText> {
       if (r.named case final index?) {
         final m = _mentions[index];
         final press = widget.onMention != null;
-        spans.add(TextSpan(
+        // Some networks encode #channel links in the same list as people.
+        final gold = text[m.start] == '@' && MentionHighlight.active(context);
+        final label = gold
+            ? MentionHighlight.label(context.tokens)
+            : widget.mentionStyle ?? const TextStyle(fontWeight: FontWeight.w600);
+        final span = gold ? MentionSpan.new : TextSpan.new;
+        spans.add(span(
           text: words,
-          style: (style ?? const TextStyle()).merge(widget.mentionStyle ?? const TextStyle(fontWeight: FontWeight.w600)),
+          style: (style ?? const TextStyle()).merge(label),
           recognizer: press ? _mentionTaps[index] : null,
           mouseCursor: press ? SystemMouseCursors.click : null,
           semanticsLabel: a == m.start && b == m.end ? 'Mention: ${words.substring(1)}' : null,
@@ -4174,7 +4181,16 @@ class _LinkedTextState extends State<LinkedText> {
   /// The words themselves, with their links, mentions and formatting.
   Widget _words(BuildContext context) {
     final text = widget.text;
-    if (!_format.hasItems) return Text.rich(TextSpan(children: [...widget.before, ..._spans(0, text.length), ...widget.after]), style: widget.style, textDirection: ownDirection(text));
+    Widget paragraph(List<InlineSpan> spans, {TextDirection? direction}) {
+      final marked = _mentions.isNotEmpty && spans.any((s) => s is MentionSpan);
+      final words = Text.rich(
+        TextSpan(children: marked ? MentionSpan.spaced(spans) : spans),
+        style: marked ? widget.style.copyWith(height: 1.62) : widget.style,
+        textDirection: direction,
+      );
+      return marked ? MentionUnderlay(child: words) : words;
+    }
+    if (!_format.hasItems) return paragraph([...widget.before, ..._spans(0, text.length), ...widget.after], direction: ownDirection(text));
     // A list (GMFB-35): the words in parts one under another, each either the lines between two items, drawn as ever,
     // or an item, with its bullet or number (null for lines) and how far in it stands. A paragraph has no hanging
     // indent, so an item is its mark and its words side by side.
@@ -4204,7 +4220,7 @@ class _LinkedTextState extends State<LinkedText> {
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       for (final (mark, depth, spans) in parts)
         if (mark == null)
-          Text.rich(TextSpan(children: spans), style: widget.style)
+          paragraph(spans)
         else
           Padding(
             padding: EdgeInsetsDirectional.only(start: size * 1.1 * depth),
@@ -4214,7 +4230,7 @@ class _LinkedTextState extends State<LinkedText> {
                 padding: EdgeInsetsDirectional.only(start: size * 0.2, end: size * 0.45),
                 child: Text(mark, style: widget.style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]), semanticsLabel: mark == '\u2022' ? 'Bullet' : mark),
               ),
-              Flexible(child: Text.rich(TextSpan(children: spans), style: widget.style)),
+              Flexible(child: paragraph(spans)),
             ]),
           ),
     ]);

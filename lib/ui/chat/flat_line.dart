@@ -25,6 +25,7 @@ import '../dialup/parts.dart' show DialupFace;
 import '../name_tags/name_tags.dart' show NameTag, nameplateStyle;
 import '../spaces/plugin_note_card.dart' show NoteWords;
 import '../people/photo_stack.dart';
+import 'mention_highlight.dart';
 import 'reaction_stickers.dart' show ReactionChips, ReactionLoaders;
 import '../../l10n/words.dart';
 
@@ -90,7 +91,7 @@ class FlatLine extends StatelessWidget {
   /// share the remaining space with the name and timestamp.
   final int badgeFlex;
 
-  /// Someone else's message that mentions you: on a wash of the accent.
+  /// Someone else's message that mentions you, on a soft gold wash.
   final bool mentionsMe;
 
   /// A fainter wash, for a message an agent sent for someone, where [mentionsMe] gives it none.
@@ -131,6 +132,8 @@ class FlatLine extends StatelessWidget {
   /// Where the words start, from the line's left edge.
   static double wordsLeft(Tokens t) => faceSize(t) + t.space(4);
 
+  static double captionGap(BuildContext context) => MentionHighlight.active(context) ? 13 : context.tokens.space(1);
+
   /// [child], pressed for the writer's profile card, with a hand over it on a computer.
   Widget _toPerson(Widget child) {
     final on = onPerson;
@@ -145,6 +148,15 @@ class FlatLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: onMenu,
+      onSecondaryTap: onMenu,
+      child: mentionsMe ? MentionHighlight.line(context.tokens, first: first, builder: _line) : _line(context),
+    );
+  }
+
+  Widget _line(BuildContext context) {
     final t = context.tokens;
     final size = faceSize(t);
     final gutter = size + t.space(3);
@@ -158,15 +170,12 @@ class FlatLine extends StatelessWidget {
     final authorSize = t.graphite ? t.lenOf('0.875rem') : t.fontSize('md');
     final plateSize = authorSize * (roomy ? 0.72 : 1);
     final pull = plated && Directionality.of(context) == TextDirection.ltr ? math.min(NameTag.leftRoomOf(nameplate, plateSize), gutter - size - 2) : 0.0;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onLongPress: onMenu,
-      onSecondaryTap: onMenu,
-      child: Container(
-        color: mentionsMe ? t.color('app-accent').withValues(alpha: 0.10) : accentTint?.withValues(alpha: 0.05),
-        // The gap above a run's first message is outside the wash, so a mention's is as tight above as below.
-        margin: EdgeInsets.only(top: first && (mentionsMe || accentTint != null) ? t.space(2) : 0),
-        padding: mentionsMe || accentTint != null
+    return Container(
+        color: mentionsMe ? null : accentTint?.withValues(alpha: 0.05),
+        margin: EdgeInsets.only(top: first && !mentionsMe && accentTint != null ? t.space(2) : 0),
+        padding: mentionsMe
+            ? EdgeInsets.symmetric(horizontal: t.space(1), vertical: 12)
+            : accentTint != null
             ? EdgeInsetsDirectional.fromSTEB(t.space(1), first ? t.space(1) : 2, t.space(1), first ? t.space(1) : 2)
             : EdgeInsetsDirectional.only(top: first ? (t.graphite ? t.space(5) : t.space(3)) : 2, start: t.space(1), end: t.space(1)),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -178,7 +187,7 @@ class FlatLine extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               if (first)
                 Padding(
-                  padding: EdgeInsets.only(top: roomy ? t.space(1) : 0, bottom: roomy ? t.space(2) : 2),
+                  padding: EdgeInsets.only(top: roomy ? t.space(1) : 0, bottom: roomy ? t.space(2) : mentionsMe ? 6 : 2),
                   child: Transform.translate(
                     key: const ValueKey('flat-line-head'),
                     offset: Offset(-pull, 0),
@@ -220,7 +229,6 @@ class FlatLine extends StatelessWidget {
             ]),
           ),
         ]),
-      ),
     );
   }
 }

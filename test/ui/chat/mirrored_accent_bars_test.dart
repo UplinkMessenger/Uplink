@@ -36,9 +36,9 @@ void main() {
   }
 
   /// [widget] has a ground with no bar on either side, and [words] start [gap] in from the edge they are read from.
-  Future<void> plainGround(WidgetTester tester, Finder widget, TextDirection direction, {required Finder words, required double gap}) async {
+  Future<void> plainGround(WidgetTester tester, Finder widget, TextDirection direction, {required Finder words, required double gap, double extra = 0}) async {
     final box = boxOf(tester, widget);
-    expect(box.width, 300, reason: '$direction: as wide as it is given');
+    expect(box.width, 300 + 2 * extra, reason: '$direction: the wash extends equally into both gutters');
     expect(await bars(tester, box), (left: false, right: false), reason: '$direction: no bar down either edge');
     final said = tester.getRect(words);
     expect(direction == TextDirection.ltr ? said.left - box.left : box.right - said.right, moreOrLessEquals(gap, epsilon: 0.01), reason: '$direction: the words start as far from the edge');
@@ -85,7 +85,8 @@ void main() {
       );
       final t = tester.element(find.byType(FlatLine)).tokens;
       // The wash's own room, and the gutter a run's first message has its face in.
-      await plainGround(tester, find.byType(FlatLine), direction, words: find.text('@matt are you in?'), gap: t.space(1) + FlatLine.faceSize(t) + t.space(3));
+      final extra = 12 - t.space(1);
+      await plainGround(tester, find.byType(FlatLine), direction, words: find.text('@matt are you in?'), gap: FlatLine.wordsLeft(t) + extra, extra: extra);
     }
   });
 }

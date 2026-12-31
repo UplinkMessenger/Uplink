@@ -1714,7 +1714,7 @@ class InboxLine extends StatelessWidget {
         ),
       for (final (i, item) in media.indexed)
         Padding(
-          padding: EdgeInsets.only(bottom: i + 1 < media.length || text.isNotEmpty ? t.space(1) : 0),
+          padding: EdgeInsets.only(bottom: i + 1 < media.length ? t.space(1) : text.isEmpty ? 0 : FlatLine.captionGap(context)),
           child: item,
         ),
       if (emojiCount >= 1 && emojiCount <= 3) ...[

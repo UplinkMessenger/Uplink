@@ -2430,7 +2430,7 @@ extension on _Message {
       if (m.reply != null && !(inThread && m.reply!.id == m.thread)) Padding(padding: EdgeInsets.only(bottom: t.space(1)), child: SpaceQuote(reply: m.reply!, me: room.me, ink: ink)),
       if (m.files.isNotEmpty) ...[
         SpaceChatFiles(channel: room.channel, room: room, message: m, mine: false, maxWidth: maxWidth, ground: theirBubble(t, onBackground: false), ink: ink, rim: t.messageStroke(false) ?? theirRim(t)),
-        if (m.text.isNotEmpty) SizedBox(height: t.space(1)),
+        if (m.text.isNotEmpty) SizedBox(height: FlatLine.captionGap(context)),
       ],
       if (m.text.isNotEmpty) _words(t, shown, pageText(t, t.chatTextSize, color: ink, height: 1.4), ink),
       // Every link's card, a Notion one read with the circle's own Notion where it has that, and a GIF's or a picture's
