@@ -9,6 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart' show StardustSpendError;
 import 'package:ghost_messaging/ui/people/collectible_names.dart';
+import 'package:ghost_messaging/ui/common/username_spotlight.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_username_market.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/ledger_wallet.dart';
@@ -188,7 +189,14 @@ class _Sponsor extends Fake implements SponsoredUsername {
   }
 }
 
-class _Profile extends Fake implements Me {
+class _Profile extends Fake with ChangeNotifier implements Me {
+  @override
+  final linkedNames = <String>[];
+  @override
+  String? username;
+  @override
+  String? freeUsername;
+
   final requests = <String>[];
   final expires = DateTime.now().millisecondsSinceEpoch + 300000;
   Completer<void>? lookup;
@@ -210,7 +218,10 @@ class _Profile extends Fake implements Me {
   @override
   Future<bool> displayUsername({String? name, bool select = false}) async {
     if (!select) remembered.add(name);
-    if (indexed && select) displayAs = name;
+    if (indexed && select) {
+      displayAs = name;
+      notifyListeners();
+    }
     return indexed;
   }
 
@@ -327,6 +338,32 @@ void main() {
     expect(f.sponsor!.payments, 0);
     await tap(tester, 'Sign and pay 5,000 SDUST');
   }
+
+  testWidgets('Spotlight distinguishes typing, verified availability and changing the displayed name', (tester) async {
+    f.profile
+      ..username = 'robin'
+      ..indexed = true
+      ..linkedNames.addAll(['echo', 'ember']);
+    await open(tester);
+    UsernameField field() => tester.widget<UsernameField>(find.byKey(const ValueKey('reserve-name-field')));
+    expect(field().available, isFalse);
+    await tester.enterText(find.byType(EditableText), '@nova');
+    await settle(tester);
+    expect(find.text('4 / 20'), findsOneWidget);
+    expect(f.profile.requests, isEmpty);
+    await tap(tester, 'Check availability');
+    expect(field().available, isTrue);
+    await tester.enterText(find.byType(EditableText), 'nova2');
+    await settle(tester);
+    expect(field().available, isFalse);
+    await tester.tap(find.byKey(const ValueKey('display-as-echo')));
+    await settle(tester);
+    expect(f.profile.displayAs, 'echo');
+    expect(find.descendant(of: find.byKey(const ValueKey('display-as-echo')), matching: find.text('Currently displayed')), findsOneWidget);
+    expect(f.profile.requests, ['lookup']);
+    expect(f.profile.username, 'robin');
+    expect(field().controller.text, 'nova2');
+  });
 
   testWidgets('resume retries wallet setup and a queued name only checks availability', (tester) async {
     f.wallet.locked = true;

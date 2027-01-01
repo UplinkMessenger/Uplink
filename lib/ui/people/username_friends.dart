@@ -11,6 +11,7 @@ import '../../kit/settings_type.dart';
 import '../../me/me.dart';
 import '../../sms.dart';
 import '../common/common.dart';
+import '../common/username_spotlight.dart';
 import 'person_reach.dart' show openReach;
 import 'premium_username_badge.dart';
 import '../../me/verified_numbers.dart';
@@ -226,15 +227,17 @@ class _Row extends StatelessWidget {
     final user = account;
     final shown = selected ?? user?.username ?? '';
     final label = user != null && user.name.isEmpty && title == user.username ? shown : title;
-    final titleText = Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium'));
     final titleIsHandle = user != null && user.id.isNotEmpty && user.name.isEmpty && title == user.username;
+    final titleText = Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(
+      t, t.fontSize('md'), weight: 'medium', color: titleIsHandle ? t.usernameAccent : null,
+    ));
     Widget subtitle(String text) {
       final style = pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'));
       if (user != null && user.id.isNotEmpty && !titleIsHandle) {
         final handle = '@${user.username}';
         if (text == handle || text == '$handle · ${user.bio}') {
           return Text.rich(TextSpan(children: [
-            TextSpan(text: '@$shown'),
+            TextSpan(text: '@$shown', style: TextStyle(color: t.usernameAccent, fontWeight: FontWeight.w600)),
             WidgetSpan(alignment: PlaceholderAlignment.middle, child: PremiumUsernameBadge(id: user.id, username: shown, size: 14)),
             TextSpan(text: text.substring(handle.length)),
           ]), semanticsLabel: text.replaceFirst(handle, '@$shown'), maxLines: 1, overflow: TextOverflow.ellipsis, style: style);

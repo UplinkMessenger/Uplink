@@ -152,6 +152,24 @@ void main() {
 
   Finder remove(String name) => find.descendant(of: _key('queued-$name'), matching: find.byType(IconTap));
 
+  testWidgets('wallet search stays editable and separate from the queue and a payment', (tester) async {
+    book()..queue.add('echo')..save();
+    await open(tester, WalletUsernames(source: purchase));
+    await tester.enterText(_key('wallet-name-field'), 'nova');
+    await settle(tester);
+    expect(find.byType(CollectibleNamesPage), findsNothing);
+    await tap(tester, find.text('Find a username'));
+    final page = tester.widget<CollectibleNamesPage>(find.byType(CollectibleNamesPage));
+    expect(page.initialName, 'nova');
+    expect(page.walletSearch, isTrue);
+    expect(page.queueOwner, isNull);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).readOnly, isFalse);
+    await back(tester);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, 'nova');
+    expect(book().queue, {'echo'});
+    expect(payments, isEmpty);
+  });
+
   testWidgets('paste, pause, remove and return keep the external wallet queue in sync', (tester) async {
     await open(tester, WalletUsernames(source: purchase));
     await tap(tester, _key('username-bulk'));

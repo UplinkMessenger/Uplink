@@ -46,6 +46,7 @@ import '../../wallet/stardust_purchase.dart';
 import '../../wallet/wallet.dart';
 import '../circles/circle_paid.dart' show PostBalancesSection, MyAccessLink, hasCirclePasses;
 import '../common/common.dart';
+import '../common/username_spotlight.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
 import '../settings/feedback_screen.dart' show FeedbackButton;
 import '../market/market_forms.dart' show openSettingsMe;
@@ -107,7 +108,7 @@ enum WalletPlace {
         withdraw => WalletHues.withdraw,
         send => WalletHues.send,
         stardust => stardustGold(t),
-        usernames => WalletHues.send,
+        usernames => t.usernameAccent,
         activity => WalletHues.activity,
         settings => t.color('app-ink-2'),
       };
@@ -953,14 +954,14 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
               SettingRow(
                 key: const ValueKey('wallet-usernames'),
                 label: 'My usernames',
-                icon: const AppIcon(Lucide.atSign, size: 20),
+                icon: AppIcon(Lucide.atSign, size: 20, color: t.usernameAccent, wash: false),
                 onPress: () => choose(WalletPlace.usernames),
               ),
               collectibleNamesRow(context, ledger: widget.ledger),
               SettingRow(
                 key: const ValueKey('wallet-bulk-register'),
                 label: 'Register multiple usernames',
-                icon: const AppIcon(Lucide.plus, size: 20),
+                icon: AppIcon(Lucide.listChecks, size: 20, color: t.usernameAccent, wash: false),
                 onPress: () => choose(WalletPlace.usernames,bulk:true),
               ),
             ]),

@@ -11,8 +11,9 @@ import '../../wallet/chains.dart';
 import '../../wallet/username_chain.dart';
 import '../common/common.dart' show copyWithFeedback;
 import '../dialup/bevel.dart' show isBevelChrome;
-import '../account/computers.dart' show PairButton;
 import 'premium_mark.dart';
+import '../common/username_spotlight.dart';
+import '../wallet/coin_icon.dart' show NetworkIcon;
 
 enum UsernameStage {
   name('Choose a name'),
@@ -41,6 +42,20 @@ class UsernameProgress extends StatelessWidget {
     final t = context.tokens;
     final count = UsernameStage.values.length + (extraStep == null ? 0 : 1);
     final current = stage.index + (extraStep != null && stage.index >= extraStep!.index && !funding ? 1 : 0);
+    // On the entry screen the 20 ticks belong to the typed name. Avoid
+    // stacking two different progress bars directly above each other.
+    if (stage == UsernameStage.name) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 18),
+        child: Row(children: [
+          Expanded(child: Text('Step {current} of {count}'.tf({'current': '1', 'count': '$count'}),
+              style: pageText(t, 13, weight: 'medium', color: t.color('app-ink-2')))),
+          NetworkIcon(WalletChain.monad, size: 16),
+          const SizedBox(width: 6),
+          Text(WalletChain.monad.name, style: pageText(t, 13, weight: 'medium')),
+        ]),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -63,10 +78,10 @@ class UsernameProgress extends StatelessWidget {
                       child: Text(
                         '@$name',
                         textDirection: TextDirection.ltr,
-                        style: pageText(t, 16, weight: 'semibold'),
+                        style: pageText(t, 18, weight: 'semibold', color: t.usernameAccent),
                       ),
                     ),
-                    if (stage == UsernameStage.display) ...[SizedBox(width: t.space(1)), const PremiumMark(size: 17)],
+                    if (stage == UsernameStage.display) ...[SizedBox(width: t.space(1)), PremiumMark(size: 17, color: t.usernameAccent)],
                   ],
                 ),
                 if (cancel != null)
@@ -110,19 +125,7 @@ class UsernameStepBar extends StatelessWidget {
           ],
         ),
         SizedBox(height: t.space(2)),
-        Row(
-          children: [
-            for (var s = 0; s < count; s++) ...[
-              if (s > 0) SizedBox(width: t.space(1)),
-              Expanded(
-                child: Container(
-                  height: 4,
-                  decoration: BoxDecoration(color: s <= current ? t.color('app-accent') : t.color('app-rule'), borderRadius: BorderRadius.circular(2)),
-                ),
-              ),
-            ],
-          ],
-        ),
+        UsernameMeter(value: current + 1, count: count, color: t.usernameAccent),
         SizedBox(height: t.space(5)),
       ],
     );
@@ -214,7 +217,7 @@ class UsernameOrder extends StatelessWidget {
         ),
         if (feedback != null) ...[SizedBox(height: t.space(3)), Semantics(liveRegion: true, child: Text(feedback!, style: pageText(t, 14, height: 1.45)))],
         SizedBox(height: t.space(5)),
-        PairButton(
+        UsernameButton(
           key: const ValueKey('mainnet-username-action'),
           label: binding ? 'Link username'.t : 'Review payment'.t,
           icon: binding ? Lucide.link : LucideMore.wallet,
@@ -294,7 +297,7 @@ class UsernameFunding extends StatelessWidget {
         ),
         if (error != null) ...[SizedBox(height: t.space(2)), Semantics(liveRegion: true, child: Text(error!, style: pageText(t, 14)))],
         SizedBox(height: t.space(4)),
-        PairButton(
+        UsernameButton(
           key: const ValueKey('username-funding-refresh'),
           label: refresh == null ? 'Checking…'.t : 'Refresh balance'.t,
           icon: Lucide.refreshCw,

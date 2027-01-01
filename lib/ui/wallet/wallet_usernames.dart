@@ -11,6 +11,7 @@ import '../../app_state.dart';
 import '../../plugins/username_registrations.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
+import '../../kit/settings_type.dart' show bigText;
 import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../../wallet/chains.dart';
@@ -20,8 +21,8 @@ import '../../wallet/username_book.dart';
 import '../../wallet/username_chain.dart';
 import '../../wallet/username_purchase.dart';
 import '../../wallet/wallet.dart';
-import '../account/computers.dart' show PairButton;
 import '../common/common.dart';
+import '../common/username_spotlight.dart';
 import '../people/collectible_names.dart';
 import '../people/premium_mark.dart';
 import 'username_registration.dart';
@@ -62,6 +63,7 @@ class _WalletUsernamesState extends State<WalletUsernames> {
 
   final _pending = <String>{};
   final _input = TextEditingController();
+  final _lookup = TextEditingController();
   final _states = <String, core.CollectibleStatus>{};
   final _owned = <String, core.CollectibleView>{};
   UsernameBook? _book;
@@ -83,6 +85,7 @@ class _WalletUsernamesState extends State<WalletUsernames> {
   @override
   void dispose() {
     _input.dispose();
+    _lookup.dispose();
     super.dispose();
   }
 
@@ -197,7 +200,7 @@ class _WalletUsernamesState extends State<WalletUsernames> {
     }
   }
 
-  Future<void> _open(String name) async {
+  Future<void> _open(String name, {bool search = false}) async {
     if (_busy || !_valid || !_source!.allowed()) return;
     if (_requested != null && (!_queueNames.contains(name) || !_ready(name))) return;
     await push<void>(
@@ -205,7 +208,8 @@ class _WalletUsernamesState extends State<WalletUsernames> {
       (_) => CollectibleNamesPage(
         initialName: name,
         ledger: widget.ledger,
-        queueOwner: name.isEmpty ? null : _source,
+        walletSearch: search && name.isNotEmpty,
+        queueOwner: name.isEmpty || search ? null : _source,
         onMint: (minted, confirmed) {
           if (minted != name || !_valid) return;
           widget.registration?.update(name, confirmed ? UsernameRegistrationState.registered : UsernameRegistrationState.pending);
@@ -324,16 +328,16 @@ class _WalletUsernamesState extends State<WalletUsernames> {
         const SizedBox(height: 14),
       ],
       if (_requested != null && _queueNames.isEmpty)
-        PairButton(label: 'Done'.t, icon: Lucide.check, onPressed: () => Navigator.of(context).pop())
+        UsernameButton(label: 'Done'.t, icon: Lucide.check, onPressed: () => Navigator.of(context).pop())
       else if (ready.isNotEmpty && _input.text.trim().isEmpty && !_busy)
-        PairButton(
+        UsernameButton(
           key: const ValueKey('review-next-name'),
           label: 'Review @{name}'.tf({'name': ready.first}),
           icon: Lucide.arrowRight,
           onPressed: () => _open(ready.first),
         )
       else
-        PairButton(
+        UsernameButton(
           key: const ValueKey('bulk-check'),
           label: _busy ? 'Checking…'.t : 'Check availability'.t,
           icon: Lucide.search,
@@ -349,6 +353,7 @@ class _WalletUsernamesState extends State<WalletUsernames> {
               SettingRow(
                 key: ValueKey('queued-$name'),
                 label: '@$name',
+                icon: AppIcon(_ready(name) ? Lucide.circleCheck : Lucide.atSign, color: _ready(name) ? t.usernameReady : t.usernameAccent, wash: false, size: 18),
                 hint: Text(_pending.contains(name) ? 'Waiting for confirmation…'.t : _status(name)),
                 onPress: _busy || !_ready(name) ? null : () => _open(name),
                 control: IconTap(
@@ -376,7 +381,64 @@ class _WalletUsernamesState extends State<WalletUsernames> {
     ];
   }
 
+  void _find() {
+    FocusScope.of(context).unfocus();
+    _open(_lookup.text.trim(), search: true);
+  }
+
+  Widget _ownedName(Tokens t, UsernameBook book, core.CollectibleView view) {
+    final linked = view.identity == _source!.identity.id;
+    final current = linked && Me.instance.publicUsername == view.name;
+    final pending = book.pending.containsKey(view.name);
+    return UsernameTile(
+      key: ValueKey('registered-${view.name}'),
+      label: '@${view.name}',
+      linked: linked,
+      current: current,
+      mark: linked ? PremiumMark(size: 15, color: t.usernameAccent) : null,
+      status: !linked ? 'Link to your account'.t : current ? 'Currently displayed'.t : 'Linked to your account'.t,
+      onPressed: _busy ? null : () => _open(view.name),
+      trailing: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (_hasMarket && !pending)
+            IconTap(
+              key: ValueKey('username-sell-${view.name}'),
+              icon: Lucide.tag,
+              label: 'Manage listing'.t,
+              onPressed: _busy ? null : () => _sale(view.name),
+            ),
+          RowAction(
+            disabled: _busy || pending,
+            onPress: () => _transfer(view.name),
+            child: Text(pending ? 'Pending'.t : 'Transfer'.t, style: pageText(t, 13, weight: 'medium')),
+          ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _library(Tokens t, UsernameBook book) => [
+    UsernameField(
+      key: const ValueKey('wallet-name-field'),
+      controller: _lookup,
+      label: 'Register premium username'.t,
+      action: TextInputAction.search,
+      readOnly: _busy,
+      onSubmitted: (_) => _find(),
+    ),
+    const SizedBox(height: 14),
+    Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 8,
+      spacing: 8,
+      children: [
+        Text('1 MON plus gas'.t, style: pageText(t, 13, color: t.color('app-ink-2'))),
+        UsernameButton(label: 'Find a username'.t, onPressed: _busy ? null : _find),
+      ],
+    ),
+    const SizedBox(height: 20),
     if (_busy)
       Text('Checking ownership…'.t, style: pageText(t, 14))
     else if (_owned.isEmpty && (_count ?? 0) == 0)
@@ -386,40 +448,14 @@ class _WalletUsernamesState extends State<WalletUsernames> {
       Text(entry.value, textDirection: TextDirection.ltr, style: pageText(t, 12, mono: true)),
       const SizedBox(height: 10),
     ],
-    if (_owned.isNotEmpty)
-      PaneSection(
-        title: 'Registered usernames',
-        children: [
-          for (final view in _owned.values)
-            SettingRow(
-              key: ValueKey('registered-${view.name}'),
-              label: '@${view.name}',
-              icon: const PremiumMark(size: 20),
-              hint: Text(
-                view.identity != _source!.identity.id
-                    ? 'Link to your account'.t
-                    : Me.instance.displayAs == view.name
-                    ? 'Currently displayed'.t
-                    : 'Linked to your account'.t,
-              ),
-              onPress: _busy ? null : () => _open(view.name),
-              control: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (_hasMarket && !book.pending.containsKey(view.name))
-                  IconTap(
-                    key: ValueKey('username-sell-${view.name}'),
-                    icon: Lucide.tag,
-                    label: 'Manage listing'.t,
-                    onPressed: _busy ? null : () => _sale(view.name),
-                  ),
-                RowAction(
-                  disabled: _busy || book.pending.containsKey(view.name),
-                  onPress: () => _transfer(view.name),
-                  child: Text(book.pending.containsKey(view.name) ? 'Pending'.t : 'Transfer'.t),
-                ),
-              ]),
-            ),
-        ],
-      ),
+    if (_owned.isNotEmpty) ...[
+      Row(children: [
+        Expanded(child: Text('Registered usernames'.t, style: pageText(t, 15, weight: 'semibold'))),
+        Text('${_owned.length}', style: pageText(t, 13, color: t.color('app-ink-2'))),
+      ]),
+      const SizedBox(height: 6),
+      for (final view in _owned.values) _ownedName(t, book, view),
+    ],
     if (!_busy && (_count ?? 0) > _owned.length) ...[
       const SizedBox(height: 10),
       Text(
@@ -449,7 +485,6 @@ class _WalletUsernamesState extends State<WalletUsernames> {
                   _bulk = true;
                 }),
         ),
-        SettingRow(label: 'Find a username', icon: const AppIcon(Lucide.search, size: 20), onPress: _busy ? null : () => _open('')),
         SettingRow(label: 'Refresh', icon: const AppIcon(Lucide.refreshCw, size: 20), onPress: _busy ? null : _refresh),
       ],
     ),
@@ -512,7 +547,7 @@ class _WalletUsernamesState extends State<WalletUsernames> {
     if(widget.pane) return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:rows);
     return GhostPage(
       title: _bulk ? 'Register multiple usernames'.t : 'My usernames'.t,
-      titleLeading: const PremiumMark(size: 22),
+      titleLeading: AppIcon(Lucide.atSign, size: 22, color: t.usernameAccent, wash: false),
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
@@ -650,7 +685,7 @@ class _UsernameTransferPageState extends State<UsernameTransferPage> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              Text('@${widget.name}', style: pageText(t, 26, weight: 'semibold')),
+              Text('@${widget.name}', style: bigText(t, 30, 640, t.usernameAccent, height: 1.25)),
               const SizedBox(height: 10),
               Text('Send as a gift on Monad Mainnet. You pay only the network fee.'.t, style: pageText(t, 14, height: 1.45)),
               const SizedBox(height: 20),
@@ -670,7 +705,7 @@ class _UsernameTransferPageState extends State<UsernameTransferPage> {
               if (_status case final message?) Semantics(liveRegion: true, child: Text(message, style: pageText(t, 14, height: 1.45))),
               if (_hash case final hash?) Text(hash, textDirection: TextDirection.ltr, style: pageText(t, 12, mono: true)),
               const SizedBox(height: 16),
-              PairButton(
+              UsernameButton(
                 key: const ValueKey('review-gift'),
                 label: locked ? 'Done'.t : 'Review transfer'.t,
                 icon: locked ? Lucide.check : Lucide.arrowRight,

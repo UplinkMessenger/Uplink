@@ -9,6 +9,7 @@ import '../../me/verified_numbers.dart';
 import '../../me/me.dart';
 import '../../net/net.dart';
 import '../common/common.dart';
+import '../common/username_spotlight.dart';
 import '../shell/nav_bar.dart' show HoverTip;
 import 'premium_mark.dart';
 
@@ -62,16 +63,19 @@ class PremiumUsernameBadge extends StatelessWidget {
 /// Keep the conversation address and custom contact name unchanged. Only
 /// substitute a public choice where this row actually draws a handle.
 Widget usernameLine(String text, Widget? badge, TextStyle style, {String suffix = ''}) {
-  Widget line(String value, Widget? mark) {
-    final label = Text('$value$suffix', maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+  Widget line(String value, Widget? mark, [TextStyle? handleStyle]) {
+    final label = Text('$value$suffix', maxLines: 1, overflow: TextOverflow.ellipsis, style: handleStyle ?? style);
     return mark == null ? label : Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: label), mark]);
   }
-  if (badge is! PremiumUsernameBadge || (text != badge.username && text != '@${badge.username}')) return line(text, badge);
+  if (badge is! PremiumUsernameBadge || badge.username == null || (text != badge.username && text != '@${badge.username}')) return line(text, badge);
   final source = badge.numbers ?? VerifiedNumbers.instance;
   return ListenableBuilder(listenable: source, builder: (context, _) {
-    final name = source.displayAs(badge.id, badge.username);
-    if (name == null) return line(text, badge);
-    return line(text.startsWith('@') ? '@$name' : name, PremiumUsernameBadge(id: badge.id, username: name, size: badge.size, numbers: source));
+    final name = source.displayAs(badge.id, badge.username) ?? badge.username!;
+    final handle = text.startsWith('@') ? '@$name' : name;
+    final mark = name == badge.username ? badge : PremiumUsernameBadge(id: badge.id, username: name, size: badge.size, numbers: source);
+    // Preserve custom contact labels and the user's unread font weight.
+    final highlight = source.registered(badge.me ? Net.instance.id ?? '' : badge.id, name);
+    return line(handle, mark, highlight ? style.copyWith(color: context.tokens.usernameAccent) : style);
   });
 }
 
@@ -91,12 +95,13 @@ String? originalShownUsername(Me me) {
 /// Keep the check attached to the handle, before presence or room details.
 /// Leave ordinary text and its accessibility label intact without a badge.
 class ProfileHandleText extends StatelessWidget {
-  const ProfileHandleText(this.line, {super.key, this.labelKey, this.mark, required this.style, this.maxLines = 1});
+  const ProfileHandleText(this.line, {super.key, this.labelKey, this.mark, required this.style, this.maxLines = 1, this.onBanner = false});
   final String line;
   final Key? labelKey;
   final PremiumUsernameBadge? mark;
   final TextStyle style;
   final int maxLines;
+  final bool onBanner;
 
   @override
   Widget build(BuildContext context) {
@@ -114,7 +119,11 @@ class ProfileHandleText extends StatelessWidget {
         return Text.rich(
           TextSpan(
             children: [
-              TextSpan(text: line.substring(0, end)),
+              TextSpan(text: line.substring(0, end), style: TextStyle(
+                color: onBanner
+                    ? const Color(0xffd6c8ff) : context.tokens.usernameAccent,
+                fontWeight: FontWeight.w600,
+              )),
               WidgetSpan(alignment: PlaceholderAlignment.middle, child: badge),
               TextSpan(text: line.substring(end)),
             ],

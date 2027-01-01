@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart' show TextCapitalization, TextInputAction;
+import 'package:flutter/services.dart' show TextInputAction;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -22,12 +22,14 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../common/common.dart';
+import '../common/username_spotlight.dart';
+import 'username_editor.dart' show RegisteredUsernames;
+import 'premium_username_badge.dart' show originalShownUsername;
 import 'profile.dart' show ProfileModal;
 import 'username_payment.dart';
 import 'username_steps.dart';
 import '../wallet/wallet_usernames.dart';
 import '../../art/app_icon.dart';
-import '../account/computers.dart' show PairButton;
 import 'premium_mark.dart';
 import 'free_username.dart';
 import 'username_approval_qr.dart';
@@ -38,7 +40,7 @@ SettingRow collectibleNamesRow(BuildContext context, {LedgerSession? ledger}) {
   final suggested = current == null || current.protected ? '' : current.base;
   return SettingRow(
     key: const ValueKey('collectible-names'),
-    icon: const PremiumMark(size: 22),
+    icon: PremiumMark(size: 22, color: context.tokens.usernameAccent),
     label: 'Register premium username',
     hint: current?.suffix == null || suggested.isEmpty ? null : Text('Get @{name} without the number'.tf({'name': suggested})),
     onPress: () {
@@ -75,6 +77,7 @@ class CollectibleNamesPage extends StatefulWidget {
   const CollectibleNamesPage({
     super.key,
     this.initialName = '',
+    this.walletSearch = false,
     this.stillAllowed,
     this.local,
     this.ledger,
@@ -89,6 +92,10 @@ class CollectibleNamesPage extends StatefulWidget {
   final LedgerSession? ledger;
   final LocalNameCheckout? local;
   final String initialName;
+
+  /// Set only by the explicit search action in Wallet. Links and plugin
+  /// prefills always wait for the user to request a lookup.
+  final bool walletSearch;
   final bool Function()? stillAllowed;
 
   @override
@@ -107,7 +114,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
       WidgetsBinding.instance.addObserver(this);
       _wallet = Wallet.instance..hold();
       unawaited(_wakeWallet());
-      if (widget.queueOwner != null) {
+      if (widget.queueOwner != null || widget.walletSearch) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _allowed) unawaited(_ask('lookup'));
         });
@@ -732,9 +739,13 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
     final search = stage == UsernameStage.name;
     final name = _result?.name;
     final payer = _payer;
+    final showNames = _native && widget.queueOwner == null && widget.ledger == null && search && !held;
+    final available = reserve && !_busy && _error == null;
+    final unavailable = !_busy && (_error != null || _hasToken ||
+        const {'invalid', 'taken', 'protected', 'busy', 'unavailable', 'conflict', 'expired'}.contains(_result?.status));
     return GhostPage(
       title: 'Premium username'.t,
-      titleLeading: const PremiumMark(size: 24),
+      titleLeading: AppIcon(Lucide.atSign, size: 23, color: t.usernameAccent, wash: false),
       back: widget.local == null,
       body: Align(
         alignment: Alignment.topCenter,
@@ -769,17 +780,16 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                   ),
                   const SizedBox(height: 12),
                 ],
-                GlacierInput(
+                UsernameField(
                   key: const ValueKey('reserve-name-field'),
                   controller: _field,
-                  ariaLabel: 'Username'.t,
-                  placeholder: 'maya.chen',
-                  autoCorrect: false,
-                  spellCheck: false,
-                  autoCapitalize: TextCapitalization.none,
-                  enterKeyHint: TextInputAction.search,
+                  label: 'Register premium username'.t,
+                  placeholder: 'maya.chen'.t,
+                  action: TextInputAction.search,
+                  available: available,
+                  invalid: unavailable,
                   readOnly: _busy || widget.queueOwner != null,
-                  onChange: (_) => setState(_reset),
+                  onChanged: (_) => setState(_reset),
                   onSubmitted: (_) => _ask('lookup'),
                 ),
                 if (widget.local != null &&
@@ -794,7 +804,15 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                 const SizedBox(height: 12),
                 Semantics(
                   liveRegion: true,
-                  child: Text(_message, style: pageText(t, 14, height: 1.45, color: t.color('app-ink-2'))),
+                  child: AnimatedSize(
+                    duration: t.reducedMotion || MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 180),
+                    curve: Curves.easeOutCubic,
+                    alignment: AlignmentDirectional.topStart,
+                    child: Text(
+                      _message,
+                      style: pageText(t, 13, height: 1.4, color: available ? t.usernameReady : unavailable ? t.usernameAttention : t.color('app-ink-2')),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 16),
                 if (_native) ...[
@@ -814,34 +832,62 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                     ]),
                     const SizedBox(height: 16),
                   ],
-                  Text(
-                    widget.checkout.sponsored && widget.ledger == null && widget.queueOwner == null
-                        ? '1 MON or 5,000 SDUST on Monad Mainnet. Checking and reserving are free.'.t
-                        : '1 MON plus gas on Monad Mainnet. Checking and reserving are free.'.t,
-                    style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.45),
-                  ),
-                  const SizedBox(height: 18),
-                  PairButton(
-                    key: const ValueKey('reserve-action'),
-                    label: _busy
-                        ? 'Please wait…'.t
-                        : reserve
-                        ? 'Reserve for 10 minutes'.t
-                        : 'Check availability'.t,
-                    icon: reserve ? Lucide.clock : Lucide.search,
-                    onPressed: _busy || _field.text.trim().isEmpty
-                        ? null
-                        : () {
-                            FocusScope.of(context).unfocus();
-                            _ask(reserve ? 'reserve' : 'lookup');
-                          },
-                  ),
-                  if (_native && widget.queueOwner == null && widget.ledger == null && !held) ...[
-                    SizedBox(height: t.space(3)),
+                  LayoutBuilder(builder: (context, constraints) {
+                    final sponsored = widget.checkout.sponsored && widget.ledger == null && widget.queueOwner == null;
+                    final price = Text(
+                      sponsored
+                          ? '1 MON or 5,000 SDUST on Monad Mainnet. Checking and reserving are free.'.t
+                          : '1 MON plus gas on Monad Mainnet. Checking and reserving are free.'.t,
+                      style: pageText(t, 13, color: t.color('app-ink-2'), height: 1.4),
+                    );
+                    final action = UsernameButton(
+                      key: const ValueKey('reserve-action'),
+                      label: _busy ? 'Please wait…'.t : reserve ? 'Reserve for 10 minutes'.t : 'Check availability'.t,
+                      icon: reserve ? Lucide.clock : Lucide.arrowRight,
+                      onPressed: _busy || _field.text.trim().isEmpty ? null : () {
+                        FocusScope.of(context).unfocus();
+                        _ask(reserve ? 'reserve' : 'lookup');
+                      },
+                    );
+                    if (!sponsored && constraints.maxWidth >= 315 && MediaQuery.textScalerOf(context).scale(14) <= 16) {
+                      return Row(children: [
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('1 MON plus gas'.t, style: pageText(t, 13, weight: 'semibold')),
+                          const SizedBox(height: 2),
+                          Text('Monad Mainnet'.t, style: pageText(t, 12, color: t.color('app-ink-2'))),
+                        ])),
+                        const SizedBox(width: 8),
+                        ConstrainedBox(constraints: BoxConstraints(maxWidth: constraints.maxWidth * .62), child: action),
+                      ]);
+                    }
+                    if (constraints.maxWidth < 420 || MediaQuery.textScalerOf(context).scale(14) > 16) {
+                      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [price, const SizedBox(height: 14), action]);
+                    }
+                    return Row(children: [
+                      Expanded(child: price), const SizedBox(width: 16),
+                      ConstrainedBox(constraints: BoxConstraints(maxWidth: constraints.maxWidth * .5), child: action),
+                    ]);
+                  }),
+                  if (showNames) ...[
+                    const SizedBox(height: 20),
+                    ListenableBuilder(listenable: widget.checkout.profile, builder: (context, _) {
+                      final me = widget.checkout.profile;
+                      if (me.linkedNames.isEmpty) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: RegisteredUsernames(
+                          inline: true,
+                          original: originalShownUsername(me),
+                          selected: me.displayAs,
+                          names: me.linkedNames,
+                          save: (name) => me.displayUsername(name: name, select: true),
+                        ),
+                      );
+                    }),
                     PaneSection(children: [
                       SettingRow(
                         key: const ValueKey('profile-batch-usernames'),
-                        icon: const AppIcon(Lucide.listChecks, size: 20),
+                        icon: AppIcon(Lucide.listChecks, size: 20, color: t.usernameAccent, wash: false),
                         label: 'Register multiple usernames',
                         disabled: _busy,
                         onPress: () => push<void>(context, (_) => const WalletUsernames(bulk: true)),
@@ -849,27 +895,11 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                     ]),
                   ],
                 ] else
-                  PaneSection(
-                    children: [
-                      SettingRow(
-                        key: const ValueKey('reserve-action'),
-                        label: _busy
-                            ? 'Please wait…'.t
-                            : held
-                            ? 'Cancel reservation'.t
-                            : reserve
-                            ? 'Reserve for 10 minutes'.t
-                            : 'Check availability'.t,
-                        disabled: _busy || _field.text.trim().isEmpty,
-                        onPress: () => _ask(
-                          held
-                              ? 'cancel'
-                              : reserve
-                              ? 'reserve'
-                              : 'lookup',
-                        ),
-                      ),
-                    ],
+                  UsernameButton(
+                    key: const ValueKey('reserve-action'),
+                    label: _busy ? 'Please wait…'.t : held ? 'Cancel reservation'.t : reserve ? 'Reserve for 10 minutes'.t : 'Check availability'.t,
+                    icon: held ? Lucide.x : reserve ? Lucide.clock : Lucide.arrowRight,
+                    onPressed: _busy || _field.text.trim().isEmpty ? null : () => _ask(held ? 'cancel' : reserve ? 'reserve' : 'lookup'),
                   ),
               ],
               if (held && widget.local != null) ...[
@@ -911,7 +941,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                   Semantics(liveRegion: true, child: Text(_error!, style: pageText(t, 14, height: 1.45))),
                   const SizedBox(height: 12),
                 ],
-                PairButton(
+                UsernameButton(
                   key: const ValueKey('username-review-step'),
                   label: _busy || _checkingSponsor ? 'Checking…'.t : 'Continue to payment'.t,
                   icon: Lucide.arrowRight,
@@ -924,7 +954,7 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
               if (_submitted) ...[
                 Semantics(liveRegion: true, child: Text(_message, style: pageText(t, 15, height: 1.45))),
                 const SizedBox(height: 16),
-                if (!_busy) PairButton(
+                if (!_busy) UsernameButton(
                   label: 'Check status'.t,
                   icon: Lucide.search,
                   onPressed: () => _stardust && !_hasToken ? _pay(bind: false, checkOnly: true) : _ask('lookup'),
@@ -957,14 +987,14 @@ class _CollectibleNamesPageState extends State<CollectibleNamesPage> with Widget
                 Semantics(liveRegion: true, child: Text(_message, style: pageText(t, 14, height: 1.45))),
                 const SizedBox(height: 16),
                 if (widget.checkout.profile.displayAs != name)
-                  PairButton(
+                  UsernameButton(
                     key: const ValueKey('display-linked-name'),
                     label: 'Display as @{name}'.tf({'name': name!}),
                     icon: Lucide.eye,
                     onPressed: _busy ? null : () => _display(name),
                   ),
                 const SizedBox(height: 12),
-                PairButton(
+                UsernameButton(
                   quiet: widget.checkout.profile.displayAs != name,
                   label: widget.checkout.profile.displayAs == name ? 'Done'.t : 'Keep current username'.t,
                   icon: Lucide.check,

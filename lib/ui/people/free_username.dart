@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -10,6 +9,7 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../common/common.dart';
+import '../common/username_spotlight.dart';
 import 'profile.dart' show ProfileModal;
 
 Future<void> openFreeUsername(BuildContext context, String initial) async {
@@ -22,7 +22,7 @@ Widget freeUsernameSection(BuildContext context, {required String initial, requi
   children: [
     SettingRow(
       key: const ValueKey('open-free-username'),
-      icon: const AppIcon(Lucide.atSign, size: 18),
+      icon: AppIcon(Lucide.atSign, size: 18, color: context.tokens.usernameAccent, wash: false),
       label: Me.instance.freeUsername == null ? 'Choose a free username' : 'View free username',
       hint: Text('Get a unique four-digit number. No wallet needed.'.t),
       disabled: disabled,
@@ -98,16 +98,14 @@ class _FreeUsernamePageState extends State<FreeUsernamePage> {
               padding: const EdgeInsets.all(20),
               children: [
                 if (name == null) ...[
-                  GlacierInput(
+                  UsernameField(
                     key: const ValueKey('free-name-field'),
                     controller: _field,
                     placeholder: 'maya',
-                    ariaLabel: 'Username'.t,
+                    label: 'Username'.t,
                     readOnly: _busy,
-                    autoCorrect: false,
-                    spellCheck: false,
-                    autoCapitalize: TextCapitalization.none,
-                    onChange: (_) => setState(() => _error = null),
+                    invalid: _error != null,
+                    onChanged: (_) => setState(() => _error = null),
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -115,19 +113,14 @@ class _FreeUsernamePageState extends State<FreeUsernamePage> {
                     style: pageText(t, 14, height: 1.4, color: t.color('app-ink-2')),
                   ),
                   const SizedBox(height: 16),
-                  PaneSection(
-                    children: [
-                      SettingRow(
-                        label: _busy ? 'Please wait…'.t : 'Save free username'.t,
-                        disabled: _busy || core.directoryRequest(_field.text, 'claim') == null,
-                        onPress: () => _load(save: true),
-                      ),
-                    ],
+                  UsernameButton(
+                    label: _busy ? 'Please wait…'.t : 'Save free username'.t,
+                    onPressed: _busy || core.directoryRequest(_field.text, 'claim') == null ? null : () => _load(save: true),
                   ),
                 ] else ...[
                   PaneSection(
                     footer: Text('Friends can find you by entering the full username, including the number.'.t),
-                    children: [SettingRow(label: '@$name', icon: const AppIcon(Lucide.atSign, size: 18))],
+                    children: [SettingRow(label: '@$name', icon: AppIcon(Lucide.atSign, size: 18, color: context.tokens.usernameAccent, wash: false))],
                   ),
                 ],
                 if (_error != null) ...[const SizedBox(height: 14), Semantics(liveRegion: true, child: Text(_error!, style: pageText(t, 14)))],

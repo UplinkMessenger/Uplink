@@ -15,7 +15,6 @@ library;
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
-import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -28,6 +27,7 @@ import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../../sms.dart';
 import '../common/common.dart';
+import '../common/username_spotlight.dart';
 
 /// When the prompt was last put off (ms since 1970, as text), in the install's choices.
 const usernamePromptKey = 'username_prompt_at';
@@ -168,14 +168,12 @@ class _UsernamePromptDrawerState extends State<UsernamePromptDrawer> {
                   _Point(icon: Lucide.users, title: 'Join circles and their spaces'.t, line: 'Chat, calls and files with a group, under a name people know.'.t),
                   _Point(icon: Lucide.shieldCheck, title: 'Only your username is shared'.t, line: 'Nobody needs your phone number to reach you here.'.t),
                   SizedBox(height: t.space(2)),
-                  GlacierInput(
+                  UsernameField(
                     key: const ValueKey('username-prompt-field'),
                     controller: _field,
-                    placeholder: '@yourname'.t,
-                    ariaLabel: 'Your username'.t,
-                    autoCorrect: false,
-                    autoCapitalize: TextCapitalization.none,
-                    size: GlacierFieldSize.md,
+                    placeholder: '@yourname'.t.replaceFirst('@', ''),
+                    label: 'Your username'.t,
+                    invalid: _problem != null,
                     onSubmitted: (_) => _save(),
                   ),
                   Padding(
@@ -251,7 +249,7 @@ class _Button extends StatelessWidget {
       onPressed: onPress,
       semanticLabel: label,
       builder: (context, state) {
-        final ground = filled ? t.color('app-ink') : t.color('app-paper-3');
+        final ground = filled ? t.usernameAccent : t.color('app-paper-3');
         final ink = filled ? t.color('app-paper') : t.color('app-ink');
         return Opacity(
           opacity: off ? 0.5 : state.buttonOpacity(),

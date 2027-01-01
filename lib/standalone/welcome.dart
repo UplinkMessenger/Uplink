@@ -326,6 +326,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
         SizedBox(height: t.space(5)),
         EntryField(
           key: const ValueKey('welcome-username'),
+          usernameEntry: UsernameEntry.register,
           controller: _username,
           label: 'Username'.t,
           icon: Lucide.atSign,

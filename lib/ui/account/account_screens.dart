@@ -1351,6 +1351,7 @@ class _SignInScreenState extends State<SignInScreen> {
     return page([
       tabs,
       EntryField(
+        usernameEntry: UsernameEntry.signIn,
         controller: _username,
         label: 'Username'.t,
         icon: Lucide.atSign,

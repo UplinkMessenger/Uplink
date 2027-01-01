@@ -8,6 +8,7 @@ import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../look/cosmetics_ui.dart' show CosmeticBanner, DressedFace;
 import '../people/profile_card.dart' show ProfileFace;
+import '../people/premium_username_badge.dart';
 import '../people/profile_panorama.dart' show PanoramaName;
 
 /// A live preview of the same face, banner and nameplate seen by friends.
@@ -74,7 +75,9 @@ class SettingsProfilePreview extends StatelessWidget implements PaneFindable {
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       PanoramaName(name, dress: me.cosmetics),
                       const SizedBox(height: 4),
-                      Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      ProfileHandleText(subtitle, maxLines: 2, onBanner: true,
+                          mark: me.displayName.isNotEmpty && me.publicUsername != null
+                              ? PremiumUsernameBadge(id: '', username: me.publicUsername, me: true, size: 14) : null,
                           style: pageText(t, 13, height: 1.35, color: const Color(0xffe2e2e9))),
                     ])),
                     if (wide) ...[const SizedBox(width: 12), ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * .34), child: edit)],

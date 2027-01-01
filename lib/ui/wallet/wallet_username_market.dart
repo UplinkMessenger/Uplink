@@ -6,6 +6,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
+import '../../kit/settings_type.dart' show bigText;
 import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../../stardust/stardust_v2.dart' show StardustSpendError;
@@ -15,8 +16,8 @@ import '../../wallet/username_chain.dart';
 import '../../wallet/username_market.dart';
 import '../../wallet/username_purchase.dart';
 import '../../wallet/wallet.dart';
-import '../account/computers.dart' show PairButton;
 import '../common/common.dart';
+import '../common/username_spotlight.dart';
 import '../people/collectible_names.dart';
 
 Future<void> showStardustMarket(BuildContext context, {required String name, required bool selling}) async {
@@ -148,7 +149,7 @@ class _WalletUsernameMarketState extends State<WalletUsernameMarket> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('@${listing.name} · ${'Monad Mainnet'.t}', style: pageText(t, 15, weight: 'semibold')),
+            Text('@${listing.name} · ${'Monad Mainnet'.t}', style: pageText(t, 15, weight: 'semibold', color: t.usernameAccent)),
             ..._terms(t, listing, quote),
             _detail(t, 'Your wallet'.t, _market.wallet),
             _detail(t, 'Username contract'.t, listing.helper),
@@ -294,7 +295,7 @@ class _WalletUsernameMarketState extends State<WalletUsernameMarket> {
       },
     ),
     const SizedBox(height: 24),
-    PairButton(key: const ValueKey('sale-prepare'), label: 'Preview listing'.t, icon: Lucide.arrowRight, onPressed: _busy ? null : _prepare),
+    UsernameButton(key: const ValueKey('sale-prepare'), label: 'Preview listing'.t, icon: Lucide.arrowRight, onPressed: _busy ? null : _prepare),
   ];
 
   List<Widget> _listing(Tokens t, core.StardustListing listing) {
@@ -302,7 +303,7 @@ class _WalletUsernameMarketState extends State<WalletUsernameMarket> {
     if (quote == null) {
       return [
         Text('This listing has expired or changed.'.t, style: pageText(t, 15)),
-        PairButton(label: 'Refresh'.t, icon: Lucide.refreshCw, onPressed: _busy ? null : _refresh),
+        UsernameButton(label: 'Refresh'.t, icon: Lucide.refreshCw, onPressed: _busy ? null : _refresh),
       ];
     }
     final seller = listing.seller == _market.wallet;
@@ -314,7 +315,7 @@ class _WalletUsernameMarketState extends State<WalletUsernameMarket> {
     return [
       ..._terms(t, listing, quote),
       const SizedBox(height: 18),
-      PairButton(
+      UsernameButton(
         key: ValueKey('sale-$action'),
         label: _draft != null
             ? 'Review listing'.t
@@ -339,7 +340,7 @@ class _WalletUsernameMarketState extends State<WalletUsernameMarket> {
       return [
         Text('Waiting for confirmation…'.t, style: pageText(t, 15)),
         if (_market!.hash case final hash?) _detail(t, 'Transaction'.t, hash),
-        PairButton(label: 'Check again'.t, icon: Lucide.refreshCw, onPressed: _busy ? null : _confirm),
+        UsernameButton(label: 'Check again'.t, icon: Lucide.refreshCw, onPressed: _busy ? null : _confirm),
       ];
     }
     if (_complete != null) {
@@ -351,16 +352,16 @@ class _WalletUsernameMarketState extends State<WalletUsernameMarket> {
         }, style: pageText(t, 15, height: 1.45)),
         const SizedBox(height: 18),
         if (_complete == 'buy')
-          PairButton(
+          UsernameButton(
             label: 'Link to your account'.t,
             icon: Lucide.link,
             onPressed: () => push<void>(context, (_) => CollectibleNamesPage(initialName: widget.name)),
           ),
-        PairButton(label: 'Done'.t, icon: Lucide.check, quiet: _complete == 'buy', onPressed: () => Navigator.of(context).pop()),
+        UsernameButton(label: 'Done'.t, icon: Lucide.check, quiet: _complete == 'buy', onPressed: () => Navigator.of(context).pop()),
       ];
     }
     if (!_loaded) {
-      return [if (!_busy) PairButton(label: 'Refresh'.t, icon: Lucide.refreshCw, onPressed: _refresh)];
+      return [if (!_busy) UsernameButton(label: 'Refresh'.t, icon: Lucide.refreshCw, onPressed: _refresh)];
     }
     if (widget.name.isEmpty) {
       return [
@@ -373,7 +374,7 @@ class _WalletUsernameMarketState extends State<WalletUsernameMarket> {
               for (final name in _names)
                 SettingRow(
                   label: '@$name',
-                  icon: const AppIcon(Lucide.tag, size: 20),
+                  icon: AppIcon(Lucide.tag, size: 20, color: t.usernameAccent, wash: false),
                   onPress: _busy
                       ? null
                       : () async {
@@ -383,14 +384,14 @@ class _WalletUsernameMarketState extends State<WalletUsernameMarket> {
                 ),
             ],
           ),
-        PairButton(label: 'Refresh'.t, quiet: true, icon: Lucide.refreshCw, onPressed: _busy ? null : _refresh),
+        UsernameButton(label: 'Refresh'.t, quiet: true, icon: Lucide.refreshCw, onPressed: _busy ? null : _refresh),
       ];
     }
     if ((_draft ?? _offer) case final listing?) return _listing(t, listing);
     if (widget.selling) return _editor(t);
     return [
       Text('There’s no active listing for this wallet.'.t, style: pageText(t, 15)),
-      PairButton(label: 'Refresh'.t, quiet: true, icon: Lucide.refreshCw, onPressed: _busy ? null : _refresh),
+      UsernameButton(label: 'Refresh'.t, quiet: true, icon: Lucide.refreshCw, onPressed: _busy ? null : _refresh),
     ];
   }
 
@@ -407,7 +408,7 @@ class _WalletUsernameMarketState extends State<WalletUsernameMarket> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              if (widget.name.isNotEmpty) ...[Text('@${widget.name}', style: pageText(t, 21, weight: 'bold')), const SizedBox(height: 14)],
+              if (widget.name.isNotEmpty) ...[Text('@${widget.name}', style: bigText(t, 30, 640, t.usernameAccent, height: 1.25)), const SizedBox(height: 14)],
               if (_error != null || _busy) ...[
                 Semantics(liveRegion: true, child: Text(_busy ? 'Checking…'.t : _error!, style: pageText(t, 14, height: 1.4))),
                 const SizedBox(height: 12),

@@ -6,7 +6,8 @@ import '../../art/app_icon.dart';
 /// The filled counterpart to the kit's outline verification seal. The two
 /// theme tokens are a pair, including when someone changes the app accent.
 class PremiumMark extends StatelessWidget {
-  const PremiumMark({super.key, this.size = 18});
+  const PremiumMark({super.key, this.size = 18, this.color});
+  final Color? color;
   final double size;
 
   @override
@@ -26,7 +27,7 @@ class PremiumMark extends StatelessWidget {
                 washed: const [],
                 strokeWidth: 0,
                 fills: [LucideMore.badgeCheck.body!],
-                color: t.color('app-accent'),
+                color: color ?? t.color('app-accent'),
               ),
             ),
             CustomPaint(
@@ -35,7 +36,7 @@ class PremiumMark extends StatelessWidget {
                 strokes: const ['M7.2,12.1 L10.5,15.4 L16.9,8.9'],
                 washed: const [],
                 strokeWidth: 2.45,
-                color: t.color('app-on-accent'),
+                color: t.color(color == null ? 'app-on-accent' : 'app-paper'),
               ),
             ),
           ],

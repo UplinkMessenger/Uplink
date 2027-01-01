@@ -18,7 +18,7 @@ import '../../wallet/username_book.dart';
 import '../../wallet/username_chain.dart';
 import '../../wallet/username_list.dart';
 import '../../wallet/username_purchase.dart';
-import '../account/computers.dart' show PairButton;
+import '../common/username_spotlight.dart';
 import '../market/market_forms.dart' show MarketTextArea;
 import '../people/premium_mark.dart';
 import '../people/username_steps.dart';
@@ -299,7 +299,7 @@ class _UsernameBatchRegistrationState extends State<UsernameBatchRegistration> {
   Widget _note(Tokens t, String text) => Text(text, style: pageText(t, 14, height: 1.45, color: t.color('app-ink-2')));
   Widget _id(Tokens t, String value) => Text(value, textDirection: TextDirection.ltr, style: pageText(t, 12, mono: true, height: 1.4));
   Widget _action(String key, String label, LucideIcon icon, VoidCallback? run) =>
-      PairButton(key: ValueKey(key), label: _busy ? 'Please wait…'.t : label, icon: icon, onPressed: _busy ? null : run);
+      UsernameButton(key: ValueKey(key), label: _busy ? 'Please wait…'.t : label, icon: icon, onPressed: _busy ? null : run);
   Widget _link(String label, VoidCallback run) => RowAction(
     disabled: _busy,
     onPress: run,
@@ -356,6 +356,11 @@ class _UsernameBatchRegistrationState extends State<UsernameBatchRegistration> {
     final individual = valid && _limit == 0 && !gift;
     return SettingRow(
       key: ValueKey('batch-item-$index'),
+      icon: AppIcon(
+        gift ? Lucide.send : valid ? Lucide.circleCheck : upgrade ? Lucide.atSign : Lucide.circleAlert,
+        color: valid ? t.usernameReady : upgrade ? t.usernameAccent : t.usernameAttention,
+        wash: false, size: 18,
+      ),
       label: item.name.startsWith('@') ? item.name : '@${item.name}',
       hint: gift
           ? Column(
@@ -459,6 +464,7 @@ class _UsernameBatchRegistrationState extends State<UsernameBatchRegistration> {
           for (final row in order.rows)
             SettingRow(
               label: '@${row.name}',
+              labelColor: t.usernameAccent,
               value: const Text('1 MON'),
               hint: row.recipient.toLowerCase() == _purchase.buyer
                   ? Text('Your wallet'.t)

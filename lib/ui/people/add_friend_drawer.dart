@@ -17,6 +17,7 @@ import '../../stardust/stardust_here.dart';
 import '../../stardust/stardust_v2.dart';
 import '../../store_build.dart';
 import '../common/common.dart';
+import '../common/username_spotlight.dart';
 import 'premium_username_badge.dart';
 import 'referral_page.dart' show InviteCodeCard, ReferralPage;
 import 'username_friends.dart' show IntroductionsRow, openIntroductions;
@@ -274,23 +275,18 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
   /// First, a username of your own: friends find you by it, and know a request is yours.
   Widget _username(Tokens t) => Column(key: const ValueKey('choose-username'), mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _title(t, 'Choose your username', 'Friends find you by it, and it shows on the requests you send. You can change it later in Settings › Me.'),
-        Row(children: [
-          Expanded(
-            child: GlacierInput(
-              key: const ValueKey('username-field'),
-              controller: _field,
-              placeholder: '@yourname'.t,
-              ariaLabel: 'Your username',
-              autoFocus: true,
-              autoCorrect: false,
-              autoCapitalize: TextCapitalization.none,
-              size: GlacierFieldSize.md,
-              onSubmitted: (_) => _claim(),
-            ),
-          ),
-          SizedBox(width: t.space(2)),
-          _Button(key: const ValueKey('claim-username'), label: _busy ? 'Saving…' : 'Save', filled: true, onPress: _busy || Sms.followsPhone ? null : _claim),
-        ]),
+        UsernameField(
+          key: const ValueKey('username-field'),
+          controller: _field,
+          placeholder: '@yourname'.t.replaceFirst('@', ''),
+          label: 'Your username'.t,
+          autofocus: true,
+          readOnly: _busy,
+          invalid: _problem != null,
+          onSubmitted: (_) => _claim(),
+        ),
+        SizedBox(height: t.space(3)),
+        UsernameButton(key: const ValueKey('claim-username'), label: _busy ? 'Saving…'.t : 'Save'.t, onPressed: _busy || Sms.followsPhone ? null : _claim),
         ?_problemLine(t),
       ]);
 
@@ -327,7 +323,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Flexible(child: Text(bareName(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium'))),
+                Flexible(child: Text(bareName(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.usernameAccent))),
                 if (id != null && id.isNotEmpty) PremiumUsernameBadge(id: id, username: name),
               ]),
               if (_found == null)

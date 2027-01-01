@@ -1,7 +1,7 @@
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
-import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey, TextCapitalization, TextInputAction;
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -15,6 +15,7 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../common/common.dart';
+import '../common/username_spotlight.dart';
 import 'profile.dart' show ProfileModal;
 
 /// Profile and Account share one explicit save, separate from the display name.
@@ -22,10 +23,10 @@ SettingRow usernameRow(BuildContext context, {String? suggestion}) {
   final current = originalShownUsername(Me.instance);
   return SettingRow(
     key: const ValueKey('edit-username'),
-    icon: const AppIcon(Lucide.atSign, size: 18),
+    icon: AppIcon(Lucide.atSign, size: 18, color: context.tokens.usernameAccent, wash: false),
     label: Me.instance.freeUsername != null ? 'Username' : current == null ? 'Choose a username' : 'Change username',
     value: current != null ? Row(mainAxisSize: MainAxisSize.min, children: [
-      Flexible(child: Text('@$current', maxLines: 1, overflow: TextOverflow.ellipsis)),
+      Flexible(child: Text('@$current', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(context.tokens, 14, color: context.tokens.usernameAccent, weight: 'semibold'))),
       PremiumUsernameBadge(id: '', username: current, me: true),
     ]) : suggestion == null ? null : Text('@$suggestion'),
     onPress: () => Me.instance.freeUsername == null ? _editUsername(context, suggestion) : openFreeUsername(context, current ?? ''),
@@ -35,8 +36,9 @@ SettingRow usernameRow(BuildContext context, {String? suggestion}) {
 /// The authenticated directory supplies the linked aliases. A token found
 /// in Wallet alone cannot change which name appears beside a conversation.
 class RegisteredUsernames extends StatefulWidget {
-  const RegisteredUsernames({super.key, this.register, required this.original, required this.selected, required this.names, required this.save});
+  const RegisteredUsernames({super.key, this.register, this.inline = false, required this.original, required this.selected, required this.names, required this.save});
   final Widget? register;
+  final bool inline;
   final String? original, selected;
   final List<String> names;
   final Future<bool> Function(String) save;
@@ -66,26 +68,41 @@ class _RegisteredUsernamesState extends State<RegisteredUsernames> {
     Widget row(String name) {
       final active = name == (widget.selected ?? '') || name.isEmpty && widget.selected == widget.original;
       final shown = name.isEmpty ? widget.original : name;
-      return SettingRow(
+      final linked = widget.names.contains(shown);
+      return UsernameTile(
         key: ValueKey('display-as-$name'),
-        icon: name.isEmpty && !widget.names.contains(shown) ? const AppIcon(Lucide.atSign, size: 18) : const PremiumMark(size: 20),
         label: shown == null ? 'Default profile'.t : '@$shown',
-        value: _saving == name ? Text('Saving…'.t) : active ? const AppIcon(Lucide.check, size: 18) : Text('Display as'.t),
-        hint: active ? Text('Currently displayed'.t) : name.isEmpty ? Text('Original username'.t) : null,
-        disabled: _saving != null,
-        onPress: active ? null : () => _choose(name),
+        original: name.isEmpty,
+        linked: linked,
+        current: active,
+        mark: linked && active ? PremiumMark(size: 15, color: context.tokens.usernameAccent) : null,
+        status: linked ? 'Linked'.t : 'Original username'.t,
+        action: _saving == name ? 'Saving…'.t : active ? null : 'Display as'.t,
+        onPressed: active || _saving != null ? null : () => _choose(name),
       );
     }
+    final aliases = widget.names.toSet()..removeAll(['', ?widget.original]);
+    final rows = [row(''), for (final name in aliases) row(name)];
+    const key = ValueKey('registered-usernames');
+    if (widget.inline) {
+      final t = context.tokens;
+      return Column(key: key, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(height: 1, color: t.color('app-rule')),
+        const SizedBox(height: 16),
+        Row(children: [
+          Flexible(child: Text('My usernames'.t, style: pageText(t, 14, weight: 'semibold'))),
+          const SizedBox(width: 7),
+          Text('${aliases.length + (widget.original == null ? 0 : 1)}', style: pageText(t, 12, color: t.color('app-ink-2'))),
+        ]),
+        const SizedBox(height: 6),
+        ...rows,
+      ]);
+    }
     return PaneSection(
-      key: const ValueKey('registered-usernames'),
+      key: key,
       title: 'Registered usernames',
       description: const Tr('Choose the username people see. Your original username still works.'),
-      children: [
-        row(''),
-        for (final name in widget.names.toSet())
-          if (name.isNotEmpty && name != widget.original) row(name),
-        ?widget.register,
-      ],
+      children: [...rows, ?widget.register],
     );
   }
 }
@@ -98,9 +115,9 @@ SettingRow displayUsernameRow(BuildContext context) {
   final current = selected ?? original;
   return SettingRow(
     key: const ValueKey('display-username'),
-    icon: const AppIcon(Lucide.eye, size: 18),
+    icon: AppIcon(Lucide.eye, size: 18, color: context.tokens.usernameAccent, wash: false),
     label: 'Display as',
-    value: current == null ? null : Text('@$current', maxLines: 1, overflow: TextOverflow.ellipsis),
+    value: current == null ? null : Text('@$current', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(context.tokens, 14, color: context.tokens.usernameAccent, weight: 'semibold')),
     onPress: () => chooseUsername(context, original: original, selected: selected, names: me.linkedNames,
       save: (name) => me.displayUsername(name: name, select: true)),
   );
@@ -265,21 +282,15 @@ class _UsernameEditorState extends State<_UsernameEditor> {
                         style: pageText(t, 14, color: muted, height: 1.4),
                       ),
                       const SizedBox(height: 20),
-                      Text(label, style: pageText(t, 13, weight: 'medium')),
-                      const SizedBox(height: 7),
-                      GlacierInput(
+                      UsernameField(
                         key: const ValueKey('username-field'),
                         controller: _field,
-                        ariaLabel: label,
-                        ariaInvalid: error,
-                        placeholder: 'maya.chen',
-                        autoFocus: true,
-                        autoCorrect: false,
-                        spellCheck: false,
-                        autoCapitalize: TextCapitalization.none,
+                        label: label,
+                        placeholder: 'maya.chen'.t,
+                        invalid: error && _field.text.isNotEmpty,
+                        autofocus: true,
                         readOnly: _saving,
-                        enterKeyHint: TextInputAction.done,
-                        onChange: (_) => setState(() {
+                        onChanged: (_) => setState(() {
                           if (_candidate != _rejected) {
                             _error = null;
                             _rejected = null;
@@ -330,7 +341,7 @@ class _UsernameEditorState extends State<_UsernameEditor> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
             decoration: BoxDecoration(
-              color: t.color(primary ? 'app-ink' : state.pressed ? 'app-paper-3' : 'app-paper-2'),
+              color: primary ? t.usernameAccent : t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(label, style: pageText(t, 14, weight: 'semibold', color: t.color(primary ? 'app-paper' : 'app-ink'))),

@@ -66,7 +66,7 @@ class ProfilePanorama extends StatelessWidget {
         children: [
           name,
           const SizedBox(height: 4),
-          ProfileHandleText(subtitle, labelKey: usernameKey, maxLines: 2, mark: usernameMark,
+          ProfileHandleText(subtitle, onBanner: true, labelKey: usernameKey, maxLines: 2, mark: usernameMark,
               style: pageText(t, 12.5, height: 1.4, color: const Color(0xFFDDDDE3))),
         ],
       )),

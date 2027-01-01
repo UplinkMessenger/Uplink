@@ -8,6 +8,7 @@ import '../../art/app_icon.dart';
 import '../../art/loading_logo.dart';
 import '../../kit/settings_type.dart';
 import '../../appearance/looks.dart';
+import '../common/username_spotlight.dart';
 import '../orbit/orbit_scene.dart';
 import '../shell/window_chrome.dart';
 
@@ -128,6 +129,8 @@ class SignalEntry extends StatelessWidget {
   }
 }
 
+enum UsernameEntry { register, signIn }
+
 /// Standalone fields in the entry form, without a settings group around them.
 class EntryField extends StatelessWidget {
   const EntryField({
@@ -141,6 +144,7 @@ class EntryField extends StatelessWidget {
     this.type = GlacierInputType.text,
     this.disabled = false,
     this.next = false,
+    this.usernameEntry,
     this.autofocus = false,
     this.capitalization = TextCapitalization.none,
   });
@@ -152,10 +156,21 @@ class EntryField extends StatelessWidget {
   final String? placeholder, autofill;
   final GlacierInputType type;
   final bool disabled, next, autofocus;
+  final UsernameEntry? usernameEntry;
   final TextCapitalization capitalization;
 
   @override
-  Widget build(BuildContext context) => GlacierInput(
+  Widget build(BuildContext context) => usernameEntry != null ? UsernameField(
+    controller: controller,
+    label: label,
+    placeholder: placeholder ?? 'maya.chen',
+    showLimit: usernameEntry == UsernameEntry.register,
+    autofill: autofill,
+    autofocus: autofocus,
+    disabled: disabled,
+    action: next ? TextInputAction.next : TextInputAction.done,
+    onSubmitted: onSubmitted,
+  ) : GlacierInput(
     controller: controller,
     placeholder: placeholder ?? label,
     ariaLabel: label,
