@@ -250,7 +250,7 @@ class _Button extends StatelessWidget {
       semanticLabel: label,
       builder: (context, state) {
         final ground = filled ? t.usernameAccent : t.color('app-paper-3');
-        final ink = filled ? t.color('app-paper') : t.color('app-ink');
+        final ink = t.color(filled ? 'app-on-accent' : 'app-ink');
         return Opacity(
           opacity: off ? 0.5 : state.buttonOpacity(),
           child: Container(

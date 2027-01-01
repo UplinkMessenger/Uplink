@@ -116,14 +116,15 @@ class ProfileHandleText extends StatelessWidget {
       listenable: source,
       builder: (context, _) {
         if (!source.registered(badge.me ? Net.instance.id ?? '' : badge.id, name)) return plain;
+        // Banners keep a dark scrim even when the page uses a light theme.
+        final accent = context.tokens.usernameAccent;
+        final ink = onBanner && accent.computeLuminance() < .4
+            ? Color.lerp(accent, style.color ?? const Color(0xffffffff), .7)
+            : accent;
         return Text.rich(
           TextSpan(
             children: [
-              TextSpan(text: line.substring(0, end), style: TextStyle(
-                color: onBanner
-                    ? const Color(0xffd6c8ff) : context.tokens.usernameAccent,
-                fontWeight: FontWeight.w600,
-              )),
+              TextSpan(text: line.substring(0, end), style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
               WidgetSpan(alignment: PlaceholderAlignment.middle, child: badge),
               TextSpan(text: line.substring(end)),
             ],

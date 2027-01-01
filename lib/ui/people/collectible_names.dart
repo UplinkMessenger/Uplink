@@ -40,7 +40,7 @@ SettingRow collectibleNamesRow(BuildContext context, {LedgerSession? ledger}) {
   final suggested = current == null || current.protected ? '' : current.base;
   return SettingRow(
     key: const ValueKey('collectible-names'),
-    icon: PremiumMark(size: 22, color: context.tokens.usernameAccent),
+    icon: const PremiumMark(size: 22),
     label: 'Register premium username',
     hint: current?.suffix == null || suggested.isEmpty ? null : Text('Get @{name} without the number'.tf({'name': suggested})),
     onPress: () {

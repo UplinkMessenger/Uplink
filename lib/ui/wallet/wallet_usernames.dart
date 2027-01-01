@@ -395,7 +395,7 @@ class _WalletUsernamesState extends State<WalletUsernames> {
       label: '@${view.name}',
       linked: linked,
       current: current,
-      mark: linked ? PremiumMark(size: 15, color: t.usernameAccent) : null,
+      mark: linked ? const PremiumMark(size: 15) : null,
       status: !linked ? 'Link to your account'.t : current ? 'Currently displayed'.t : 'Linked to your account'.t,
       onPressed: _busy ? null : () => _open(view.name),
       trailing: Wrap(

@@ -81,7 +81,7 @@ class UsernameProgress extends StatelessWidget {
                         style: pageText(t, 18, weight: 'semibold', color: t.usernameAccent),
                       ),
                     ),
-                    if (stage == UsernameStage.display) ...[SizedBox(width: t.space(1)), PremiumMark(size: 17, color: t.usernameAccent)],
+                    if (stage == UsernameStage.display) ...[SizedBox(width: t.space(1)), const PremiumMark(size: 17)],
                   ],
                 ),
                 if (cancel != null)

@@ -14,7 +14,7 @@ import '../dialup/retro_button.dart' show RetroButton;
 /// The accent identifies username controls. Only an explicit lookup can turn
 /// the entry green. Length and local spelling checks don't imply availability.
 extension UsernameColors on Tokens {
-  Color get usernameAccent => colorOf(isDark ? 'var(--app-username-accent, #c2aeff)' : 'var(--app-username-accent, #6041b4)');
+  Color get usernameAccent => color('app-accent');
   Color get usernameReady => isDark ? const Color(0xff7ee6ba) : const Color(0xff006749);
   Color get usernameAttention => isDark ? const Color(0xffffb080) : const Color(0xff924410);
 }
@@ -216,11 +216,7 @@ class UsernameButton extends StatelessWidget {
     if (isBevelChrome(t)) {
       return RetroButton(onPressed: onPressed, label: label, icon: icon, faceHeight: 44, primary: !quiet, bold: !quiet);
     }
-    final ink = quiet
-        ? t.color('app-ink')
-        : t.isDark
-        ? const Color(0xff16131d)
-        : const Color(0xffffffff);
+    final ink = t.color(quiet ? 'app-ink' : 'app-on-accent');
     final fill = quiet ? t.color('app-paper-2') : t.usernameAccent;
     return GlacierPressable(
       onPressed: onPressed,
