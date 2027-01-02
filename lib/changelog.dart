@@ -25,6 +25,11 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('1.0.8', '2027-01-01', [
+    'See how many characters you have left as you type a username. Check availability and switch between linked names on the same screen.',
+    'Username buttons, badges and progress bars now follow your app color on desktop and mobile.',
+    'You can now start Google Messages setup from Connect or from Text messages in Connections.',
+  ]),
   ReleaseNotes('1.0.7', '2026-12-30', [
     'Google Messages can now complete Google’s extra security check on Mac and Android before you approve the matching emoji.',
     'On Windows and Linux, link your Android phone to see texts and RCS chats after verifying on the phone.',
